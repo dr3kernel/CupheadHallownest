@@ -48,7 +48,21 @@ namespace CupheadHallownest
             art.transform.SetParent(go.transform, false);
             art.AddComponent<SpriteRenderer>();
 
+            // Attach damages_enemy PlayMakerFSM so BreakableObject, VinePlatformCut, BreakablePoleSimple, etc.
+            // satisfy their contract and never throw NullReferenceException
+            var fsm = go.AddComponent<PlayMakerFSM>();
+            fsm.FsmName = "damages_enemy";
+            fsm.FsmVariables.GetFsmFloat("direction");
+            fsm.FsmVariables.GetFsmInt("attackType");
+            fsm.FsmVariables.GetFsmInt("damageDealt");
+            fsm.FsmVariables.GetFsmBool("circleDirection");
+            fsm.FsmVariables.GetFsmBool("Ignore Invuln");
+            fsm.FsmVariables.GetFsmFloat("magnitudeMult");
+            fsm.FsmVariables.GetFsmBool("moveDirection");
+            fsm.FsmVariables.GetFsmInt("Special Type");
+
             var bullet = go.AddComponent<CupheadBullet>();
+            bullet.InitFsm(fsm);
             return bullet;
         }
 
@@ -150,7 +164,7 @@ namespace CupheadHallownest
             return fx;
         }
 
-        internal VisualFX Spawn(Vector3 pos, Sprite[] fxFrames, float angle, float scale)
+        internal VisualFX Spawn(Vector3 pos, Sprite[] fxFrames, float angle, float worldSize)
         {
             if (fxFrames == null || fxFrames.Length == 0) return null;
 
@@ -171,8 +185,7 @@ namespace CupheadHallownest
 
             fx.transform.position = pos;
             fx.transform.rotation = Quaternion.Euler(0, 0, angle);
-            fx.transform.localScale = Vector3.one * scale;
-            fx.Activate(fxFrames);
+            fx.Activate(fxFrames, worldSize);
             fx.gameObject.SetActive(true);
             return fx;
         }
@@ -185,6 +198,9 @@ namespace CupheadHallownest
                 ReturnedCount++;
                 fx.gameObject.SetActive(false);
                 fx.transform.SetParent(poolRoot.transform, false);
+                fx.transform.localScale = Vector3.one;
+                fx.transform.localPosition = Vector3.zero;
+                fx.transform.localRotation = Quaternion.identity;
                 available.Enqueue(fx);
             }
         }

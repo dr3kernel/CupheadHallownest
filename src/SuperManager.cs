@@ -17,6 +17,7 @@ namespace CupheadHallownest
         private SuperType currentSuper = SuperType.SuperI_EnergyBeam;
         private bool isExecutingSuper = false;
         private float invincibilityUntil = -1f;
+        private bool superIIGrantedInvuln = false;
 
         public float Meter => superMeter;
         public int Cards => Mathf.FloorToInt(superMeter / 20f);
@@ -123,6 +124,7 @@ namespace CupheadHallownest
                 else if (currentSuper == SuperType.SuperII_Invincibility)
                 {
                     // Super II: Golden Invincibility (4.8s)
+                    superIIGrantedInvuln = true;
                     AudioManager.Play("sfx_player_super_invincibility");
                     invincibilityUntil = Time.time + 4.8f;
                     if (mod.Visual != null) mod.Visual.PlayCustomState("super_invincible", true);
@@ -162,20 +164,7 @@ namespace CupheadHallownest
                             var c = GhostHits[i];
                             if (c == null || c.transform.IsChildOf(hero.transform)) continue;
 
-                            var responder = c.GetComponentInParent<IHitResponder>();
-                            if (responder != null)
-                            {
-                                HitTaker.Hit(c.gameObject, new HitInstance
-                                {
-                                    Source = hero.gameObject,
-                                    AttackType = AttackTypes.Spell,
-                                    DamageDealt = 6,
-                                    Direction = 90f,
-                                    IgnoreInvulnerable = true,
-                                    MagnitudeMultiplier = 0.5f,
-                                    Multiplier = 1f
-                                });
-                            }
+                            InteractionBridge.HitFromSuper(hero, c, 6, AttackTypes.Spell, Vector2.up);
                         }
                         elapsed += 0.25f;
                         yield return new WaitForSeconds(0.25f);
@@ -186,9 +175,20 @@ namespace CupheadHallownest
             {
                 isExecutingSuper = false;
                 invincibilityUntil = -1f;
-                if (hero != null && hero.cState != null && !hero.cState.hazardRespawning)
+                if (superIIGrantedInvuln && hero != null && hero.cState != null)
                 {
-                    hero.cState.invulnerable = false;
+                    superIIGrantedInvuln = false;
+                    bool otherInvulnActive = hero.cState.hazardRespawning ||
+                                             hero.cState.hazardDeath ||
+                                             hero.cState.recoiling ||
+                                             hero.cState.recoilFrozen ||
+                                             hero.cState.transitioning ||
+                                             (hero.playerData != null && hero.playerData.isInvincible);
+
+                    if (!otherInvulnActive)
+                    {
+                        hero.cState.invulnerable = false;
+                    }
                 }
                 if (mod.Visual != null)
                 {
@@ -214,31 +214,7 @@ namespace CupheadHallownest
                 var col = hit.collider;
                 if (col == null || col.transform.IsChildOf(hero.transform)) continue;
 
-                var responder = col.GetComponentInParent<IHitResponder>();
-                if (responder != null)
-                {
-                    var hitInstance = new HitInstance
-                    {
-                        Source = hero.gameObject,
-                        AttackType = AttackTypes.Spell,
-                        DamageDealt = 14, // 14 * 12 = 168 total damage
-                        Direction = dir.x > 0 ? 0f : 180f,
-                        CircleDirection = false,
-                        IgnoreInvulnerable = true,
-                        MagnitudeMultiplier = 0.25f,
-                        Multiplier = 1f
-                    };
-
-                    HitTaker.Hit(col.gameObject, hitInstance);
-                }
-                else
-                {
-                    var lever = col.GetComponentInParent<BridgeLever>();
-                    if (lever != null)
-                    {
-                        FSMUtility.SendEventToGameObject(col.gameObject, "HIT");
-                    }
-                }
+                InteractionBridge.HitFromSuper(hero, col, 14, AttackTypes.Spell, dir);
             }
         }
 
@@ -247,7 +223,14 @@ namespace CupheadHallownest
             StopAllCoroutines();
             isExecutingSuper = false;
             invincibilityUntil = -1f;
-            if (hero != null && hero.cState != null) hero.cState.invulnerable = false;
+            if (superIIGrantedInvuln && hero != null && hero.cState != null)
+            {
+                superIIGrantedInvuln = false;
+                if (!hero.cState.hazardRespawning && !hero.cState.recoiling && !hero.cState.recoilFrozen && !hero.cState.transitioning)
+                {
+                    hero.cState.invulnerable = false;
+                }
+            }
             if (mod != null && mod.Visual != null) mod.Visual.RestoreDefaultState();
         }
     }

@@ -27,7 +27,13 @@ namespace CupheadHallownest
         // 4. HITBOX PHYSICS SCALE (Colliders and circle cast radii)
         public const float HitboxScale = 1.0f;
 
-        // 5. EFFECT SCALE (Super Arts beams, ghosts, particles, smoke bursts)
+        // 5. EFFECT SCALE (Authentic world unit dimensions of sparks, muzzle flashes, and explosions)
+        // Muzzle flashes: ~0.42 world units (standard) and ~0.65 units (EX comets)
+        // Impact sparks: ~0.48 world units (standard) and ~1.05 units (EX explosions)
+        public const float MuzzleFlashWorldSize = 0.42f;
+        public const float MuzzleFlashEXWorldSize = 0.65f;
+        public const float ImpactSparkWorldSize = 0.48f;
+        public const float ImpactExplosionEXWorldSize = 1.05f;
         public const float EffectScale = 1.0f;
     }
 }

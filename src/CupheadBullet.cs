@@ -28,6 +28,31 @@ namespace CupheadHallownest
         private int pierceCount = 1;
         private CircleCollider2D col;
 
+        // FSM Bridge for native breakables (BreakableObject, VinePlatformCut, BreakablePoleSimple, etc.)
+        private PlayMakerFSM damagesEnemyFsm;
+        private HutongGames.PlayMaker.FsmFloat fsmDirection;
+        private HutongGames.PlayMaker.FsmInt fsmAttackType;
+        private HutongGames.PlayMaker.FsmInt fsmDamageDealt;
+        private HutongGames.PlayMaker.FsmBool fsmIgnoreInvuln;
+        private HutongGames.PlayMaker.FsmFloat fsmMagnitudeMult;
+
+        public bool IsEX => isEX;
+        public int Damage => damage;
+        public float Angle => Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
+
+        internal void InitFsm(PlayMakerFSM fsm)
+        {
+            damagesEnemyFsm = fsm;
+            if (fsm != null && fsm.FsmVariables != null)
+            {
+                fsmDirection = fsm.FsmVariables.GetFsmFloat("direction");
+                fsmAttackType = fsm.FsmVariables.GetFsmInt("attackType");
+                fsmDamageDealt = fsm.FsmVariables.GetFsmInt("damageDealt");
+                fsmIgnoreInvuln = fsm.FsmVariables.GetFsmBool("Ignore Invuln");
+                fsmMagnitudeMult = fsm.FsmVariables.GetFsmFloat("magnitudeMult");
+            }
+        }
+
         internal static void Spawn(ModEntry mod, HeroController owner, Vector3 pos, Vector2 direction, int damage, float speed, float range, bool homing, string weaponName, bool isEX = false, float optionA = 0f, float optionB = 0f)
         {
             var bullet = BulletPool.Instance != null ? BulletPool.Instance.Spawn() : null;
@@ -109,11 +134,19 @@ namespace CupheadHallownest
                 }
             }
 
-            // Authentic Muzzle Flash Spark
+            // Update damages_enemy FSM variables to satisfy native BreakableObject / Vine contracts
+            if (fsmDirection != null) fsmDirection.Value = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
+            if (fsmDamageDealt != null) fsmDamageDealt.Value = damage;
+            if (fsmAttackType != null) fsmAttackType.Value = ex ? (int)AttackTypes.Spell : (int)AttackTypes.Nail;
+            if (fsmIgnoreInvuln != null) fsmIgnoreInvuln.Value = ex;
+            if (fsmMagnitudeMult != null) fsmMagnitudeMult.Value = 0.35f;
+
+            // Authentic Muzzle Flash Spark scaled proportionally to Cuphead (0.42 to 0.65 world units)
             var muzzle = mod.Atlas.MuzzleFlash(wName);
             if (muzzle != null && muzzle.Length > 0)
             {
-                VisualFX.Spawn(pos, muzzle, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg, ex ? 0.65f : 0.45f);
+                float muzzleSize = ex ? ScaleSystem.MuzzleFlashEXWorldSize : ScaleSystem.MuzzleFlashWorldSize;
+                VisualFX.Spawn(pos, muzzle, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg, muzzleSize);
             }
 
             initialDirection = direction;
@@ -190,46 +223,10 @@ namespace CupheadHallownest
                     if (collider == null || collider.transform == owner.transform || collider.transform.IsChildOf(owner.transform))
                         continue;
 
-                    bool hitTarget = false;
                     int layer = collider.gameObject.layer;
 
-                    // 1. Check for IHitResponder (HealthManager, Breakable, BreakablePole, etc.)
-                    var hitResponder = collider.GetComponentInParent<IHitResponder>();
-                    if (hitResponder != null)
-                    {
-                        var hitInstance = new HitInstance
-                        {
-                            Source = gameObject,
-                            AttackType = AttackTypes.Generic,
-                            DamageDealt = damage,
-                            Direction = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg,
-                            CircleDirection = false,
-                            IgnoreInvulnerable = isEX,
-                            Multiplier = 1f,
-                            MagnitudeMultiplier = 0.25f,
-                            MoveDirection = false,
-                            IsExtraDamage = false
-                        };
-
-                        HitTaker.Hit(collider.gameObject, hitInstance);
-                        hitTarget = true;
-
-                        var hm = collider.GetComponentInParent<HealthManager>();
-                        if (hm != null && !hm.isDead && !isEX && mod != null && mod.Super != null)
-                        {
-                            mod.Super.AddMeter(1.5f);
-                        }
-                    }
-                    else
-                    {
-                        // 2. Check for Levers / Toll machines / Interactive mechanisms
-                        var lever = collider.GetComponentInParent<BridgeLever>();
-                        if (lever != null || collider.CompareTag("Untagged") == false)
-                        {
-                            FSMUtility.SendEventToGameObject(collider.gameObject, "HIT");
-                            hitTarget = true;
-                        }
-                    }
+                    // Centralized InteractionBridge dispatch (contracts for IHitResponder, Breakables, Levers, Geo)
+                    bool hitTarget = InteractionBridge.HitTarget(this, owner, collider, hit.point, hit.normal);
 
                     if (hitTarget)
                     {
@@ -312,13 +309,14 @@ namespace CupheadHallownest
             if (done) return;
             done = true;
 
-            // Authentic Impact Spark & Sound
+            // Authentic Impact Spark & Sound scaled proportionally to Cuphead (0.48 to 1.05 world units)
             if (mod != null && mod.Atlas != null)
             {
                 var impact = mod.Atlas.ImpactEffect(weaponName, isEX);
                 if (impact != null && impact.Length > 0)
                 {
-                    VisualFX.Spawn(transform.position, impact, transform.rotation.eulerAngles.z, isEX ? 0.85f : 0.48f);
+                    float impactSize = isEX ? ScaleSystem.ImpactExplosionEXWorldSize : ScaleSystem.ImpactSparkWorldSize;
+                    VisualFX.Spawn(transform.position, impact, transform.rotation.eulerAngles.z, impactSize);
                 }
                 AudioManager.PlayImpact(weaponName, isEX);
             }
@@ -345,6 +343,7 @@ namespace CupheadHallownest
     /// <summary>
     /// Lightweight non-allocating visual animation effect component for Muzzle and Impact sparks.
     /// Runs for the exact duration of the sprite sequence at 24 FPS and recycles via VisualFXPool.
+    /// Normalizes sprite bounds (PPU=1.0) to authentic target world size to prevent screen-covering effects.
     /// </summary>
     internal sealed class VisualFX : MonoBehaviour
     {
@@ -358,7 +357,7 @@ namespace CupheadHallownest
             sr = renderer;
         }
 
-        internal void Activate(Sprite[] fxFrames)
+        internal void Activate(Sprite[] fxFrames, float targetWorldSize = 0.5f)
         {
             frames = fxFrames;
             birth = Time.time;
@@ -366,22 +365,28 @@ namespace CupheadHallownest
             if (sr != null && frames != null && frames.Length > 0)
             {
                 sr.sprite = frames[0];
+                float maxBound = Mathf.Max(0.01f, Mathf.Max(frames[0].bounds.size.x, frames[0].bounds.size.y));
+                float artScale = targetWorldSize / maxBound;
+                transform.localScale = Vector3.one * artScale;
             }
         }
 
-        internal static void Spawn(Vector3 pos, Sprite[] fxFrames, float angle = 0f, float scale = 0.5f)
+        internal static void Spawn(Vector3 pos, Sprite[] fxFrames, float angle = 0f, float targetWorldSize = 0.5f)
         {
             if (fxFrames == null || fxFrames.Length == 0) return;
             if (VisualFXPool.Instance != null)
             {
-                VisualFXPool.Instance.Spawn(pos, fxFrames, angle, scale);
+                VisualFXPool.Instance.Spawn(pos, fxFrames, angle, targetWorldSize);
                 return;
             }
 
             var go = new GameObject("CH_VisualFX");
             go.transform.position = pos;
             go.transform.rotation = Quaternion.Euler(0, 0, angle);
-            go.transform.localScale = Vector3.one * scale;
+
+            float maxBound = Mathf.Max(0.01f, Mathf.Max(fxFrames[0].bounds.size.x, fxFrames[0].bounds.size.y));
+            float artScale = targetWorldSize / maxBound;
+            go.transform.localScale = Vector3.one * artScale;
 
             var sr = go.AddComponent<SpriteRenderer>();
             sr.sortingLayerName = "Actors";
