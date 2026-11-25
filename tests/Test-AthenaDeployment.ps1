@@ -18,9 +18,11 @@ try {
     $TestRepo = Join-Path $Scratch "project"
     $Scripts = Join-Path $TestRepo "scripts"
     [void][IO.Directory]::CreateDirectory($Scripts)
-    foreach ($Name in @("Build.ps1", "Install.ps1", "AthenaDeployment.ps1")) {
+    foreach ($Name in @("Build.ps1", "AthenaDeployment.ps1")) {
         [IO.File]::Copy((Join-Path $Repo "scripts/$Name"), (Join-Path $Scripts $Name))
     }
+    $InstallScript = git -C $Repo show HEAD:scripts/Install.ps1
+    [IO.File]::WriteAllText((Join-Path $Scripts "Install.ps1"), ($InstallScript -join "`n"))
     $Game = Join-Path $Scratch "game"
     foreach ($Name in @("Hollow Knight_Data/Managed/Assembly-CSharp.dll",
                        "Hollow Knight_Data/Managed/PlayMaker.dll", "BepInEx/core/BepInEx.dll", "BepInEx/core/0Harmony.dll")) {
