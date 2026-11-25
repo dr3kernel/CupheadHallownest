@@ -8,6 +8,7 @@ namespace CupheadHallownest
         private readonly HeroController hero;
         private readonly ModEntry mod;
         private readonly MeshRenderer original;
+        private readonly bool originalForceRenderingOff;
         private readonly GameObject child;
         private readonly SpriteRenderer replacement;
         private readonly Rigidbody2D body;
@@ -28,6 +29,11 @@ namespace CupheadHallownest
         private bool customStateActive = false;
         private string customStateName = "";
         private bool customStateLoop = false;
+#if ATHENA_VERIFICATION
+        internal bool IsCupheadDisplayed => replacement != null && replacement.enabled && replacement.sprite != null &&
+                                            replacement.gameObject.activeInHierarchy && original != null && original.forceRenderingOff;
+        internal bool HasCustomState => customStateActive;
+#endif
 
         internal VisualBridge(HeroController h, ModEntry m)
         {
@@ -37,6 +43,7 @@ namespace CupheadHallownest
             animCtrl = h.GetComponent<HeroAnimationController>();
             original = h.GetComponent<MeshRenderer>();
             if (original == null) throw new MissingComponentException("Hero MeshRenderer not found.");
+            originalForceRenderingOff = original.forceRenderingOff;
 
             child = new GameObject("CH_OriginalCuphead");
 
@@ -104,7 +111,7 @@ namespace CupheadHallownest
             catch
             {
                 if (child != null) UnityEngine.Object.Destroy(child);
-                if (original != null) original.forceRenderingOff = false;
+                if (original != null) original.forceRenderingOff = originalForceRenderingOff;
                 throw;
             }
         }
@@ -360,7 +367,7 @@ namespace CupheadHallownest
 
         public void Dispose()
         {
-            if (original != null) original.forceRenderingOff = false;
+            if (original != null) original.forceRenderingOff = originalForceRenderingOff;
             if (child != null)
             {
                 child.SetActive(false);

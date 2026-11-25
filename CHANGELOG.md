@@ -1,4 +1,11 @@
-# CHANGELOG — CupheadHallownest v1.3-STABLE
+# CHANGELOG — CupheadHallownest
+
+## [1.4.1] — 2026-11-25
+
+- Isolamento da verificação Athena em Windows Sandbox, com evidência de progresso e validação de logs.
+- Roteamento de impactos por contratos nativos e deduplicação por entidade, com tratamento explícito de terreno.
+- Cancelamento das Super Arts no ciclo de vida do herói e do plugin, com restauração de áudio e estado visual.
+- Escala de efeitos calculada sobre a sequência inteira e versão compartilhada pelo projeto e pelo BepInEx.
 
 ## [1.3.1] — 2026-11-24
 

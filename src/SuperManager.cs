@@ -1,5 +1,5 @@
 using System;
-using System.Collections;
+using HarmonyLib;
 using UnityEngine;
 
 namespace CupheadHallownest
@@ -10,26 +10,33 @@ namespace CupheadHallownest
 
         private static RaycastHit2D[] BeamHits = new RaycastHit2D[16];
         private static Collider2D[] GhostHits = new Collider2D[16];
+        private static readonly int CollisionMask = ~LayerMask.GetMask("Hero", "Ignore Raycast", "Hero Attack");
+        private readonly ImpactHistory pulseHits = new ImpactHistory(16);
 
         private ModEntry mod;
         private HeroController hero;
         private float superMeter = 0f; // 0 to 100 (5 cards of 20 each)
         private SuperType currentSuper = SuperType.SuperI_EnergyBeam;
-        private bool isExecutingSuper = false;
-        private float invincibilityUntil = -1f;
-        private bool superIIGrantedInvuln = false;
+        private bool isExecutingSuper;
+        private SuperType executingSuper;
+        private VisualBridge superVisual;
+        private Vector2 beamDirection;
+        private float elapsed;
+        private int pulses;
 
         public float Meter => superMeter;
         public int Cards => Mathf.FloorToInt(superMeter / 20f);
         public SuperType ActiveSuper => currentSuper;
-        public bool IsInvincible => Time.time < invincibilityUntil;
+        public bool IsInvincible => isExecutingSuper && executingSuper == SuperType.SuperII_Invincibility &&
+                                    ModEntry.Applies(hero) && HasLiveHero();
         public bool IsExecuting => isExecutingSuper;
 
         internal void Init(ModEntry m, HeroController h)
         {
+            CancelSuper();
             mod = m;
             hero = h;
-            superMeter = 40f; // Start with 2 cards for testing
+            superMeter = 40f;
         }
 
         public void CycleSuper()
@@ -82,156 +89,201 @@ namespace CupheadHallownest
 
         public bool TriggerSuper()
         {
-            if (!CanUseSuper()) return false;
+            if (!CanUseSuper() || !ModEntry.Applies(hero) || !HasLiveHero() ||
+                mod.Inputs == null || !mod.Inputs.IsInputAllowed() || hero.cState.casting ||
+                hero.cState.focusing || hero.cState.superDashing) return false;
+
             superMeter = 0f;
-            StartCoroutine(ExecuteSuperCoroutine());
-            return true;
+            executingSuper = currentSuper;
+            isExecutingSuper = true;
+            superVisual = mod.Visual;
+            elapsed = 0f;
+            pulses = 0;
+            try
+            {
+                switch (executingSuper)
+                {
+                    case SuperType.SuperI_EnergyBeam:
+                        beamDirection = hero.cState.facingRight ? Vector2.right : Vector2.left;
+                        AudioManager.PlaySuper(0, "sfx_player_super_beam_start_01");
+                        AudioManager.PlaySuper(1, "sfx_player_super_beam_firing_loop", true);
+                        superVisual?.PlayCustomState("super_beam", false);
+                        break;
+                    case SuperType.SuperII_Invincibility:
+                        AudioManager.PlaySuper(0, "sfx_player_super_invincibility");
+                        superVisual?.PlayCustomState("super_invincible", true);
+                        break;
+                    case SuperType.SuperIII_GiantGhost:
+                        AudioManager.PlaySuper(0, "sfx_player_super_ghost_base");
+                        AudioManager.PlaySuper(1, "sfx_player_super_ghost_voice_01");
+                        superVisual?.PlayCustomState("super_ghost", true);
+                        break;
+                }
+#if ATHENA_VERIFICATION
+                AthenaProbe.ObserveSuper("start", executingSuper, "");
+#endif
+                return true;
+            }
+            catch (Exception error)
+            {
+                CancelSuper("exception");
+                mod.Fail(error);
+                return false;
+            }
         }
 
-        private IEnumerator ExecuteSuperCoroutine()
+        private bool HasLiveHero()
         {
-            isExecutingSuper = true;
+            var s = hero != null ? hero.cState : null;
+            return s != null && !s.dead && !s.hazardDeath && !s.hazardRespawning && !s.transitioning;
+        }
+
+        private string CancellationReason()
+        {
+            var state = hero != null ? hero.cState : null;
+            if (state == null) return "hero unavailable";
+            if (state.dead || state.hazardDeath || state.hazardRespawning) return "death";
+            if (state.transitioning) return "transition";
+            return "hero unavailable";
+        }
+
+        private void Update()
+        {
+            if (isExecutingSuper && (!ModEntry.Applies(hero) || !HasLiveHero()))
+                CancelSuper(CancellationReason());
+        }
+
+        private void FixedUpdate()
+        {
+            if (!isExecutingSuper) return;
+            if (!ModEntry.Applies(hero) || !HasLiveHero())
+            {
+                CancelSuper(CancellationReason());
+                return;
+            }
+            if (GameManager.instance == null || GameManager.instance.isPaused) return;
 
             try
             {
-                if (currentSuper == SuperType.SuperI_EnergyBeam)
+                switch (executingSuper)
                 {
-                    // Super I: Energy Beam (1.2s, 12 continuous damage ticks)
-                    AudioManager.Play("sfx_player_super_beam_start_01");
-                    AudioManager.Play("sfx_player_super_beam_firing_loop");
-                    if (mod.Visual != null) mod.Visual.PlayCustomState("super_beam", false);
-
-                    float duration = 1.2f;
-                    float elapsed = 0f;
-                    float tickInterval = 0.10f; // 10 ticks per second
-                    float nextTick = 0f;
-                    Vector2 beamDir = hero.cState.facingRight ? Vector2.right : Vector2.left;
-
-                    while (elapsed < duration)
-                    {
-                        if (hero == null || hero.cState == null || hero.cState.dead) break;
-
-                        if (elapsed >= nextTick)
+                    case SuperType.SuperI_EnergyBeam:
+                        if (pulses < 12 && elapsed >= pulses * 0.10f)
                         {
-                            nextTick = elapsed + tickInterval;
-                            FireBeamTick(beamDir);
+                            pulses++;
+                            Vector2 origin = hero.transform.position + new Vector3(beamDirection.x * 0.5f, 0.2f, 0f);
+                            FireBeamTick(hero, origin, beamDirection, mod.SuperContact, pulseHits, this);
                         }
-                        elapsed += Time.deltaTime;
-                        yield return null;
-                    }
-                    AudioManager.Play("sfx_player_superbeam_milk_explosion_01");
-                }
-                else if (currentSuper == SuperType.SuperII_Invincibility)
-                {
-                    // Super II: Golden Invincibility (4.8s)
-                    superIIGrantedInvuln = true;
-                    AudioManager.Play("sfx_player_super_invincibility");
-                    invincibilityUntil = Time.time + 4.8f;
-                    if (mod.Visual != null) mod.Visual.PlayCustomState("super_invincible", true);
-
-                    float duration = 4.8f;
-                    float elapsed = 0f;
-                    while (elapsed < duration)
-                    {
-                        if (hero == null || hero.cState == null || hero.cState.dead) break;
-                        hero.cState.invulnerable = true;
-                        elapsed += Time.deltaTime;
-                        yield return null;
-                    }
-                }
-                else if (currentSuper == SuperType.SuperIII_GiantGhost)
-                {
-                    // Super III: Giant Ghost (3.5s)
-                    AudioManager.Play("sfx_player_super_ghost_base");
-                    AudioManager.Play("sfx_player_super_ghost_voice_01");
-                    if (mod.Visual != null) mod.Visual.PlayCustomState("super_ghost", true);
-
-                    float duration = 3.5f;
-                    float elapsed = 0f;
-                    while (elapsed < duration)
-                    {
-                        if (hero == null || hero.cState == null || hero.cState.dead) break;
-
-                        // Non-allocating OverlapCircle with dynamic buffer expansion
-                        int count = Physics2D.OverlapCircleNonAlloc(hero.transform.position, 3.2f, GhostHits);
-                        if (count >= GhostHits.Length && GhostHits.Length < 64)
+                        if (isExecutingSuper && elapsed >= 1.2f)
                         {
-                            GhostHits = new Collider2D[GhostHits.Length * 2];
-                            count = Physics2D.OverlapCircleNonAlloc(hero.transform.position, 3.2f, GhostHits);
+                            CancelSuper("completed");
+                            AudioManager.Play("sfx_player_superbeam_milk_explosion_01");
                         }
-                        for (int i = 0; i < count; i++)
+                        break;
+                    case SuperType.SuperII_Invincibility:
+                        if (elapsed >= 4.8f) CancelSuper("completed");
+                        break;
+                    case SuperType.SuperIII_GiantGhost:
+                        if (pulses < 14 && elapsed >= pulses * 0.25f)
                         {
-                            var c = GhostHits[i];
-                            if (c == null || c.transform.IsChildOf(hero.transform)) continue;
-
-                            InteractionBridge.HitFromSuper(hero, c, 6, AttackTypes.Spell, Vector2.up);
+                            pulses++;
+                            FireGhostTick(hero, hero.transform.position, mod.SuperContact, pulseHits, this);
                         }
-                        elapsed += 0.25f;
-                        yield return new WaitForSeconds(0.25f);
-                    }
+                        if (elapsed >= 3.5f) CancelSuper("completed");
+                        break;
                 }
+                elapsed += Time.fixedDeltaTime;
             }
-            finally
+            catch (Exception error)
             {
-                isExecutingSuper = false;
-                invincibilityUntil = -1f;
-                if (superIIGrantedInvuln && hero != null && hero.cState != null)
-                {
-                    superIIGrantedInvuln = false;
-                    bool otherInvulnActive = hero.cState.hazardRespawning ||
-                                             hero.cState.hazardDeath ||
-                                             hero.cState.recoiling ||
-                                             hero.cState.recoilFrozen ||
-                                             hero.cState.transitioning ||
-                                             (hero.playerData != null && hero.playerData.isInvincible);
-
-                    if (!otherInvulnActive)
-                    {
-                        hero.cState.invulnerable = false;
-                    }
-                }
-                if (mod.Visual != null)
-                {
-                    mod.Visual.RestoreDefaultState();
-                }
+                CancelSuper("exception");
+                mod.Fail(error);
             }
         }
 
-        private void FireBeamTick(Vector2 dir)
+        internal static bool FireBeamTick(HeroController hero, Vector2 start, Vector2 direction,
+                                          AttackContact contact, ImpactHistory impacts, SuperManager execution)
         {
-            Vector3 start = hero.transform.position + new Vector3(dir.x * 0.5f, 0.2f, 0f);
-            int layerMask = ~LayerMask.GetMask("Hero", "Ignore Raycast");
-            int count = Physics2D.RaycastNonAlloc(start, dir, BeamHits, 25f, layerMask);
-            if (count >= BeamHits.Length && BeamHits.Length < 64)
-            {
-                BeamHits = new RaycastHit2D[BeamHits.Length * 2];
-                count = Physics2D.RaycastNonAlloc(start, dir, BeamHits, 25f, layerMask);
-            }
+            int count;
+            while ((count = Physics2D.RaycastNonAlloc(start, direction, BeamHits, 25f, CollisionMask)) == BeamHits.Length)
+                Array.Resize(ref BeamHits, BeamHits.Length * 2);
+            InteractionBridge.SortHits(BeamHits, count);
+            impacts.Clear();
+            var damage = InteractionBridge.CreateHit(hero, 14, AttackTypes.Spell, direction);
 
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < count && (execution == null || execution.isExecutingSuper); i++)
             {
                 var hit = BeamHits[i];
                 var col = hit.collider;
-                if (col == null || col.transform.IsChildOf(hero.transform)) continue;
+                if (InteractionBridge.BelongsToHero(col, hero)) continue;
+                InteractionBridge.HitTarget(hero, col, hit.point, contact, impacts, damage, false);
+                if (InteractionBridge.IsSolid(col))
+                {
+#if ATHENA_VERIFICATION
+                    if (execution != null) AthenaProbe.ObserveSuper("terrain", execution.executingSuper, col.name);
+#endif
+                    return true;
+                }
+            }
+            return false;
+        }
 
-                InteractionBridge.HitFromSuper(hero, col, 14, AttackTypes.Spell, dir);
+        internal static void FireGhostTick(HeroController hero, Vector2 start,
+                                           AttackContact contact, ImpactHistory impacts, SuperManager execution)
+        {
+            int count;
+            while ((count = Physics2D.OverlapCircleNonAlloc(start, 3.2f, GhostHits, CollisionMask)) == GhostHits.Length)
+                Array.Resize(ref GhostHits, GhostHits.Length * 2);
+            impacts.Clear();
+            var damage = InteractionBridge.CreateHit(hero, 6, AttackTypes.Spell, Vector2.up);
+            for (int i = 0; i < count && (execution == null || execution.isExecutingSuper); i++)
+            {
+                var col = GhostHits[i];
+                if (InteractionBridge.BelongsToHero(col, hero) || !col.isActiveAndEnabled ||
+                    !InteractionBridge.HasLineOfSight(start, col)) continue;
+                InteractionBridge.HitTarget(hero, col, col.ClosestPoint(start), contact, impacts, damage, false);
             }
         }
 
-        public void CancelSuper()
+#if ATHENA_VERIFICATION
+        internal void SetVerificationSuper(SuperType art, float meter)
         {
-            StopAllCoroutines();
+            currentSuper = art;
+            superMeter = meter;
+        }
+#endif
+        public void CancelSuper() { CancelSuper("cancelled"); }
+
+        internal void CancelSuper(string reason)
+        {
+            if (!isExecutingSuper) return;
             isExecutingSuper = false;
-            invincibilityUntil = -1f;
-            if (superIIGrantedInvuln && hero != null && hero.cState != null)
-            {
-                superIIGrantedInvuln = false;
-                if (!hero.cState.hazardRespawning && !hero.cState.recoiling && !hero.cState.recoilFrozen && !hero.cState.transitioning)
-                {
-                    hero.cState.invulnerable = false;
-                }
-            }
-            if (mod != null && mod.Visual != null) mod.Visual.RestoreDefaultState();
+            AudioManager.StopSuper();
+            superVisual?.RestoreDefaultState();
+            superVisual = null;
+            pulseHits.Clear();
+#if ATHENA_VERIFICATION
+            AthenaProbe.ObserveSuper("stop", executingSuper, reason,
+                !IsInvincible && (mod?.Visual == null || !mod.Visual.HasCustomState) && AudioManager.SuperAudioStopped);
+#endif
+        }
+
+        private void OnDisable() { CancelSuper("hero disabled"); }
+        private void OnDestroy() { CancelSuper("hero destroyed"); }
+    }
+
+    [HarmonyPatch(typeof(HeroController), "CanTakeDamage")]
+    internal static class CupheadProtectionPatch
+    {
+        private static bool Prefix(HeroController __instance, ref bool __result)
+        {
+            if (!ModEntry.Applies(__instance)) return true;
+            var mod = ModEntry.Instance;
+            bool smokeBomb = mod.Charms != null && mod.Charms.HasSmokeBomb && __instance.cState != null &&
+                             __instance.cState.dashing;
+            if (!smokeBomb && (mod.Super == null || !mod.Super.IsInvincible)) return true;
+            __result = false;
+            return false;
         }
     }
 }

@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.IO;
 using System.Reflection;
 using BepInEx;
@@ -7,11 +6,12 @@ using BepInEx.Configuration;
 using GlobalEnums;
 using HarmonyLib;
 using UnityEngine;
-using UnityEngine.SceneManagement;
+using UnitySceneManager = UnityEngine.SceneManagement.SceneManager;
+using Scene = UnityEngine.SceneManagement.Scene;
 
 namespace CupheadHallownest
 {
-    [BepInPlugin(Id, "Cuphead Hallownest - Unified Integration", "1.4.0")]
+    [BepInPlugin(Id, "Cuphead Hallownest - Unified Integration", PluginVersion.Value)]
     public sealed class ModEntry : BaseUnityPlugin
     {
         public const string Id = "local.cuphead.hallownest";
@@ -24,6 +24,7 @@ namespace CupheadHallownest
         internal BulletPool Pool;
         internal VisualFXPool FXPool;
         internal SuperManager Super;
+        internal AttackContact SuperContact;
         internal ParryBridge Parry;
         internal VisualBridge Visual;
         internal InputManager Inputs;
@@ -35,6 +36,7 @@ namespace CupheadHallownest
         internal ConfigEntry<bool> AutoActivate;
         internal ConfigEntry<bool> EnableDiagnostics;
         internal ConfigEntry<bool> EnableHUD;
+        internal ConfigEntry<KeyCode> CupheadGamepadModifier;
         internal ConfigEntry<float> SpatialScale;
         internal ConfigEntry<int> DamageConfig;
         internal ConfigEntry<float> SpeedConfig, RangeConfig, IntervalConfig;
@@ -46,7 +48,7 @@ namespace CupheadHallownest
         internal bool Shooting => Time.time - lastHeld < 0.0833f || Time.time - lastShot < 0.0833f;
         internal float LastShot => lastShot;
         internal Vector2 LastShotDirection { get; private set; }
-        internal bool IsAimLocked { get; private set; }
+        internal bool IsAimLocked => Inputs != null && Inputs.IsAimLocked;
 
         internal float MotionScale => Mathf.Clamp(SpatialScale.Value, 0.005f, 0.05f);
         internal float VisualScale => ScaleSystem.BaseVisualScale * Mathf.Clamp(VisualSize.Value, 0.25f, 4.0f);
@@ -56,22 +58,31 @@ namespace CupheadHallownest
         private float nextShot;
         private int shots;
         private bool ready;
-        private string lastScene;
-        private bool slot3AutoTriggered = false;
+        private Scene lastScene;
 
         public enum Weapon { Peashooter, Spread, Chaser, Roundabout, Lobber, Charge, Crackshot, Converge, TwistUp }
         private Weapon weapon = Weapon.Peashooter;
+        private static readonly string[] WeaponNames = Enum.GetNames(typeof(Weapon));
         public Weapon CurrentWeapon => weapon;
 
         private bool charging, chargeRelease;
         private float chargeStarted, chargeDuration;
         private int roundaboutIndex;
+        private static readonly float[] RoundaboutTurn = { 550f, 450f, 520f, 480f };
+        private static readonly float[] RoundaboutLateral = { 100f, 50f, 80f, 70f };
+        private static readonly float[] TwistUpHorizontal = { 630f, 819f, 945f };
+        private static readonly float[] TwistUpRamp = { 1.08f, 0.81f, 0.945f };
 
-        private static readonly FieldInfo Gameplay = AccessTools.Field(typeof(HeroController), "isGameplayScene");
+        private static readonly AccessTools.FieldRef<HeroController, bool> Gameplay =
+            AccessTools.FieldRefAccess<HeroController, bool>("isGameplayScene");
         internal static readonly FieldInfo InputHandlerField = AccessTools.Field(typeof(HeroController), "inputHandler");
-        private static readonly FieldInfo Queue = AccessTools.Field(typeof(HeroController), "attackQueuing");
-        private static readonly MethodInfo CanAttack = AccessTools.Method(typeof(HeroController), "CanAttack", Type.EmptyTypes);
-        private static readonly FieldInfo ChargeTimer = AccessTools.Field(typeof(HeroController), "nailChargeTimer");
+        private static readonly AccessTools.FieldRef<HeroController, bool> AttackQueued =
+            AccessTools.FieldRefAccess<HeroController, bool>("attackQueuing");
+        private static readonly Func<HeroController, bool> CanAttack =
+            (Func<HeroController, bool>)Delegate.CreateDelegate(typeof(Func<HeroController, bool>),
+                AccessTools.Method(typeof(HeroController), "CanAttack", Type.EmptyTypes));
+        private static readonly AccessTools.FieldRef<HeroController, float> ChargeTimer =
+            AccessTools.FieldRefAccess<HeroController, float>("nailChargeTimer");
 
         private void Awake()
         {
@@ -86,6 +97,8 @@ namespace CupheadHallownest
                 VisualY = Config.Bind("OriginalVisual", "VerticalOffset", 0f, "Vertical offset in world units.");
                 EnableHUD = Config.Bind("UI", "EnableHUD", true, "Show on-screen Cuphead weapon and card status.");
                 EnableDiagnostics = Config.Bind("Debug", "EnableDiagnostics", false, "Enable verbose projectile and hit logs in console.");
+                CupheadGamepadModifier = Config.Bind("Input", "CupheadGamepadModifier", KeyCode.JoystickButton9,
+                    "Hold this button with Cast, Dream Nail or Super Dash to use the Cuphead action after unlocking the native ability.");
                 DamageConfig = Config.Bind("Combat", "BaseDamage", 4, "Base damage per projectile.");
                 SpeedConfig = Config.Bind("Combat", "BaseSpeed", 22f, "Base projectile speed.");
                 RangeConfig = Config.Bind("Combat", "BaseRange", 25f, "Base projectile range.");
@@ -109,6 +122,10 @@ namespace CupheadHallownest
                 // 4. Initialize Object Pools for Projectiles and Visual FX
                 Pool = new BulletPool();
                 FXPool = new VisualFXPool();
+                var contact = new GameObject("CH_SuperContact");
+                contact.transform.SetParent(transform, false);
+                SuperContact = new AttackContact(contact);
+                InteractionBridge.PrepareNativeContracts();
                 Logger.LogInfo("CH_BULLET_POOL_READY");
 
                 // 5. Initialize Charm Manager
@@ -119,13 +136,20 @@ namespace CupheadHallownest
                 harmony = new Harmony(Id);
                 harmony.PatchAll(typeof(ModEntry).Assembly);
 
-                lastScene = global::UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+                lastScene = UnitySceneManager.GetActiveScene();
                 ready = true;
-                Logger.LogInfo("CH_READY v1.4.0 | CupheadHallownest v1.4-RC fully loaded.");
+#if ATHENA_VERIFICATION
+                AthenaProbe.Initialize(this);
+#endif
+                Logger.LogInfo("CH_READY v" + PluginVersion.Value);
             }
             catch (Exception e)
             {
+                ready = false;
                 if (harmony != null) harmony.UnpatchSelf();
+                if (Pool != null) { Pool.Dispose(); Pool = null; }
+                if (FXPool != null) { FXPool.Dispose(); FXPool = null; }
+                if (Audio != null) { Audio.Dispose(); Audio = null; }
                 if (Atlas != null) { Atlas.Dispose(); Atlas = null; }
                 Logger.LogError("CH_INIT_FAILED: " + e);
             }
@@ -155,7 +179,7 @@ namespace CupheadHallownest
                     }
                     manuallyDisabled = false;
                     var candidate = HeroController.SilentInstance;
-                    if (candidate == null || !(bool)Gameplay.GetValue(candidate) || !candidate.acceptingInput ||
+                    if (candidate == null || !Gameplay(candidate) || !candidate.acceptingInput ||
                         candidate.cState == null || candidate.cState.dead || candidate.controlReqlinquished ||
                         GameManager.instance == null || GameManager.instance.isPaused)
                     {
@@ -164,36 +188,7 @@ namespace CupheadHallownest
                     }
                     Attach(candidate);
                     Active = true;
-                    Logger.LogInfo("CH_ENABLED_V1.3.0 | Cuphead classic mode active!");
-                }
-
-                // F10: Automated New Game Test in Profile 3
-                if (Input.GetKeyDown(KeyCode.F10))
-                {
-                    if (GameManager.instance != null)
-                    {
-                        Logger.LogInfo("CH_TRIGGER_SLOT3_START");
-                        GameManager.instance.profileID = 3;
-                        GameManager.instance.StartNewGame(false, false);
-                    }
-                }
-
-                // Automation hook: auto start Slot 3 if trigger file exists in Menu_Title
-                if (!slot3AutoTriggered && GameManager.instance != null)
-                {
-                    string sceneName = global::UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
-                    if (sceneName == "Menu_Title")
-                    {
-                        string triggerFile = Path.Combine(Paths.GameRootPath, "auto_start_slot3.txt");
-                        if (File.Exists(triggerFile))
-                        {
-                            slot3AutoTriggered = true;
-                            try { File.Delete(triggerFile); } catch { }
-                            Logger.LogInfo("CH_AUTO_TRIGGER_SLOT3_START in Menu_Title");
-                            GameManager.instance.profileID = 3;
-                            GameManager.instance.StartNewGame(false, false);
-                        }
-                    }
+                    Logger.LogInfo("CH_ENABLED v" + PluginVersion.Value);
                 }
 
                 // Autonomous activation on gameplay load (instant visual binding from frame 0)
@@ -201,7 +196,7 @@ namespace CupheadHallownest
                 {
                     var candidate = HeroController.SilentInstance;
                     if (candidate != null && candidate.cState != null && GameManager.instance != null &&
-                        (Gameplay == null || (bool)Gameplay.GetValue(candidate)))
+                        (Gameplay == null || Gameplay(candidate)))
                     {
                         Attach(candidate);
                         Active = true;
@@ -219,61 +214,18 @@ namespace CupheadHallownest
                 }
 
                 var current = HeroController.SilentInstance;
-                if (current == null || !(bool)Gameplay.GetValue(current))
+                if (current == null || (Gameplay != null && !Gameplay(current)))
                 {
                     DisableMode("left gameplay");
                     return;
                 }
                 if (current != hero) Attach(current);
 
-                // Unified Input Layer (Mouse & Keyboard)
-                if (Inputs != null)
-                {
-                    Inputs.PollInput();
-                }
+                Inputs?.PollInput();
 
-                // F6: Cycle Weapon forward
-                if (Input.GetKeyDown(KeyCode.F6))
-                {
-                    CycleWeapon(true);
-                }
+                if (Input.GetKeyDown(KeyCode.F6)) CycleWeapon(true);
+                Charms?.Tick(current);
 
-                // F7: Cycle Super Art
-                if (Input.GetKeyDown(KeyCode.F7) && Super != null)
-                {
-                    Super.CycleSuper();
-                }
-
-                // F9: Cycle Charm
-                if (Input.GetKeyDown(KeyCode.F9) && Charms != null)
-                {
-                    Charms.CycleCharm();
-                }
-
-                // Tick passive charms (Coffee, Heart, etc.)
-                if (Charms != null)
-                {
-                    Charms.Tick(current);
-                }
-
-                // Left Shift / Lock Aim stance
-                IsAimLocked = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.LeftShift);
-
-                // Keyboard EX / Super Art hotkey (X)
-                if (Input.GetKeyDown(KeyCode.X))
-                {
-                    if (Super != null)
-                    {
-                        if (Super.CanUseSuper())
-                        {
-                            Super.TriggerSuper();
-                        }
-                        else if (Super.CanUseEX())
-                        {
-                            TriggerEXShot(hero);
-                        }
-                    }
-                }
             }
             catch (Exception e)
             {
@@ -303,6 +255,8 @@ namespace CupheadHallownest
 
         private void Attach(HeroController h)
         {
+            if (h == hero && Visual != null) return;
+            Super?.CancelSuper("hero changed");
             if (Visual != null) Visual.Dispose();
             hero = h;
             Parry = new ParryBridge(h, this);
@@ -333,6 +287,9 @@ namespace CupheadHallownest
             try
             {
                 Visual.Tick();
+#if ATHENA_VERIFICATION
+                AthenaProbe.ObserveHero(hero, Visual);
+#endif
             }
             catch (Exception e)
             {
@@ -354,7 +311,7 @@ namespace CupheadHallownest
 
             var s = h.cState;
             if (s == null || s.transitioning || s.dead || s.hazardDeath || s.hazardRespawning ||
-                s.casting || s.recoiling || s.recoilFrozen || s.superDashing || !(bool)CanAttack.Invoke(h, null))
+                s.casting || s.recoiling || s.recoilFrozen || s.superDashing || !CanAttack(h))
                 return;
 
             var collider = h.GetComponent<Collider2D>();
@@ -365,7 +322,6 @@ namespace CupheadHallownest
 
             float k = MotionScale;
             float cadence = 0.15f;
-            float dmgMult = Charms != null ? Charms.GetDamageMultiplier() : 1.0f;
 
             switch (weapon)
             {
@@ -390,10 +346,8 @@ namespace CupheadHallownest
                 case Weapon.Roundabout:
                     cadence = 0.25f;
                     AudioManager.PlayWeaponFire("Roundabout");
-                    float[] forward = { 550f, 450f, 520f, 480f };
-                    float[] lateral = { 100f, 50f, 80f, 70f };
-                    int index = roundaboutIndex++ % forward.Length;
-                    CupheadBullet.Spawn(this, h, pos, dir, 9, 1400f * k, 30f, false, "Roundabout", false, forward[index] * k, lateral[index] * k);
+                    int index = roundaboutIndex++ & 3;
+                    CupheadBullet.Spawn(this, h, pos, dir, 9, 1400f * k, 30f, false, "Roundabout", false, RoundaboutTurn[index] * k, RoundaboutLateral[index] * k);
                     break;
 
                 case Weapon.Lobber:
@@ -430,12 +384,10 @@ namespace CupheadHallownest
 
                 case Weapon.TwistUp:
                     cadence = 0.20f;
-                    float[] horizontal = { 630f, 819f, 945f };
-                    float[] ramp = { 1.08f, 0.81f, 0.945f };
                     float facingSign = h.cState.facingRight ? 1f : -1f;
                     for (int i = 0; i < 3; i++)
                     {
-                        CupheadBullet.Spawn(this, h, pos, new Vector2(facingSign, 0), 2, horizontal[i] * k, 30f, false, "TwistUp", false, ramp[i]);
+                        CupheadBullet.Spawn(this, h, pos, new Vector2(facingSign, 0), 2, TwistUpHorizontal[i] * k, 30f, false, "TwistUp", false, TwistUpRamp[i]);
                     }
                     break;
 
@@ -448,7 +400,7 @@ namespace CupheadHallownest
             lastShot = Time.time;
             LastShotDirection = dir;
             nextShot = Time.time + cadence;
-            Queue.SetValue(h, false);
+            AttackQueued(h) = false;
 
             if (EnableDiagnostics.Value && (++shots <= 12 || shots % 25 == 0))
             {
@@ -458,16 +410,16 @@ namespace CupheadHallownest
 
         internal void TriggerEXShot(HeroController h)
         {
-            if (Super == null || !Super.ConsumeEXCard()) return;
+            if (!Applies(h) || Inputs == null || !Inputs.IsInputAllowed() || h.cState.casting ||
+                h.cState.focusing || h.cState.superDashing || Super == null) return;
 
             var collider = h.GetComponent<Collider2D>();
-            if (collider == null) return;
+            if (collider == null || !Super.ConsumeEXCard()) return;
 
             Vector2 dir = Aim(h);
             Vector3 pos = h.transform.position + new Vector3(dir.x * 0.35f, 0.15f + dir.y * 0.20f, -0.03f);
 
             float k = MotionScale;
-            float dmgMult = Charms != null ? Charms.GetDamageMultiplier() : 1.0f;
             AudioManager.PlayEX(weapon.ToString());
 
             switch (weapon)
@@ -545,7 +497,8 @@ namespace CupheadHallownest
 
             bool eligible = h.acceptingInput && !h.controlReqlinquished && GameManager.instance != null &&
                             !GameManager.instance.isPaused && !h.cState.dead && !h.cState.transitioning &&
-                            !h.cState.hazardDeath && !h.cState.casting;
+                            !h.cState.hazardDeath && !h.cState.hazardRespawning && !h.cState.casting &&
+                            !h.cState.focusing && !h.cState.superDashing;
 
             if (!eligible)
             {
@@ -586,7 +539,7 @@ namespace CupheadHallownest
                 lastHeld = Time.time;
                 if (weapon == Weapon.Peashooter || weapon == Weapon.Spread || weapon == Weapon.Chaser || weapon == Weapon.TwistUp)
                 {
-                    AudioManager.StartFiringLoop(weapon.ToString());
+                    AudioManager.StartFiringLoop(WeaponNames[(int)weapon]);
                 }
                 TryShoot(h);
             }
@@ -594,17 +547,6 @@ namespace CupheadHallownest
             {
                 AudioManager.StopFiringLoop();
             }
-        }
-
-        internal void PollAttack(HeroController h)
-        {
-            if (!Applies(h)) return;
-
-            var handler = InputHandlerField != null ? InputHandlerField.GetValue(h) as InputHandler : null;
-            if (handler == null || handler.inputActions == null) return;
-
-            bool held = handler.inputActions.attack != null && handler.inputActions.attack.IsPressed;
-            HandleAttackInput(h, held);
         }
 
         internal bool JumpPressed(HeroController h)
@@ -629,19 +571,21 @@ namespace CupheadHallownest
 
         internal void BlockCharge(HeroController h)
         {
-            ChargeTimer.SetValue(h, 0f);
+            ChargeTimer(h) = 0f;
         }
 
         private void CheckScene()
         {
-            string current = global::UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
-            if (current == lastScene) return;
+            Scene current = UnitySceneManager.GetActiveScene();
+            if (current.handle == lastScene.handle) return;
+            Super?.CancelSuper("scene changed");
             charging = false;
             AudioManager.StopFiringLoop();
             if (Pool != null) Pool.DespawnAll();
+            if (FXPool != null) FXPool.DespawnAll();
             if (Parry != null) Parry.ResetScene();
             if (Charms != null) Charms.ResetScene();
-            if (Active && EnableDiagnostics.Value) Logger.LogInfo("CH_SCENE " + lastScene + " -> " + current);
+            if (Active && EnableDiagnostics.Value) Logger.LogInfo("CH_SCENE " + lastScene.name + " -> " + current.name);
             lastScene = current;
         }
 
@@ -658,7 +602,7 @@ namespace CupheadHallownest
 
         internal void OnHeroSpawned(HeroController h)
         {
-            if (h == null) return;
+            if (h == null || !ready || !isActiveAndEnabled) return;
             Attach(h);
             Active = true;
             Logger.LogInfo("CH_HERO_SPAWNED_ATTACH " + h.name);
@@ -666,6 +610,8 @@ namespace CupheadHallownest
 
         private void DisableMode(string why)
         {
+            Super?.CancelSuper(why);
+            Super = null;
             Active = false;
             charging = false;
             AudioManager.StopFiringLoop();
@@ -680,14 +626,26 @@ namespace CupheadHallownest
             Logger.LogInfo("CH_DISABLED " + why);
         }
 
+        private void OnDisable()
+        {
+            if (Active) DisableMode("plugin disabled");
+        }
+
+        private void OnApplicationQuit()
+        {
+            ready = false;
+            if (Active) DisableMode("application quit");
+        }
+
         private void OnDestroy()
         {
+            ready = false;
             DisableMode("plugin unload");
             if (harmony != null) harmony.UnpatchSelf();
-            if (Atlas != null) { Atlas.Dispose(); Atlas = null; }
-            if (Audio != null) { Audio.Dispose(); Audio = null; }
             if (Pool != null) { Pool.Dispose(); Pool = null; }
             if (FXPool != null) { FXPool.Dispose(); FXPool = null; }
+            if (Audio != null) { Audio.Dispose(); Audio = null; }
+            if (Atlas != null) { Atlas.Dispose(); Atlas = null; }
             Instance = null;
         }
     }
@@ -704,7 +662,7 @@ namespace CupheadHallownest
                     ModEntry.Instance.OnHeroSpawned(__instance);
                 }
             }
-            catch { }
+            catch (Exception error) { ModEntry.Instance?.Fail(error); }
         }
     }
 
@@ -720,7 +678,7 @@ namespace CupheadHallownest
                     ModEntry.Instance.OnHeroSpawned(__instance);
                 }
             }
-            catch { }
+            catch (Exception error) { ModEntry.Instance?.Fail(error); }
         }
     }
 
@@ -741,58 +699,4 @@ namespace CupheadHallownest
         }
     }
 
-    [HarmonyPatch(typeof(OpeningSequence), "Start")]
-    internal static class OpeningSequencePatch
-    {
-        private static bool Prefix(OpeningSequence __instance, ref IEnumerator __result)
-        {
-            try
-            {
-                string trigger = Path.Combine(Paths.GameRootPath, "skip_opening_video.txt");
-                if (File.Exists(trigger))
-                {
-                    try { File.Delete(trigger); } catch { }
-                    if (ModEntry.Instance != null) ModEntry.Instance.Log("CH_FAST_SKIP_OPENING_SEQUENCE");
-                    __result = FastStart(__instance);
-                    return false;
-                }
-            }
-            catch (Exception e)
-            {
-                if (ModEntry.Instance != null) ModEntry.Instance.Log("CH_OPENING_PATCH_EX: " + e.Message);
-            }
-            return true;
-        }
-
-        private static IEnumerator FastStart(OpeningSequence os)
-        {
-            if (GameManager.instance != null && GameManager.instance.ui != null)
-            {
-                GameManager.instance.ui.SetState(UIState.CUTSCENE);
-            }
-            AsyncOperation asyncKnightLoad = global::UnityEngine.SceneManagement.SceneManager.LoadSceneAsync("Knight_Pickup", global::UnityEngine.SceneManagement.LoadSceneMode.Additive);
-            asyncKnightLoad.allowSceneActivation = true;
-            yield return asyncKnightLoad;
-
-            if (GameManager.instance != null)
-            {
-                GameManager.instance.OnWillActivateFirstLevel();
-                GameManager.instance.nextSceneName = "Tutorial_01";
-            }
-            AsyncOperation asyncWorldLoad = global::UnityEngine.SceneManagement.SceneManager.LoadSceneAsync("Tutorial_01", global::UnityEngine.SceneManagement.LoadSceneMode.Single);
-            asyncWorldLoad.allowSceneActivation = true;
-            yield return asyncWorldLoad;
-
-            if (GameManager.instance != null)
-            {
-                GameManager.instance.SetupSceneRefs(refreshTilemapInfo: true);
-                GameManager.instance.BeginScene();
-                GameManager.instance.OnNextLevelReady();
-            }
-            if (GameCameras.instance != null)
-            {
-                GameCameras.instance.EnableImageEffects(isGameplayLevel: true, isBloomForced: false);
-            }
-        }
-    }
 }

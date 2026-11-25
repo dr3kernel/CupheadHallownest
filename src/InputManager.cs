@@ -12,6 +12,7 @@ namespace CupheadHallownest
     {
         private readonly ModEntry mod;
         private readonly HeroController hero;
+        private InputHandler handler;
 
         // Configurable Keybindings (Default classic layout)
         public KeyCode KeyJump = KeyCode.Z;
@@ -26,10 +27,14 @@ namespace CupheadHallownest
 
         internal bool IsAimLocked { get; private set; }
 
+        private bool GamepadModifierHeld => mod.CupheadGamepadModifier.Value != KeyCode.None &&
+                                            Input.GetKey(mod.CupheadGamepadModifier.Value);
+
         internal InputManager(ModEntry m, HeroController h)
         {
             mod = m;
             hero = h;
+            handler = ModEntry.InputHandlerField?.GetValue(h) as InputHandler;
         }
 
         internal bool IsInputAllowed()
@@ -46,30 +51,35 @@ namespace CupheadHallownest
 
         internal void PollInput()
         {
-            if (!IsInputAllowed()) return;
+            if (!IsInputAllowed())
+            {
+                IsAimLocked = false;
+                mod.HandleAttackInput(hero, false);
+                return;
+            }
 
             // 1. Lock Aim Stance (Shift or Gamepad Left Trigger)
-            bool lockAimKeyboard = Input.GetKey(KeyLockAim) || Input.GetKey(KeyLockAimAlt);
+            bool lockAimKeyboard = Input.GetKey(KeyLockAim) || Input.GetKey(KeyLockAimAlt) || Input.GetKey(KeyCode.LeftControl);
             bool lockAimGamepad = false;
             bool shootGamepad = false;
             bool specialDownGamepad = false;
             bool switchWeaponGamepad = false;
 
-            if (mod != null && hero != null)
+            if (handler == null) handler = ModEntry.InputHandlerField?.GetValue(hero) as InputHandler;
+            var actions = handler != null ? handler.inputActions : null;
+            bool modifier = GamepadModifierHeld;
+            var player = hero.playerData;
+            if (actions != null)
             {
-                try
-                {
-                    var handler = ModEntry.InputHandlerField != null ? ModEntry.InputHandlerField.GetValue(hero) as InputHandler : null;
-                    if (handler != null && handler.inputActions != null)
-                    {
-                        var actions = handler.inputActions;
-                        if (actions.superDash != null) lockAimGamepad = actions.superDash.IsPressed;
-                        if (actions.attack != null) shootGamepad = actions.attack.IsPressed;
-                        if (actions.cast != null) specialDownGamepad = actions.cast.WasPressed;
-                        if (actions.dreamNail != null) switchWeaponGamepad = actions.dreamNail.WasPressed;
-                    }
-                }
-                catch { }
+                lockAimGamepad = actions.superDash != null && actions.superDash.IsPressed &&
+                                 (modifier || player == null || !player.hasSuperDash);
+                shootGamepad = actions.attack != null && actions.attack.IsPressed;
+
+                // Keep the native actions for the abilities once the respective upgrades are acquired.
+                specialDownGamepad = actions.cast != null && actions.cast.WasPressed &&
+                                     (modifier || player == null || !player.hasSpell);
+                switchWeaponGamepad = actions.dreamNail != null && actions.dreamNail.WasPressed &&
+                                      (modifier || player == null || !player.hasDreamNail);
             }
 
             IsAimLocked = lockAimKeyboard || lockAimGamepad;
@@ -115,6 +125,23 @@ namespace CupheadHallownest
             if (Input.GetKeyDown(KeyCycleCharm) && mod.Charms != null)
             {
                 mod.Charms.CycleCharm();
+            }
+        }
+
+        internal bool UsesCupheadChord(string nativeAction)
+        {
+            if (!GamepadModifierHeld || handler == null || !IsInputAllowed()) return false;
+            var actions = handler.inputActions;
+            if (actions == null) return false;
+
+            switch (nativeAction)
+            {
+                case "CanCast":
+                case "CanFocus": return actions.cast != null && actions.cast.IsPressed;
+                case "CanDreamNail":
+                case "CanDreamGate": return actions.dreamNail != null && actions.dreamNail.IsPressed;
+                case "CanSuperDash": return actions.superDash != null && actions.superDash.IsPressed;
+                default: return false;
             }
         }
 

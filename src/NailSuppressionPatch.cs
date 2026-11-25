@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -56,7 +57,6 @@ namespace CupheadHallownest
             try
             {
                 if (ModEntry.Instance.Parry != null) ModEntry.Instance.Parry.Tick();
-                ModEntry.Instance.PollAttack(__instance);
             }
             catch (Exception e)
             {
@@ -89,28 +89,24 @@ namespace CupheadHallownest
         }
     }
 
-    // Route Cast/Spell button to Super Arts and EX Attacks
-    [HarmonyPatch(typeof(HeroController), "CanCast")]
-    internal static class CanCastPatch
+    // Reserve the native abilities unless the player explicitly holds the Cuphead modifier.
+    [HarmonyPatch]
+    internal static class CupheadAbilityChordPatch
     {
-        private static bool Prefix(HeroController __instance, ref bool __result)
+        private static IEnumerable<MethodBase> TargetMethods()
         {
-            if (!ModEntry.Applies(__instance)) return true;
-
-            // Route to SuperManager / EX
-            if (ModEntry.Instance.Super != null)
+            foreach (string name in new[] { "CanCast", "CanFocus", "CanDreamNail", "CanDreamGate", "CanSuperDash" })
             {
-                if (ModEntry.Instance.Super.CanUseSuper())
-                {
-                    ModEntry.Instance.Super.TriggerSuper();
-                }
-                else if (ModEntry.Instance.Super.CanUseEX())
-                {
-                    ModEntry.Instance.TriggerEXShot(__instance);
-                }
+                var method = AccessTools.Method(typeof(HeroController), name, Type.EmptyTypes);
+                if (method != null) yield return method;
             }
+        }
 
-            __result = false; // Never cast native spells while Cuphead mode is active
+        private static bool Prefix(HeroController __instance, MethodBase __originalMethod, ref bool __result)
+        {
+            if (!ModEntry.Applies(__instance) || ModEntry.Instance.Inputs == null ||
+                !ModEntry.Instance.Inputs.UsesCupheadChord(__originalMethod.Name)) return true;
+            __result = false;
             return false;
         }
     }

@@ -24,6 +24,7 @@ namespace CupheadHallownest
         private AudioSource[] sfxSources;
         private AudioSource firingLoopSource;
         private AudioSource chargeLoopSource;
+        private readonly AudioSource[] superSources = new AudioSource[2];
         private int sourceIndex = 0;
         private const int PoolSize = 14;
 
@@ -61,6 +62,15 @@ namespace CupheadHallownest
             chargeLoopSource.spatialBlend = 0f;
             chargeLoopSource.loop = true;
             chargeLoopSource.volume = 0.85f;
+
+            for (int i = 0; i < superSources.Length; i++)
+            {
+                var source = audioHost.AddComponent<AudioSource>();
+                source.playOnAwake = false;
+                source.spatialBlend = 0f;
+                source.volume = 0.85f;
+                superSources[i] = source;
+            }
 
             PreloadAllAudio();
         }
@@ -315,6 +325,33 @@ namespace CupheadHallownest
         // ==========================================
         //  ONE-SHOT AUDIO PLAYBACK & VARIATIONS
         // ==========================================
+        internal static void PlaySuper(int channel, string clipName, bool loop = false)
+        {
+            if (instance == null) return;
+            var clip = instance.GetClip(clipName);
+            if (clip == null) return;
+            var source = instance.superSources[channel];
+            source.clip = clip;
+            source.loop = loop;
+            source.Play();
+        }
+
+#if ATHENA_VERIFICATION
+        internal static bool SuperAudioStopped => instance == null ||
+            (!instance.superSources[0].isPlaying && !instance.superSources[1].isPlaying);
+#endif
+        internal static void StopSuper()
+        {
+            if (instance == null) return;
+            foreach (var source in instance.superSources)
+            {
+                if (source == null) continue;
+                source.Stop();
+                source.clip = null;
+                source.loop = false;
+            }
+        }
+
         internal static void Play(string clipName, float volumeMultiplier = 1f)
         {
             if (instance == null || instance.sfxSources == null) return;
@@ -373,6 +410,7 @@ namespace CupheadHallownest
 
         public void Dispose()
         {
+            StopSuper();
             StopFiringLoop();
             if (chargeLoopSource != null) chargeLoopSource.Stop();
             if (audioHost != null)

@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
 
@@ -7,7 +6,9 @@ namespace CupheadHallownest
 {
     internal static class MotionBridge
     {
-        private static readonly FieldInfo WallLocked = AccessTools.Field(typeof(HeroController), "wallLocked");
+        private static readonly AccessTools.FieldRef<HeroController, bool> WallLocked =
+            AccessTools.Field(typeof(HeroController), "wallLocked") != null
+                ? AccessTools.FieldRefAccess<HeroController, bool>("wallLocked") : null;
 
         internal static bool Eligible(HeroController h)
         {
@@ -19,7 +20,7 @@ namespace CupheadHallownest
             return !s.transitioning && !s.dead && !s.hazardDeath && !s.hazardRespawning && !s.inAcid &&
                    !s.swimming && !s.recoiling && !s.recoilFrozen && !s.recoilingLeft && !s.recoilingRight &&
                    !s.casting && !s.focusing && !s.superDashing && !s.backDashing && !s.bouncing && !s.shroomBouncing &&
-                   !s.wallSliding && !s.wallJumping && (WallLocked == null || !(bool)WallLocked.GetValue(h));
+                   !s.wallSliding && !s.wallJumping && (WallLocked == null || !WallLocked(h));
         }
 
         internal static float Scale => ModEntry.Instance.MotionScale;
@@ -28,15 +29,15 @@ namespace CupheadHallownest
     [HarmonyPatch(typeof(HeroController), "Move")]
     internal static class SourceRunPatch
     {
-        private sealed class Saved { internal float Speed; }
+        private struct Saved { internal float Speed; internal bool Active; }
         private static bool logged;
 
         private static void Prefix(HeroController __instance, out Saved __state)
         {
-            __state = null;
+            __state = default;
             if (!MotionBridge.Eligible(__instance) || __instance.cState.inWalkZone) return;
 
-            __state = new Saved { Speed = __instance.RUN_SPEED };
+            __state = new Saved { Active = true, Speed = __instance.RUN_SPEED };
 
             // If player is holding Aim Lock (Shift), immobilize movement to allow pure 8-direction aiming
             if (ModEntry.Instance != null && ModEntry.Instance.IsAimLocked)
@@ -57,7 +58,7 @@ namespace CupheadHallownest
 
         private static Exception Finalizer(HeroController __instance, Saved __state, Exception __exception)
         {
-            if (__state != null) __instance.RUN_SPEED = __state.Speed;
+            if (__state.Active) __instance.RUN_SPEED = __state.Speed;
             return __exception;
         }
     }
@@ -71,26 +72,21 @@ namespace CupheadHallownest
 
             // Authentic Cuphead dash sound (triggered once at dash start)
             AudioManager.Play("sfx_player_dash_01");
-
-            if (ModEntry.Instance != null && ModEntry.Instance.Charms != null)
-            {
-                ModEntry.Instance.Charms.OnDashStart(__instance);
-            }
         }
     }
 
     [HarmonyPatch(typeof(HeroController), "Dash")]
     internal static class SourceDashPatch
     {
-        private sealed class Saved { internal float Speed, Duration; }
+        private struct Saved { internal float Speed, Duration; internal bool Active; }
         private static bool logged;
 
         private static void Prefix(HeroController __instance, out Saved __state)
         {
-            __state = null;
+            __state = default;
             if (!MotionBridge.Eligible(__instance) || __instance.cState.shadowDashing) return;
 
-            __state = new Saved { Speed = __instance.DASH_SPEED, Duration = __instance.DASH_TIME };
+            __state = new Saved { Active = true, Speed = __instance.DASH_SPEED, Duration = __instance.DASH_TIME };
             // Original Cuphead dashSpeed = 1100 px/s, dashTime = 0.30s (LevelPlayerMotor.cs, lines 42 & 46)
             // With StandardMotionScale = 1/55 (0.01818182): 1100 * (1/55) = 20.00 un/s (vs HK Knight 20.0 un/s, 0.25s)
             __instance.DASH_SPEED = 1100f * MotionBridge.Scale;
@@ -106,7 +102,7 @@ namespace CupheadHallownest
 
         private static Exception Finalizer(HeroController __instance, Saved __state, Exception __exception)
         {
-            if (__state != null)
+            if (__state.Active)
             {
                 __instance.DASH_SPEED = __state.Speed;
                 __instance.DASH_TIME = __state.Duration;
@@ -118,15 +114,15 @@ namespace CupheadHallownest
     [HarmonyPatch(typeof(HeroController), "Jump")]
     internal static class SourceJumpPatch
     {
-        private sealed class Saved { internal float Speed; internal int Steps; }
+        private struct Saved { internal float Speed; internal int Steps; internal bool Active; }
         private static bool logged;
 
         private static void Prefix(HeroController __instance, out Saved __state)
         {
-            __state = null;
+            __state = default;
             if (!MotionBridge.Eligible(__instance)) return;
 
-            __state = new Saved { Speed = __instance.JUMP_SPEED, Steps = __instance.JUMP_STEPS };
+            __state = new Saved { Active = true, Speed = __instance.JUMP_SPEED, Steps = __instance.JUMP_STEPS };
             __instance.JUMP_SPEED = 0.755f * 1620f * MotionBridge.Scale;
 
             if (ModEntry.Instance.SourceJumpHold.Value)
@@ -143,7 +139,7 @@ namespace CupheadHallownest
 
         private static Exception Finalizer(HeroController __instance, Saved __state, Exception __exception)
         {
-            if (__state != null)
+            if (__state.Active)
             {
                 __instance.JUMP_SPEED = __state.Speed;
                 __instance.JUMP_STEPS = __state.Steps;

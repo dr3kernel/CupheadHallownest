@@ -3,9 +3,24 @@
     <TargetFramework>netstandard2.0</TargetFramework>
     <LangVersion>7.3</LangVersion>
     <AssemblyName>CupheadHallownest</AssemblyName>
-    <Version>1.3.0</Version>
+    <Version>1.4.1</Version>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(AthenaVerification)' == 'true'">
+    <DefineConstants>$(DefineConstants);ATHENA_VERIFICATION</DefineConstants>
+  </PropertyGroup>
+  <Target Name="GeneratePluginVersion" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <PluginVersionFile>$(IntermediateOutputPath)PluginVersion.g.cs</PluginVersionFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(PluginVersionFile)"
+                      Lines="namespace CupheadHallownest { internal static class PluginVersion { internal const string Value = &quot;$(Version)&quot;%3B } }"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(PluginVersionFile)" />
+      <FileWrites Include="$(PluginVersionFile)" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <Reference Include="Assembly-CSharp"><HintPath>$(GameRoot)/Hollow Knight_Data/Managed/Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Assembly-CSharp-firstpass"><HintPath>$(GameRoot)/Hollow Knight_Data/Managed/Assembly-CSharp-firstpass.dll</HintPath><Private>false</Private></Reference>

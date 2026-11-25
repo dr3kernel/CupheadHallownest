@@ -12,6 +12,15 @@ namespace CupheadHallownest
         internal string DlcError { get; private set; }
         private readonly Dictionary<string, Sprite> sprites = new Dictionary<string, Sprite>(StringComparer.Ordinal);
         private readonly Dictionary<string, Sprite[]> sequences = new Dictionary<string, Sprite[]>(StringComparer.Ordinal);
+        private readonly Dictionary<Sprite[], float> sequenceExtents = new Dictionary<Sprite[], float>();
+        private readonly HashSet<string> missingSequences = new HashSet<string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Sprite[]> normalProjectiles = new Dictionary<string, Sprite[]>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Sprite[]> exProjectiles = new Dictionary<string, Sprite[]>(StringComparer.Ordinal);
+        private static readonly string[] ProjectileWeapons =
+        {
+            "Peashooter", "Spread", "Chaser", "Roundabout", "Lobber", "Charge", "ChargeFull",
+            "Crackshot", "Converge", "TwistUp", "RoundaboutReturn", "CrackshotHoming"
+        };
         internal int Count => sprites.Count;
 
         internal OriginalAtlas(string root)
@@ -35,8 +44,9 @@ namespace CupheadHallownest
                     "cuphead_ghost", "cuphead_super_beam", "weapon_peashot_main", "spread_small_idle", "weapon_homing"
                 })
                 {
-                    try { Sequence(prefix); } catch { }
+                    TrySequence(prefix);
                 }
+                WarmProjectiles();
             }
             catch { Dispose(); throw; }
         }
@@ -84,7 +94,15 @@ namespace CupheadHallownest
 
         internal Sprite[] Sequence(string prefix)
         {
+            var result = TrySequence(prefix);
+            if (result == null) throw new InvalidDataException("Missing original sprite sequence: " + prefix);
+            return result;
+        }
+
+        internal Sprite[] TrySequence(string prefix)
+        {
             if (sequences.TryGetValue(prefix, out var result)) return result;
+            if (missingSequences.Contains(prefix)) return null;
             string start = prefix + "_";
             result = sprites.Where(p => p.Key.StartsWith(start, StringComparison.Ordinal) && p.Key.Substring(start.Length).All(char.IsDigit) && p.Key.Length > start.Length)
                 .OrderBy(p => int.Parse(p.Key.Substring(start.Length))).Select(p => p.Value).ToArray();
@@ -96,18 +114,49 @@ namespace CupheadHallownest
                     .OrderBy(p => p.Key).Select(p => p.Value).ToArray();
             }
 
-            if (result.Length == 0) throw new InvalidDataException("Missing original sprite sequence: " + prefix);
+            if (result.Length == 0)
+            {
+                missingSequences.Add(prefix);
+                return null;
+            }
+
+            float extent = 0.01f;
+            foreach (var frame in result)
+            {
+                if (frame == null) continue;
+                Vector3 size = frame.bounds.size;
+                extent = Mathf.Max(extent, Mathf.Max(size.x, size.y));
+            }
             sequences.Add(prefix, result);
+            sequenceExtents.Add(result, extent);
             return result;
         }
 
-        internal Sprite[] TrySequence(string prefix)
+        internal float ScaleSequence(Sprite[] frames, float worldSize) => worldSize / sequenceExtents[frames];
+
+        private void WarmProjectiles()
         {
-            try { return Sequence(prefix); }
-            catch { return null; }
+            foreach (string weapon in ProjectileWeapons)
+            {
+                try { normalProjectiles.Add(weapon, LoadProjectile(weapon)); }
+                catch (InvalidDataException) { }
+                try
+                {
+                    string key = weapon == "ChargeFull" ? "ChargeEX" : weapon + "EX";
+                    exProjectiles.Add(weapon, LoadProjectile(key));
+                }
+                catch (InvalidDataException) { }
+
+                MuzzleFlash(weapon);
+                ImpactEffect(weapon);
+                ImpactEffect(weapon, true);
+            }
         }
 
-        internal Sprite[] Projectile(string weapon)
+        internal Sprite[] Projectile(string weapon, bool isEX) =>
+            (isEX ? exProjectiles : normalProjectiles).TryGetValue(weapon, out var result) ? result : null;
+
+        private Sprite[] LoadProjectile(string weapon)
         {
             switch (weapon)
             {
@@ -163,7 +212,8 @@ namespace CupheadHallownest
                 case "Chaser": return TrySequence("weapon_homing_spark");
                 case "Roundabout": return TrySequence("weapon_roundabout_spark");
                 case "Lobber": return TrySequence("weapon_lobber_spark");
-                case "Charge": return TrySequence("weapon_charge_spark");
+                case "Charge":
+                case "ChargeFull": return TrySequence("weapon_charge_spark");
                 case "Crackshot": return TrySequence("crack_bullet_VFX_a");
                 case "Converge": return TrySequence("weapon_wide_spark");
                 case "TwistUp": return TrySequence("weapon_upshot_spark");
@@ -182,7 +232,8 @@ namespace CupheadHallownest
                     case "Chaser": return TrySequence("weapon_homing_ex_death");
                     case "Roundabout": return TrySequence("weapon_roundabout_EX_death");
                     case "Lobber": return TrySequence("weapon_lobber_EX_death");
-                    case "Charge": return TrySequence("weapon_charge_large_death");
+                    case "Charge":
+                    case "ChargeFull": return TrySequence("weapon_charge_large_death");
                     case "Crackshot": return TrySequence("crackshot_ex_disappearing");
                     case "Converge": return TrySequence("weapon_wide_ex_hitspark");
                     case "TwistUp": return TrySequence("weapon_upshot_EX_death");
@@ -196,6 +247,7 @@ namespace CupheadHallownest
                 case "Roundabout": return TrySequence("roundabout_death");
                 case "Lobber": return TrySequence("weapon_lobber_death");
                 case "Charge": return TrySequence("weapon_charge_death");
+                case "ChargeFull": return TrySequence("weapon_charge_large_death") ?? TrySequence("weapon_charge_death");
                 case "Crackshot": return TrySequence("crack_bullet_death_a");
                 case "Converge": return TrySequence("weapon_wide_hitspark");
                 case "TwistUp": return TrySequence("weapon_upshot_death");
@@ -205,15 +257,10 @@ namespace CupheadHallownest
 
         internal bool HasWeapon(string weapon)
         {
-            try
-            {
-                Projectile(weapon);
-                if (weapon == "Charge") Projectile("ChargeFull");
-                if (weapon == "Crackshot") Projectile("CrackshotHoming");
-                if (weapon == "Roundabout") Projectile("RoundaboutReturn");
-                return true;
-            }
-            catch (InvalidDataException) { return false; }
+            return normalProjectiles.ContainsKey(weapon) &&
+                   (weapon != "Charge" || normalProjectiles.ContainsKey("ChargeFull")) &&
+                   (weapon != "Crackshot" || normalProjectiles.ContainsKey("CrackshotHoming")) &&
+                   (weapon != "Roundabout" || normalProjectiles.ContainsKey("RoundaboutReturn"));
         }
 
         public void Dispose()
@@ -225,6 +272,10 @@ namespace CupheadHallownest
             bundles.Clear();
             sprites.Clear();
             sequences.Clear();
+            sequenceExtents.Clear();
+            missingSequences.Clear();
+            normalProjectiles.Clear();
+            exProjectiles.Clear();
         }
     }
 }

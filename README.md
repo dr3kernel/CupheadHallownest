@@ -1,6 +1,8 @@
-# CupheadHallownest v1.3-STABLE
+# CupheadHallownest
 
 Integração mecânica, balística, visual e audiovisual definitiva do Xicrinho (*Cuphead v1.3.4 + The Delicious Last Course*) dentro do Hollow Knight.
+
+O projeto usa a versão definida em `src/CupheadHallownest.csproj`. Para compilar e verificar a branch Athena III no Windows, consulte [o relatório de regressão](ATHENA_III_REGRESSION.md).
 
 ---
 
@@ -12,11 +14,14 @@ Integração mecânica, balística, visual e audiovisual definitiva do Xicrinho 
 | **Pulo / Parry** | **Z** / **Espaço** | **Botão A** (Cross) | Salto de física autêntica Cuphead (`jumpPower = -0.755`, 22.24 un/s). Parry automático em contato. |
 | **Disparo Contínuo** | **X** | **Botão X** (Square) | Fogo contínuo enquanto pressionado. Ativa looping sonoro autêntico de armas contínuas. |
 | **Dash (Esquiva)** | **C** | **Gatilho RT** / **Botão RB** | Dash autêntico Cuphead (`dashSpeed = 1100 px/s` = 20.0 un/s, duração 0.30s). Com Smoke Bomb concede invencibilidade total. |
-| **Ataque EX / Super Art** | **V** | **Botão B** (Circle) | Consome 1 carta (20%) para Ataque EX da arma ativa; consome 5 cartas (100%) para Super Art equipada. |
-| **Travar Mira (Lock Aim)**| **Left Shift** / **Left Ctrl** | **Gatilho LT** (Left Trigger) | Imobiliza o personagem (`RUN_SPEED = 0`) permitindo mirar em todas as 8 direções, inclusive diagonais para baixo no chão. |
-| **Trocar Arma** | **Tab** | **Botão Y** (Triangle) | Alterna ciclicamente entre as 9 armas autênticas. Exibe notificação discreta no rodapé. |
+| **Ataque EX / Super Art** | **V** | Ação Cast | Consome 1 carta (20%) para Ataque EX da arma ativa; consome 5 cartas (100%) para Super Art equipada. |
+| **Travar Mira (Lock Aim)**| **Left Shift** / **Left Ctrl** | Ação Super Dash | Imobiliza o personagem (`RUN_SPEED = 0`) permitindo mirar em todas as 8 direções, inclusive diagonais para baixo no chão. |
+| **Trocar Arma** | **Tab** | Ação Dream Nail | Alterna ciclicamente entre as 9 armas autênticas. Exibe notificação discreta no rodapé. |
 | **Ciclar Super Art** | **F7** | — | Alterna entre Super I (Energy Beam), Super II (Invincibility) e Super III (Giant Ghost). |
 | **Ciclar Charm** | **F9** | — | Alterna entre Smoke Bomb, Coffee, Heart, Twin Heart, P. Sugar, Whetstone, Heart Ring e Astral Cookie. |
+
+
+Após desbloquear o feitiço, Dream Nail ou Crystal Dash, a respectiva ação direta do controle executa a habilidade de Hollow Knight. Para usar a ação correspondente de Cuphead, segure o modificador configurável `Input.CupheadGamepadModifier` ao pressionar o botão. O padrão é `JoystickButton9` (R3 em controles XInput). **V**, **Tab** e **Shift/Ctrl** continuam disponíveis no teclado.
 
 ---
 

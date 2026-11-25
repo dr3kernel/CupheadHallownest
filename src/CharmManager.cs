@@ -22,7 +22,6 @@ namespace CupheadHallownest
         private CupheadCharm activeCharm = CupheadCharm.SmokeBomb; // Default to signature Smoke Bomb
         private int parryCounter = 0;
         private int bonusHpApplied = 0;
-        private bool wasDashInvulnerable = false;
 
         internal CupheadCharm ActiveCharm => activeCharm;
 
@@ -43,7 +42,6 @@ namespace CupheadHallownest
         internal void ResetScene()
         {
             parryCounter = 0;
-            wasDashInvulnerable = false;
         }
 
         internal void CycleCharm()
@@ -64,16 +62,6 @@ namespace CupheadHallownest
         internal void Tick(HeroController hero)
         {
             if (hero == null || !ModEntry.Applies(hero)) return;
-
-            // Smoke Bomb dash invulnerability recovery
-            if (wasDashInvulnerable && (hero.cState == null || !hero.cState.dashing))
-            {
-                wasDashInvulnerable = false;
-                if (hero.cState != null && !hero.cState.hazardRespawning && (mod.Super == null || !mod.Super.IsInvincible))
-                {
-                    hero.cState.invulnerable = false;
-                }
-            }
 
             // Coffee charm: Passive Super Meter builder (+0.40% per second)
             if (HasCoffee && mod.Super != null)
@@ -106,21 +94,6 @@ namespace CupheadHallownest
                     {
                         PlayMakerFSM.BroadcastEvent("UPDATE BLUE HEALTH");
                     }
-                }
-            }
-        }
-
-        internal void OnDashStart(HeroController hero)
-        {
-            if (hero == null) return;
-
-            if (HasSmokeBomb || (hero.cState != null && hero.cState.shadowDashing))
-            {
-                if (hero.cState != null)
-                {
-                    hero.cState.shadowDashing = true;
-                    hero.cState.invulnerable = true;
-                    wasDashInvulnerable = true;
                 }
             }
         }

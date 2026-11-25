@@ -1,4 +1,4 @@
-# ARCHITECTURE MAP — CUPHEADHALLOWNEST V1.4
+# ARCHITECTURE MAP — CUPHEADHALLOWNEST
 
 ## 1. VISÃO GERAL DA ARQUITETURA DE INTEGRAÇÃO
 
@@ -18,8 +18,7 @@ flowchart TD
         P_HeroStart["HeroStartPatch / HeroSceneInitPatch"]
         P_Dash["SourceHeroDashPatch & SourceDashPatch"]
         P_Render["HeroEnableRendererPatch"]
-        P_Opening["OpeningSequencePatch"]
-    end
+        end
 
     subgraph Cuphead_Core ["Núcleo CupheadHallownest (C# 7.3)"]
         Mod["ModEntry (Orquestrador Central)"]
@@ -40,7 +39,6 @@ flowchart TD
     HC -->|Interceptação de Ciclo de Vida| P_HeroStart --> Mod
     HC -->|Interceptação de Dash| P_Dash --> Motion
     HC -->|Supressão do Mesh| P_Render --> Visual
-    GM -->|Fast Forward de Abertura| P_Opening
 
     Mod --> Input
     Mod --> Motion
@@ -66,14 +64,15 @@ flowchart TD
 
 | Módulo | Tipo de Componente | Responsabilidade Central | Dependências Externas |
 | :--- | :--- | :--- | :--- |
-| `ModEntry` | `BaseUnityPlugin` | Inicialização, injeção de patches Harmony, orquestração de ticks e atalhos de depuração/automação (F6, F7, F8, F9, F10). | BepInEx, HarmonyLib, Unity Engine |
+| `ModEntry` | `BaseUnityPlugin` | Inicialização, injeção de patches Harmony, orquestração de ticks e controles para arma, Super Art, charm e modo Cuphead (F6 a F9). | BepInEx, HarmonyLib, Unity Engine |
 | `VisualBridge` | C# Helper (`IDisposable`) | Vincula o GameObject visual do Xicrinho à raiz do HeroController, suprime o MeshRenderer original e executa troca de sprites por frame. | UnityEngine, AnimationBank |
 | `MotionBridge` | C# Helper / Harmony | Implementa as velocidades autênticas de corrida (14.9 un/s) e dash (29.1 un/s) convertendo unidades físicas (1/55). | HeroController, Rigidbody2D |
 | `OriginalAtlas` | C# Helper (`IDisposable`) | Carrega texturas e metadados de sprites descompactados do Cuphead, permitindo busca $O(1)$ por nome de sprite. | UnityEngine, System.IO |
 | `AnimationBank` | C# Helper | Mantém o catálogo de 38 animações com duração exata calculada a partir da contagem de frames e FPS original de Cuphead. | OriginalAtlas, UnityEngine.Sprite |
 | `AudioManager` | C# Helper (`IDisposable`) | Gerencia o pool de 14 canais de efeitos sonoros estéreo, canais dedicados para looping contínuo de armas e winding do Charge. | UnityEngine.AudioSource, AudioClip |
 | `BulletPool` | C# Helper (`IDisposable`) | Mantém instâncias pré-alocadas de `CupheadBullet` e `VisualFX` para eliminação de Garbage Collection durante disparos. | UnityEngine.GameObject |
-| `CupheadBullet` | `MonoBehaviour` | Lógica de trajetória física, alcance, temporização, colisão com camadas de inimigos e quebra de objetos via `HitTaker.Hit`. | HitTaker, IHitResponder, Physics2D |
+| `CupheadBullet` | `MonoBehaviour` | Trajetória, alcance e detecção de contatos físicos por projétil. | BulletPool, InteractionBridge, Physics2D |
+| `InteractionBridge` | Classe estática | Aplica um contrato de dano por contato e acompanha entidades atingidas por passagem ou pulso. | IHitResponder, PlayMaker, Physics2D |
 | `InputManager` | C# Helper | Acesso fortemente tipado aos botões e eixos analógicos do jogador (Attack, Jump, Dash, Cast, Aim) com zero alocação de heap. | InputHandler, HeroActions |
 | `CharmManager` | C# Helper | Aplica modificadores funcionais baseados nos Charms equipados: Smoke Bomb (dash com fumaça e invulnerabilidade pontual), Heart/Twin Heart, Coffee, Parry Sugar, Whetstone, Heart Ring. | PlayerData, HeroController |
 | `ParryBridge` | C# Helper | Detecta proximidade de alvos cor-de-rosa/inimigos/projéteis durante o pulo, executa o bounce, recarrega o Super Meter e congela frames. | HeroController, SuperManager |

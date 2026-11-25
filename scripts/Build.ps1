@@ -1,47 +1,47 @@
 ﻿<#
 .SYNOPSIS
-    Build.ps1 - Compila o projeto CupheadHallownest v1.4 em Release.
-.PARAMETER Configuration
-    Configuração de build (padrão: Release).
-.PARAMETER GameRoot
-    Caminho da instalação de teste do Hollow Knight.
+    Compila e identifica por SHA-256 a DLL de produção ou a de verificação Athena.
 #>
 param (
+    [Parameter(Mandatory = $true)][string]$GameRoot,
     [string]$Configuration = "Release",
-    [string]$GameRoot = "C:\Users\andre\Games\CupheadHallownest-Test"
+    [switch]$AthenaVerification
 )
 
 $ErrorActionPreference = "Stop"
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$RootDir = Split-Path -Parent $ScriptDir
-$ProjPath = Join-Path $RootDir "src\CupheadHallownest.csproj"
-$BinDir = Join-Path $RootDir "bin"
-
-Write-Host "=== [CupheadHallownest] Iniciando compilação ($Configuration) ===" -ForegroundColor Cyan
-Write-Host "Projeto: $ProjPath"
-Write-Host "GameRoot: $GameRoot"
-
-if (-not (Test-Path $ProjPath)) {
-    throw "Arquivo de projeto não encontrado: $ProjPath"
+$RootDir = Split-Path -Parent $PSScriptRoot
+$Project = Join-Path $RootDir "src\CupheadHallownest.csproj"
+$GameRoot = (Resolve-Path -LiteralPath $GameRoot).Path
+$Check = @(
+    "Hollow Knight_Data\Managed\Assembly-CSharp.dll",
+    "Hollow Knight_Data\Managed\PlayMaker.dll",
+    "BepInEx\core\BepInEx.dll",
+    "BepInEx\core\0Harmony.dll"
+)
+foreach ($Reference in $Check) {
+    if (-not (Test-Path -LiteralPath (Join-Path $GameRoot $Reference) -PathType Leaf)) {
+        throw "Dependência ausente em GameRoot: $Reference"
+    }
 }
 
-if (-not (Test-Path $BinDir)) {
-    New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
+$Mode = if ($AthenaVerification) { "verification" } else { "production" }
+$Verify = if ($AthenaVerification) { "true" } else { "false" }
+$RunDir = Join-Path (Join-Path $RootDir "bin\$Mode") ([Guid]::NewGuid().ToString("N"))
+$DllDir = Join-Path $RunDir "dll"
+New-Item -ItemType Directory -Path $RunDir -Force | Out-Null
+$BuildLog = Join-Path $RunDir "build.log"
+
+& dotnet build $Project -c $Configuration --output $DllDir "-p:GameRoot=$GameRoot" "-p:AthenaVerification=$Verify" "-p:BaseIntermediateOutputPath=$RunDir/obj/" 2>&1 |
+    Tee-Object -FilePath $BuildLog
+if ($LASTEXITCODE -ne 0) { throw "Falha de compilação ($LASTEXITCODE): $BuildLog" }
+
+$Dll = Join-Path $DllDir "CupheadHallownest.dll"
+$Hash = (Get-FileHash -LiteralPath $Dll -Algorithm SHA256).Hash
+"$Hash *CupheadHallownest.dll" | Set-Content -LiteralPath (Join-Path $DllDir "SHA256SUMS.txt") -Encoding Ascii
+if (-not $AthenaVerification) {
+    Copy-Item -LiteralPath $Dll -Destination (Join-Path $RootDir "bin\CupheadHallownest.dll") -Force
 }
 
-$buildCmd = "dotnet build `"$ProjPath`" -c $Configuration -p:GameRoot=`"$GameRoot`""
-Write-Host "Executando: $buildCmd" -ForegroundColor Gray
-Invoke-Expression $buildCmd
-
-$builtDll = Join-Path $RootDir "src\bin\$Configuration\netstandard2.0\CupheadHallownest.dll"
-$targetDll = Join-Path $BinDir "CupheadHallownest.dll"
-
-if (Test-Path $builtDll) {
-    Copy-Item $builtDll $targetDll -Force
-    $hash = (Get-FileHash $targetDll -Algorithm SHA256).Hash
-    Write-Host "=== Compilação concluída com sucesso! ===" -ForegroundColor Green
-    Write-Host "Destino: $targetDll"
-    Write-Host "SHA-256: $hash" -ForegroundColor Yellow
-} else {
-    throw "DLL resultante não encontrada em: $builtDll"
-}
+Write-Host "DLL ($Mode): $Dll"
+Write-Host "SHA-256: $Hash"
+Write-Host "Log: $BuildLog"

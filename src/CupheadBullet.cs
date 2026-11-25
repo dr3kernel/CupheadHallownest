@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace CupheadHallownest
@@ -8,7 +7,8 @@ namespace CupheadHallownest
     {
         private static RaycastHit2D[] CastBuffer = new RaycastHit2D[16];
         private static Collider2D[] OverlapBuffer = new Collider2D[16];
-        private static int BulletCollisionMask = 0;
+        private static readonly int BulletCollisionMask = ~LayerMask.GetMask("Hero", "Ignore Raycast", "Hero Attack");
+        private readonly ImpactHistory impacts = new ImpactHistory(8);
 
         private ModEntry mod;
         private HeroController owner;
@@ -26,32 +26,11 @@ namespace CupheadHallownest
         private int bounces;
         private bool altered;
         private int pierceCount = 1;
-        private CircleCollider2D col;
+        private float radius;
+        private float artScale;
+        private AttackContact contact;
 
-        // FSM Bridge for native breakables (BreakableObject, VinePlatformCut, BreakablePoleSimple, etc.)
-        private PlayMakerFSM damagesEnemyFsm;
-        private HutongGames.PlayMaker.FsmFloat fsmDirection;
-        private HutongGames.PlayMaker.FsmInt fsmAttackType;
-        private HutongGames.PlayMaker.FsmInt fsmDamageDealt;
-        private HutongGames.PlayMaker.FsmBool fsmIgnoreInvuln;
-        private HutongGames.PlayMaker.FsmFloat fsmMagnitudeMult;
-
-        public bool IsEX => isEX;
-        public int Damage => damage;
-        public float Angle => Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
-
-        internal void InitFsm(PlayMakerFSM fsm)
-        {
-            damagesEnemyFsm = fsm;
-            if (fsm != null && fsm.FsmVariables != null)
-            {
-                fsmDirection = fsm.FsmVariables.GetFsmFloat("direction");
-                fsmAttackType = fsm.FsmVariables.GetFsmInt("attackType");
-                fsmDamageDealt = fsm.FsmVariables.GetFsmInt("damageDealt");
-                fsmIgnoreInvuln = fsm.FsmVariables.GetFsmBool("Ignore Invuln");
-                fsmMagnitudeMult = fsm.FsmVariables.GetFsmFloat("magnitudeMult");
-            }
-        }
+        internal void SetContact(AttackContact value) { contact = value; }
 
         internal static void Spawn(ModEntry mod, HeroController owner, Vector3 pos, Vector2 direction, int damage, float speed, float range, bool homing, string weaponName, bool isEX = false, float optionA = 0f, float optionB = 0f)
         {
@@ -63,7 +42,6 @@ namespace CupheadHallownest
 
         private void Awake()
         {
-            col = GetComponent<CircleCollider2D>();
             var visual = transform.Find("Visual");
             if (visual != null) renderer = visual.GetComponent<SpriteRenderer>();
         }
@@ -87,33 +65,24 @@ namespace CupheadHallownest
             born = Time.time;
             tracked = null;
             bounces = wName == "Lobber" ? (ex ? 1 : 2) : 0;
-            pierceCount = ex ? (wName == "Peashooter" ? 5 : (wName == "Roundabout" ? 7 : (wName == "Converge" ? 3 : 1))) : 1;
+            impacts.Clear();
+            pierceCount = ex ? (wName == "Peashooter" ? 5 : wName == "Roundabout" ? 7 : wName == "Converge" ? 3 : 1)
+                             : wName == "Converge" ? int.MaxValue : 1;
 
             transform.position = pos;
             transform.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
 
-            if (col != null)
-            {
-                if (ex)
-                {
-                    col.radius = (wName == "Spread" || wName == "Chaser") ? 0.35f :
-                                 (wName == "Lobber" || wName == "Roundabout") ? 0.55f :
-                                 wName == "ChargeFull" ? 0.65f : 0.45f;
-                }
-                else
-                {
-                    col.radius = (wName == "Spread" || wName == "Chaser") ? 0.16f :
-                                 wName == "Lobber" ? 0.28f :
-                                 wName == "ChargeFull" ? 0.42f : 0.22f;
-                }
-            }
+            radius = ex
+                ? (wName == "Spread" || wName == "Chaser") ? 0.35f :
+                  (wName == "Lobber" || wName == "Roundabout") ? 0.55f : wName == "ChargeFull" ? 0.65f : 0.45f
+                : (wName == "Spread" || wName == "Chaser") ? 0.16f :
+                  wName == "Lobber" ? 0.28f : wName == "ChargeFull" ? 0.42f : 0.22f;
 
-            string spriteKey = wName + (ex ? "EX" : "");
-            frames = mod.Atlas.Projectile(spriteKey);
+            frames = mod.Atlas.Projectile(wName, ex);
+            if (renderer != null) renderer.sprite = null;
 
             if (renderer != null && frames != null && frames.Length > 0)
             {
-                renderer.sprite = frames[0];
                 renderer.color = Color.white;
 
                 float size = ex ? ((wName == "Spread" || wName == "Chaser") ? 0.65f : (wName == "ChargeFull" || wName == "Lobber") ? 1.10f : 0.95f) :
@@ -122,9 +91,9 @@ namespace CupheadHallownest
                              wName == "Lobber" ? 0.55f :
                              (wName == "Spread" || wName == "Chaser") ? 0.32f : 0.40f;
 
-                float artScale = size / Mathf.Max(0.01f, Mathf.Max(frames[0].bounds.size.x, frames[0].bounds.size.y));
+                artScale = mod.Atlas.ScaleSequence(frames, size);
                 renderer.transform.localScale = Vector3.one * artScale;
-                renderer.transform.localPosition = -frames[0].bounds.center * artScale;
+                SetFrame(frames[0]);
 
                 var orig = owner.GetComponent<MeshRenderer>();
                 if (orig != null)
@@ -134,20 +103,10 @@ namespace CupheadHallownest
                 }
             }
 
-            // Update damages_enemy FSM variables to satisfy native BreakableObject / Vine contracts
-            if (fsmDirection != null) fsmDirection.Value = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
-            if (fsmDamageDealt != null) fsmDamageDealt.Value = damage;
-            if (fsmAttackType != null) fsmAttackType.Value = ex ? (int)AttackTypes.Spell : (int)AttackTypes.Nail;
-            if (fsmIgnoreInvuln != null) fsmIgnoreInvuln.Value = ex;
-            if (fsmMagnitudeMult != null) fsmMagnitudeMult.Value = 0.35f;
+            contact.SetPayload(InteractionBridge.CreateHit(owner, damage, isEX ? AttackTypes.Spell : AttackTypes.Nail, direction));
 
-            // Authentic Muzzle Flash Spark scaled proportionally to Cuphead (0.42 to 0.65 world units)
-            var muzzle = mod.Atlas.MuzzleFlash(wName);
-            if (muzzle != null && muzzle.Length > 0)
-            {
-                float muzzleSize = ex ? ScaleSystem.MuzzleFlashEXWorldSize : ScaleSystem.MuzzleFlashWorldSize;
-                VisualFX.Spawn(pos, muzzle, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg, muzzleSize);
-            }
+            float muzzleSize = ex ? ScaleSystem.MuzzleFlashEXWorldSize : ScaleSystem.MuzzleFlashWorldSize;
+            SpawnEffect(mod.Atlas.MuzzleFlash(wName), muzzleSize, false);
 
             initialDirection = direction;
             velocityVector = initialDirection * speed;
@@ -156,14 +115,15 @@ namespace CupheadHallownest
         private void FixedUpdate()
         {
             if (done) return;
-            if (mod == null || owner == null || !ModEntry.Applies(owner)) { End(); return; }
+            if (mod == null || owner == null || !ModEntry.Applies(owner)) { End(false); return; }
             if (GameManager.instance == null || GameManager.instance.isPaused) return;
-            if (owner.cState.dead || owner.cState.transitioning || owner.cState.hazardDeath) { End(); return; }
+            if (owner.cState == null || owner.cState.dead || owner.cState.transitioning ||
+                owner.cState.hazardDeath || owner.cState.hazardRespawning) { End(false); return; }
 
             try
             {
                 float age = Time.time - born;
-                if (age > 6f) { End(); return; }
+                if (age > 6f || remaining <= 0f) { End(); return; }
 
                 // Ballistic calculations
                 if (weaponName == "Roundabout")
@@ -175,6 +135,7 @@ namespace CupheadHallownest
                         velocityVector = direction * (speed * 1.6f);
                         transform.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg);
                         pierceCount = 5;
+                        impacts.Clear(); // The returning leg is a separate pass.
                     }
                 }
                 else if (weaponName == "Lobber")
@@ -198,48 +159,36 @@ namespace CupheadHallownest
                 if (frames != null && frames.Length > 1 && renderer != null)
                 {
                     int idx = (int)(age * 24f) % frames.Length;
-                    renderer.sprite = frames[idx];
+                    if (renderer.sprite != frames[idx]) SetFrame(frames[idx]);
                 }
 
-                float step = speed * Time.fixedDeltaTime;
+                float step = Mathf.Min(remaining, speed * Time.fixedDeltaTime);
                 Vector2 currentPos = transform.position;
 
-                // Non-allocating physics cast with dynamic saturation protection
-                if (BulletCollisionMask == 0)
-                {
-                    BulletCollisionMask = ~LayerMask.GetMask("Hero", "Ignore Raycast");
-                }
-                int hitCount = Physics2D.CircleCastNonAlloc(currentPos, col != null ? col.radius : 0.2f, direction, CastBuffer, step, BulletCollisionMask);
-                if (hitCount >= CastBuffer.Length && CastBuffer.Length < 64)
-                {
-                    CastBuffer = new RaycastHit2D[CastBuffer.Length * 2];
-                    hitCount = Physics2D.CircleCastNonAlloc(currentPos, col != null ? col.radius : 0.2f, direction, CastBuffer, step, BulletCollisionMask);
-                }
+                int hitCount;
+                while ((hitCount = Physics2D.CircleCastNonAlloc(currentPos, radius, direction, CastBuffer, step, BulletCollisionMask))
+                        == CastBuffer.Length)
+                    Array.Resize(ref CastBuffer, CastBuffer.Length * 2);
+                InteractionBridge.SortHits(CastBuffer, hitCount);
 
+                var damageHit = InteractionBridge.CreateHit(owner, damage, isEX ? AttackTypes.Spell : AttackTypes.Nail, direction);
                 for (int i = 0; i < hitCount; i++)
                 {
                     var hit = CastBuffer[i];
                     var collider = hit.collider;
-                    if (collider == null || collider.transform == owner.transform || collider.transform.IsChildOf(owner.transform))
-                        continue;
+                    if (InteractionBridge.BelongsToHero(collider, owner)) continue;
 
-                    int layer = collider.gameObject.layer;
-
-                    // Centralized InteractionBridge dispatch (contracts for IHitResponder, Breakables, Levers, Geo)
-                    bool hitTarget = InteractionBridge.HitTarget(this, owner, collider, hit.point, hit.normal);
-
-                    if (hitTarget)
+                    if (InteractionBridge.HitTarget(owner, collider, hit.centroid, contact, impacts, damageHit, !isEX))
                     {
-                        pierceCount--;
-                        if (pierceCount <= 0)
+                        if (--pierceCount <= 0)
                         {
+                            MoveToContact(hit);
                             End();
                             return;
                         }
                     }
 
-                    // Solid terrain handling (Layers 8: Terrain, 25: Soft Terrain)
-                    if ((layer == 8 || layer == 25) && !collider.isTrigger && !hitTarget)
+                    if (InteractionBridge.IsSolid(collider))
                     {
                         if (weaponName == "Lobber" && bounces > 0 && hit.normal.y > 0.3f && velocityVector.y < 0f)
                         {
@@ -254,6 +203,7 @@ namespace CupheadHallownest
                             return;
                         }
 
+                        MoveToContact(hit);
                         End();
                         return;
                     }
@@ -266,7 +216,7 @@ namespace CupheadHallownest
             }
             catch (Exception e)
             {
-                End();
+                End(false);
                 mod.Fail(e);
             }
         }
@@ -278,12 +228,10 @@ namespace CupheadHallownest
             {
                 tracked = null;
                 float best = 14f;
-                int count = Physics2D.OverlapCircleNonAlloc(start, 9f, OverlapBuffer);
-                if (count >= OverlapBuffer.Length && OverlapBuffer.Length < 64)
-                {
-                    OverlapBuffer = new Collider2D[OverlapBuffer.Length * 2];
-                    count = Physics2D.OverlapCircleNonAlloc(start, 9f, OverlapBuffer);
-                }
+                int count;
+                while ((count = Physics2D.OverlapCircleNonAlloc(start, 9f, OverlapBuffer, BulletCollisionMask))
+                        == OverlapBuffer.Length)
+                    Array.Resize(ref OverlapBuffer, OverlapBuffer.Length * 2);
                 for (int i = 0; i < count; i++)
                 {
                     var c = OverlapBuffer[i];
@@ -304,20 +252,33 @@ namespace CupheadHallownest
             }
         }
 
-        private void End()
+        private void SetFrame(Sprite frame)
+        {
+            renderer.sprite = frame;
+            if (frame != null) renderer.transform.localPosition = -frame.bounds.center * artScale;
+        }
+
+        private void MoveToContact(RaycastHit2D hit)
+        {
+            transform.position = new Vector3(hit.point.x, hit.point.y, transform.position.z);
+        }
+
+        private void SpawnEffect(Sprite[] sequence, float size, bool impact)
+        {
+            if (sequence == null || mod.FXPool == null) return;
+            mod.FXPool.Spawn(transform.position, sequence, transform.rotation.eulerAngles.z,
+                             mod.Atlas.ScaleSequence(sequence, size), size, impact);
+        }
+
+        private void End(bool effect = true)
         {
             if (done) return;
             done = true;
 
-            // Authentic Impact Spark & Sound scaled proportionally to Cuphead (0.48 to 1.05 world units)
-            if (mod != null && mod.Atlas != null)
+            if (effect && mod != null && mod.Atlas != null)
             {
-                var impact = mod.Atlas.ImpactEffect(weaponName, isEX);
-                if (impact != null && impact.Length > 0)
-                {
-                    float impactSize = isEX ? ScaleSystem.ImpactExplosionEXWorldSize : ScaleSystem.ImpactSparkWorldSize;
-                    VisualFX.Spawn(transform.position, impact, transform.rotation.eulerAngles.z, impactSize);
-                }
+                float impactSize = isEX ? ScaleSystem.ImpactExplosionEXWorldSize : ScaleSystem.ImpactSparkWorldSize;
+                SpawnEffect(mod.Atlas.ImpactEffect(weaponName, isEX), impactSize, true);
                 AudioManager.PlayImpact(weaponName, isEX);
             }
 
@@ -357,47 +318,34 @@ namespace CupheadHallownest
             sr = renderer;
         }
 
-        internal void Activate(Sprite[] fxFrames, float targetWorldSize = 0.5f)
+#if ATHENA_VERIFICATION
+        private float expectedExtent;
+        private bool isImpact;
+#endif
+
+        internal void Activate(Sprite[] fxFrames, float scale, float worldSize, bool impact)
         {
             frames = fxFrames;
             birth = Time.time;
-            duration = fxFrames != null && fxFrames.Length > 0 ? fxFrames.Length / 24f : 0f;
-            if (sr != null && frames != null && frames.Length > 0)
-            {
-                sr.sprite = frames[0];
-                float maxBound = Mathf.Max(0.01f, Mathf.Max(frames[0].bounds.size.x, frames[0].bounds.size.y));
-                float artScale = targetWorldSize / maxBound;
-                transform.localScale = Vector3.one * artScale;
-            }
+            duration = frames.Length / 24f;
+            transform.localScale = Vector3.one * scale;
+#if ATHENA_VERIFICATION
+            expectedExtent = worldSize;
+            isImpact = impact;
+            AthenaProbe.ExpectEffect(isImpact, expectedExtent, frames, scale);
+#endif
+            SetFrame(0);
         }
 
-        internal static void Spawn(Vector3 pos, Sprite[] fxFrames, float angle = 0f, float targetWorldSize = 0.5f)
+        private int lastFrame;
+
+        private void SetFrame(int index)
         {
-            if (fxFrames == null || fxFrames.Length == 0) return;
-            if (VisualFXPool.Instance != null)
-            {
-                VisualFXPool.Instance.Spawn(pos, fxFrames, angle, targetWorldSize);
-                return;
-            }
-
-            var go = new GameObject("CH_VisualFX");
-            go.transform.position = pos;
-            go.transform.rotation = Quaternion.Euler(0, 0, angle);
-
-            float maxBound = Mathf.Max(0.01f, Mathf.Max(fxFrames[0].bounds.size.x, fxFrames[0].bounds.size.y));
-            float artScale = targetWorldSize / maxBound;
-            go.transform.localScale = Vector3.one * artScale;
-
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sortingLayerName = "Actors";
-            sr.sortingOrder = 8;
-            sr.sprite = fxFrames[0];
-
-            var fx = go.AddComponent<VisualFX>();
-            fx.sr = sr;
-            fx.frames = fxFrames;
-            fx.birth = Time.time;
-            fx.duration = fxFrames.Length / 24f;
+            lastFrame = index;
+            sr.sprite = frames[index];
+#if ATHENA_VERIFICATION
+            if (sr.sprite != null) AthenaProbe.ObserveEffect(isImpact, index, expectedExtent, sr.bounds.size, sr.sprite.bounds.size, transform.lossyScale);
+#endif
         }
 
         private void Update()
@@ -405,22 +353,12 @@ namespace CupheadHallownest
             float age = Time.time - birth;
             if (age >= duration)
             {
-                if (VisualFXPool.Instance != null)
-                {
-                    VisualFXPool.Instance.Despawn(this);
-                }
-                else
-                {
-                    Destroy(gameObject);
-                }
+                VisualFXPool.Instance?.Despawn(this);
                 return;
             }
 
-            int frameIdx = Mathf.Min(frames.Length - 1, (int)(age * 24f));
-            if (sr != null && frames != null && frameIdx >= 0 && frameIdx < frames.Length)
-            {
-                sr.sprite = frames[frameIdx];
-            }
+            int frame = Mathf.Min(frames.Length - 1, (int)(age * 24f));
+            if (frame != lastFrame) SetFrame(frame);
         }
     }
 }

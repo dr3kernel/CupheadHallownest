@@ -14,7 +14,7 @@ Este documento define a governança técnica, contratos de arquitetura, restriç
    - **ZERO dependência de mouse:** A posição do cursor do mouse jamais deve influenciar a direção do disparo.
 3. **Preservação Sagrada de Salvamentos:**
    - NUNCA sobrescreva, modifique ou corrompa arquivos de salvamento reais do usuário (`user1.dat`, `user2.dat`, etc.).
-   - Qualquer teste automatizado de runtime deve utilizar exclusivamente o **Slot 3** temporário (`user3.dat`) ou mocks isolados, limpando-o imediatamente ao término.
+   - Testes com Hollow Knight usam o slot 3 de uma sessão nova do Windows Sandbox. O Windows descarta o perfil ao fechar o Sandbox. Testes do verificador de logs usam dados locais de teste e independem do jogo.
 4. **Interface Unobstrusiva (HUD):**
    - HUD posicionado estritamente no canto inferior esquerdo (Cartas EX e HP). Zero poluição no centro da tela.
 5. **Zero Alocação no Hot-Path:**
@@ -72,5 +72,6 @@ Copy-Item bin/CupheadHallownest.dll "<GameRoot>/BepInEx/plugins/CupheadHallownes
 Get-FileHash bin/CupheadHallownest.dll -Algorithm SHA256
 
 # 4. Execução de Auditoria Automatizada em Tempo Real
-python scripts/run_athena_verification.py
+# Compile a DLL de verificação separadamente e siga ATHENA_III_REGRESSION.md.
+python scripts/run_athena_verification.py launch --help
 ```

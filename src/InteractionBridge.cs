@@ -1,103 +1,301 @@
 using System;
 using System.Collections.Generic;
+using HarmonyLib;
+using HutongGames.PlayMaker;
+using HutongGames.PlayMaker.Actions;
 using UnityEngine;
 
 namespace CupheadHallownest
 {
-    /// <summary>
-    /// Centralized interaction bridge translating Cuphead weapon impacts into
-    /// legitimate Hollow Knight progression, collision, and combat contracts.
-    /// Preserves full compatibility with breakables, levers, geo rocks, and FSM-driven barriers
-    /// without duplicate damage, invisible knight slashes, or solid wall destruction.
-    /// </summary>
-    internal static class InteractionBridge
+    // Query-only carrier for native callbacks that read a Nail Attack and damages_enemy.
+    internal sealed class AttackContact
     {
-        internal static bool HitTarget(CupheadBullet bullet, HeroController owner, Collider2D col, Vector2 hitPoint, Vector2 hitNormal)
+        internal readonly Collider2D Collider;
+        internal readonly PlayMakerFSM Fsm;
+        internal readonly List<PlayMakerFSM> CandidateFsms = new List<PlayMakerFSM>(4);
+        private readonly FsmFloat direction = new FsmFloat("direction");
+        private readonly FsmInt attackType = new FsmInt("attackType");
+        private readonly FsmInt damage = new FsmInt("damageDealt");
+        private readonly FsmFloat magnitude = new FsmFloat("magnitudeMult");
+        private readonly FsmBool ignore = new FsmBool("Ignore Invuln");
+
+        internal AttackContact(GameObject carrier)
         {
-            if (bullet == null || col == null || !col.isActiveAndEnabled) return false;
-            if (owner != null && (col.transform == owner.transform || col.transform.IsChildOf(owner.transform)))
-                return false;
+            carrier.tag = "Nail Attack";
+            carrier.layer = 17;
+            Collider = carrier.AddComponent<CircleCollider2D>();
+            Collider.isTrigger = true;
+            Collider.enabled = false;
 
-            GameObject targetGo = col.gameObject;
-            int layer = targetGo.layer;
-            bool hitRegistered = false;
-
-            // 1. IHitResponder Contract (HealthManager, Breakable, BreakablePole, BreakableObject, etc.)
-            var responder = col.GetComponentInParent<IHitResponder>();
-            if (responder != null)
-            {
-                var hit = new HitInstance
-                {
-                    Source = owner != null ? owner.gameObject : bullet.gameObject,
-                    AttackType = bullet.IsEX ? AttackTypes.Spell : AttackTypes.Nail,
-                    CircleDirection = false,
-                    DamageDealt = bullet.Damage,
-                    Direction = bullet.Angle,
-                    IgnoreInvulnerable = bullet.IsEX,
-                    MagnitudeMultiplier = 0.35f,
-                    MoveDirection = false,
-                    Multiplier = 1f,
-                    IsExtraDamage = false
-                };
-
-                HitTaker.Hit(col.gameObject, hit);
-                hitRegistered = true;
-
-                // Super Meter accumulation (1.5% per normal projectile hit against active enemies)
-                var hm = col.GetComponentInParent<HealthManager>();
-                if (hm != null && !hm.isDead && !bullet.IsEX && ModEntry.Instance != null && ModEntry.Instance.Super != null)
-                {
-                    ModEntry.Instance.Super.AddMeter(1.5f);
-                }
-            }
-            else
-            {
-                // 2. PlayMaker FSM & Native Interactive Elements (Geo rocks, Toll machines, Bridge Levers)
-                var lever = col.GetComponentInParent<BridgeLever>();
-                var geo = col.GetComponentInParent<GeoRock>();
-                var breakableObj = col.GetComponentInParent<BreakableObject>();
-                var breakableVine = col.GetComponentInParent<BreakableInfectedVine>();
-
-                bool isInteractive = lever != null || geo != null || breakableObj != null || breakableVine != null ||
-                                     targetGo.CompareTag("Untagged") == false;
-
-                if (isInteractive)
-                {
-                    FSMUtility.SendEventToGameObject(targetGo, "HIT");
-                    FSMUtility.SendEventToGameObject(targetGo, "TAKE DAMAGE");
-                    hitRegistered = true;
-                }
-            }
-
-            return hitRegistered;
+            Fsm = carrier.AddComponent<PlayMakerFSM>();
+            Fsm.FsmName = "damages_enemy";
+            var variables = Fsm.FsmVariables;
+            variables.FloatVariables = new[] { direction, magnitude };
+            variables.IntVariables = new[] { attackType, damage, new FsmInt("Special Type") };
+            variables.BoolVariables = new[] { ignore, new FsmBool("circleDirection"), new FsmBool("moveDirection") };
+            // The native receivers read the variables. This carrier runs no state machine.
+            Fsm.enabled = false;
         }
 
-        internal static void HitFromSuper(HeroController hero, Collider2D col, int damage, AttackTypes attackType, Vector2 dir)
+        internal void SetPayload(HitInstance hit)
         {
-            if (col == null || hero == null) return;
-            if (col.transform.IsChildOf(hero.transform)) return;
+            direction.Value = hit.Direction;
+            attackType.Value = (int)hit.AttackType;
+            damage.Value = hit.DamageDealt;
+            magnitude.Value = hit.MagnitudeMultiplier;
+            ignore.Value = hit.IgnoreInvulnerable;
+        }
 
-            var responder = col.GetComponentInParent<IHitResponder>();
-            if (responder != null)
+        internal bool HasNativeContract()
+        {
+            var found = PlayMakerFSM.FindFsmOnGameObject(Collider.gameObject, "damages_enemy");
+            return found == Fsm && found.FsmVariables.FindFsmFloat("direction") == direction &&
+                   found.FsmVariables.FindFsmInt("attackType") == attackType &&
+                   found.FsmVariables.FindFsmInt("damageDealt") == damage &&
+                   found.FsmVariables.FindFsmFloat("magnitudeMult") == magnitude &&
+                   found.FsmVariables.FindFsmBool("Ignore Invuln") == ignore;
+        }
+    }
+
+    internal sealed class ImpactHistory
+    {
+        private int[] identities;
+        private int count;
+
+        internal ImpactHistory(int capacity) { identities = new int[capacity]; }
+
+        internal void Clear() { count = 0; }
+
+        internal bool Contains(int identity)
+        {
+            for (int i = 0; i < count; i++)
+                if (identities[i] == identity) return true;
+            return false;
+        }
+
+        internal void Add(int identity)
+        {
+            if (count == identities.Length) Array.Resize(ref identities, count * 2);
+            identities[count++] = identity;
+        }
+    }
+
+    internal static class InteractionBridge
+    {
+        private const int TerrainMask = (1 << 8) | (1 << 25);
+        private static readonly RaycastHit2D[] SightHit = new RaycastHit2D[1];
+        private static readonly ContactFilter2D TerrainFilter = new ContactFilter2D
+        {
+            useLayerMask = true,
+            layerMask = TerrainMask,
+            useTriggers = false
+        };
+
+        private sealed class HitDistanceComparer : IComparer<RaycastHit2D>
+        {
+            public int Compare(RaycastHit2D a, RaycastHit2D b)
             {
-                var hitInstance = new HitInstance
-                {
-                    Source = hero.gameObject,
-                    AttackType = attackType,
-                    DamageDealt = damage,
-                    Direction = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg,
-                    CircleDirection = false,
-                    IgnoreInvulnerable = true,
-                    MagnitudeMultiplier = 0.35f,
-                    Multiplier = 1f
-                };
-
-                HitTaker.Hit(col.gameObject, hitInstance);
+                int distance = a.distance.CompareTo(b.distance);
+                return distance != 0 ? distance : IsSolid(b.collider).CompareTo(IsSolid(a.collider));
             }
-            else
+        }
+
+        internal static void SortHits(RaycastHit2D[] hits, int count)
+        {
+            if (count > 1) Array.Sort(hits, 0, count, HitDistanceOrder);
+        }
+
+        private static readonly IComparer<RaycastHit2D> HitDistanceOrder = new HitDistanceComparer();
+
+        internal static bool IsSolid(Collider2D collider)
+        {
+            return collider != null && collider.isActiveAndEnabled && !collider.isTrigger &&
+                   (TerrainMask & (1 << collider.gameObject.layer)) != 0;
+        }
+
+        internal static bool BelongsToHero(Collider2D collider, HeroController hero)
+        {
+            return collider == null || collider.transform.IsChildOf(hero.transform);
+        }
+
+        internal static bool HasLineOfSight(Vector2 start, Collider2D target)
+        {
+            Vector2 point = target.ClosestPoint(start);
+            Vector2 offset = point - start;
+            float distance = offset.magnitude;
+            if (distance <= 0.02f) return true;
+            Vector2 end = start + offset * ((distance - 0.01f) / distance);
+            return Physics2D.Linecast(start, end, TerrainFilter, SightHit) == 0;
+        }
+
+        internal static HitInstance CreateHit(HeroController hero, int damage, AttackTypes type, Vector2 direction)
+        {
+            return new HitInstance
             {
-                FSMUtility.SendEventToGameObject(col.gameObject, "HIT");
-                FSMUtility.SendEventToGameObject(col.gameObject, "TAKE DAMAGE");
+                Source = hero.gameObject,
+                AttackType = type,
+                CircleDirection = false,
+                DamageDealt = damage,
+                Direction = Mathf.Repeat(Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg, 360f),
+                MagnitudeMultiplier = 0.35f,
+                Multiplier = 1f
+            };
+        }
+
+        internal static bool HitTarget(HeroController hero, Collider2D col, Vector2 contactPosition,
+                                       AttackContact contact, ImpactHistory history, HitInstance hit, bool buildMeter)
+        {
+            if (BelongsToHero(col, hero) || !col.isActiveAndEnabled) return false;
+
+            // A specialised receiver on a boss hitbox takes precedence over a receiver on its parent.
+            var responder = col.GetComponentInParent<IHitResponder>();
+            if (responder is Component receiver)
+            {
+                if (receiver == null || (receiver is Behaviour behaviour && !behaviour.isActiveAndEnabled))
+                    return false;
+                var health = receiver as HealthManager ?? col.GetComponentInParent<HealthManager>();
+                if (health != null && health.isDead) return false;
+
+                int identity = health != null ? health.GetInstanceID() : receiver.GetInstanceID();
+                if (history.Contains(identity)) return false;
+                history.Add(identity);
+                int before = health != null ? health.hp : 0;
+                responder.Hit(hit);
+                if (buildMeter && health != null && health.hp < before && ModEntry.Instance != null)
+                    ModEntry.Instance.Super?.AddMeter(1.5f);
+#if ATHENA_VERIFICATION
+                AthenaProbe.ObserveResponder(receiver, buildMeter, before, health != null ? health.hp : before);
+#endif
+                return true;
+            }
+
+            if (Trigger(col.GetComponentInParent<BreakableObject>(), col, contactPosition, contact, history, hit) ||
+                Trigger(col.GetComponentInParent<BreakablePoleSimple>(), col, contactPosition, contact, history, hit) ||
+                Trigger(col.GetComponentInParent<VinePlatformCut>(), col, contactPosition, contact, history, hit) ||
+                Trigger(col.GetComponentInParent<BreakableInfectedVine>(), col, contactPosition, contact, history, hit) ||
+                Trigger(col.GetComponentInParent<BridgeLever>(), col, contactPosition, contact, history, hit))
+                return true;
+
+            if (TriggerDamageFsm(col, contactPosition, contact, history, hit)) return true;
+
+            var rock = col.GetComponentInParent<GeoRock>();
+            if (rock == null || !rock.isActiveAndEnabled || history.Contains(rock.GetInstanceID())) return false;
+            var fsm = rock.GetComponent<PlayMakerFSM>();
+            var state = fsm != null && fsm.isActiveAndEnabled ? fsm.Fsm.ActiveState : null;
+            var hits = state != null ? fsm.FsmVariables.FindFsmInt("Hits") : null;
+            if (hits == null || hits.Value <= 0) return false;
+
+            // GeoRock reads Hits from its own FSM. Send one declared transition to that FSM only.
+            foreach (var transition in state.Transitions)
+            {
+                if (transition.EventName != "HIT") continue;
+                history.Add(rock.GetInstanceID());
+                fsm.SendEvent("HIT");
+                return true;
+            }
+            return false;
+        }
+
+        private static bool TriggerDamageFsm(Collider2D collider, Vector2 position, AttackContact contact,
+                                             ImpactHistory history, HitInstance hit)
+        {
+            var machines = contact.CandidateFsms;
+            try
+            {
+                for (var node = collider.transform; node != null; node = node.parent)
+                {
+                    node.GetComponents(machines);
+                    foreach (var fsm in machines)
+                    {
+                        if (fsm == null || !fsm.isActiveAndEnabled) continue;
+                        var state = fsm.Fsm.ActiveState;
+                        if (state == null || history.Contains(fsm.GetInstanceID())) continue;
+                        foreach (var action in state.Actions)
+                        {
+                            if (!(action is ReceivedDamage damage) || !damage.Enabled || damage.sendEvent == null ||
+                                damage.fsmName?.Value != "damages_enemy") continue;
+                            var tag = damage.collideTag;
+                            if (tag != null && !tag.IsNone && !string.IsNullOrEmpty(tag.Value) && tag.Value != "Nail Attack")
+                                continue;
+                            history.Add(fsm.GetInstanceID());
+                            var carrier = contact.Collider.transform;
+                            var original = carrier.position;
+                            try
+                            {
+                                carrier.position = new Vector3(position.x, position.y, original.z);
+                                contact.SetPayload(hit);
+                                damage.DoTriggerEnter2D(contact.Collider);
+                            }
+                            finally
+                            {
+                                if (carrier != null) carrier.position = original;
+                            }
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+            finally { machines.Clear(); }
+        }
+
+        internal static void PrepareNativeContracts()
+        {
+            NativeTrigger<BreakableObject>.Prepare();
+            NativeTrigger<BreakablePoleSimple>.Prepare();
+            NativeTrigger<VinePlatformCut>.Prepare();
+            NativeTrigger<BreakableInfectedVine>.Prepare();
+            NativeTrigger<BridgeLever>.Prepare();
+        }
+
+        private static bool Trigger<T>(T target, Collider2D targetCollider, Vector2 position,
+                                       AttackContact contact, ImpactHistory history, HitInstance hit) where T : MonoBehaviour
+        {
+            if (target == null || !target.isActiveAndEnabled || NativeTrigger<T>.Invoke == null ||
+                NativeTrigger<T>.Activated == null || NativeTrigger<T>.Activated(target)) return false;
+            int identity = target.GetInstanceID();
+            if (history.Contains(identity)) return false;
+#if ATHENA_VERIFICATION
+            var targetName = target.gameObject.name;
+            var targetBounds = targetCollider.bounds;
+#endif
+
+            var carrier = contact.Collider.transform;
+            var original = carrier.position;
+            try
+            {
+                carrier.position = new Vector3(position.x, position.y, original.z);
+                contact.SetPayload(hit);
+                NativeTrigger<T>.Invoke(target, contact.Collider);
+            }
+            finally
+            {
+                if (carrier != null) carrier.position = original;
+            }
+
+            if (target != null && !NativeTrigger<T>.Activated(target)) return false;
+            history.Add(identity);
+#if ATHENA_VERIFICATION
+            AthenaProbe.ObserveBreakable(typeof(T).Name, targetName, identity, targetBounds,
+                                         hit.AttackType, contact.HasNativeContract());
+#endif
+            return true;
+        }
+
+        private static class NativeTrigger<T> where T : MonoBehaviour
+        {
+            internal static readonly Action<T, Collider2D> Invoke;
+            internal static readonly AccessTools.FieldRef<T, bool> Activated;
+
+            internal static void Prepare() { }
+
+            static NativeTrigger()
+            {
+                var trigger = AccessTools.DeclaredMethod(typeof(T), "OnTriggerEnter2D", new[] { typeof(Collider2D) });
+                var activated = AccessTools.DeclaredField(typeof(T), "activated");
+                if (trigger == null || activated == null || activated.FieldType != typeof(bool)) return;
+                Invoke = (Action<T, Collider2D>)Delegate.CreateDelegate(typeof(Action<T, Collider2D>), trigger, false);
+                Activated = AccessTools.FieldRefAccess<T, bool>(activated);
             }
         }
     }
