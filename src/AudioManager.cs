@@ -273,7 +273,7 @@ namespace CupheadHallownest
             switch (weapon)
             {
                 case "Peashooter":
-                    Play("sfx_player_weapon_peashoot_ex_impact_01");
+                    PlayVariation("sfx_player_weapon_peashoot_ex_fire");
                     break;
                 case "Spread":
                     PlayVariation("sfx_player_weapon_exploder_fire");
@@ -301,7 +301,7 @@ namespace CupheadHallownest
             if (instance == null) return;
             if (isEX)
             {
-                PlayVariation("sfx_player_weapon_peashoot_ex_impact");
+                if (weapon == "Peashooter") PlayVariation("sfx_player_weapon_peashoot_ex_impact");
                 return;
             }
 
@@ -316,7 +316,12 @@ namespace CupheadHallownest
                 case "Chaser":
                     PlayVariation("sfx_player_weapon_homing_impact");
                     break;
+                case "Crackshot":
+                case "CrackshotHoming":
+                    PlayVariation("sfx_player_weapon_crackshot_impact");
+                    break;
                 case "Charge":
+                case "ChargeFull":
                     PlayVariation("sfx_player_weapon_charge_full_impact");
                     break;
             }
@@ -370,8 +375,13 @@ namespace CupheadHallownest
 
         internal static void PlayVariation(string groupPrefix, float volumeMultiplier = 1f)
         {
-            if (instance == null || instance.sfxSources == null) return;
-            if (GameManager.instance != null && GameManager.instance.isPaused) return;
+            TryPlayVariation(groupPrefix, volumeMultiplier);
+        }
+
+        internal static bool TryPlayVariation(string groupPrefix, float volumeMultiplier = 1f)
+        {
+            if (instance == null || instance.sfxSources == null) return false;
+            if (GameManager.instance != null && GameManager.instance.isPaused) return false;
 
             groupPrefix = groupPrefix.Replace(".wav", "");
             AudioClip clip = null;
@@ -391,7 +401,9 @@ namespace CupheadHallownest
                 instance.sourceIndex = (instance.sourceIndex + 1) % PoolSize;
                 src.pitch = UnityEngine.Random.Range(0.95f, 1.05f);
                 src.PlayOneShot(clip, src.volume * volumeMultiplier);
+                return true;
             }
+            return false;
         }
 
         private AudioClip GetClip(string name)

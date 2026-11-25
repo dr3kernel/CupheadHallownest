@@ -1,39 +1,34 @@
-﻿<#
-.SYNOPSIS
-    Install.ps1 - Instala a DLL e os arquivos do mod na pasta do BepInEx do jogo.
-.PARAMETER GameRoot
-    Caminho da instalação do Hollow Knight com BepInEx.
-#>
 param (
-    [string]$GameRoot = "C:\Users\andre\Games\CupheadHallownest-Test"
+    [Parameter(Mandatory = $true)][string]$GameRoot,
+    [ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$ExpectedSha256
 )
 
 $ErrorActionPreference = "Stop"
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$RootDir = Split-Path -Parent $ScriptDir
-$SourceDll = Join-Path $RootDir "bin\CupheadHallownest.dll"
-$PluginTargetDir = Join-Path $GameRoot "BepInEx\plugins\CupheadHallownest"
+. (Join-Path $PSScriptRoot "AthenaDeployment.ps1")
+$RootDir = Split-Path -Parent $PSScriptRoot
+$GameRoot = (Resolve-Path -LiteralPath $GameRoot).Path
+$Bin = Join-Path $RootDir "bin"
+$Target = Join-Path $GameRoot "BepInEx\plugins\CupheadHallownest"
+$SourceDll = Join-Path $Bin "CupheadHallownest.dll"
 
-Write-Host "=== [CupheadHallownest] Instalando Mod ===" -ForegroundColor Cyan
-Write-Host "Origem: $SourceDll"
-Write-Host "Destino: $PluginTargetDir"
+$BuildLock = Enter-AthenaLock $Bin
+try {
+    Undo-AthenaPublish $Bin
+    if (-not [IO.File]::Exists($SourceDll)) { throw "Production DLL absent. Run Build.ps1 first." }
+    $Hash = Get-AthenaHash $SourceDll
+    if ($ExpectedSha256 -and $Hash -ne $ExpectedSha256) { throw "Production DLL hash does not match the requested build." }
+    $Sources = [ordered]@{}
+    $Asset = Join-Path $RootDir "asset-root.txt"
+    if ([IO.File]::Exists($Asset)) { $Sources["asset-root.txt"] = $Asset }
+    $Sources["CupheadHallownest.dll"] = $SourceDll
 
-if (-not (Test-Path $SourceDll)) {
-    throw "DLL compilada não encontrada em: $SourceDll. Execute Build.ps1 primeiro."
+    $InstallLock = Enter-AthenaLock $Target
+    try {
+        Publish-AthenaFiles $Target $Sources $Hash
+        Write-Host "Installed DLL SHA-256: $Hash"
+    } finally {
+        $InstallLock.Dispose()
+    }
+} finally {
+    $BuildLock.Dispose()
 }
-
-if (-not (Test-Path $PluginTargetDir)) {
-    New-Item -ItemType Directory -Path $PluginTargetDir -Force | Out-Null
-}
-
-Copy-Item $SourceDll (Join-Path $PluginTargetDir "CupheadHallownest.dll") -Force
-
-# Copiar asset-root.txt se existir
-$assetTxt = Join-Path $RootDir "asset-root.txt"
-if (Test-Path $assetTxt) {
-    Copy-Item $assetTxt (Join-Path $PluginTargetDir "asset-root.txt") -Force
-}
-
-$installedHash = (Get-FileHash (Join-Path $PluginTargetDir "CupheadHallownest.dll") -Algorithm SHA256).Hash
-Write-Host "=== Instalação realizada com sucesso! ===" -ForegroundColor Green
-Write-Host "SHA-256 no jogo: $installedHash" -ForegroundColor Yellow

@@ -147,4 +147,15 @@ namespace CupheadHallownest
             return __exception;
         }
     }
+    [HarmonyPatch(typeof(HeroAudioController), "PlaySound", typeof(GlobalEnums.HeroSounds))]
+    internal static class CupheadJumpAudioPatch
+    {
+        private static bool Prefix(HeroAudioController __instance, GlobalEnums.HeroSounds __0)
+        {
+            if (__0 != GlobalEnums.HeroSounds.JUMP && __0 != GlobalEnums.HeroSounds.WALLJUMP) return true;
+            var hero = HeroController.SilentInstance;
+            if (!ModEntry.Applies(hero) || !__instance.transform.IsChildOf(hero.transform)) return true;
+            return !AudioManager.TryPlayVariation("sfx_player_jump");
+        }
+    }
 }

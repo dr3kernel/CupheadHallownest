@@ -29,9 +29,8 @@ namespace CupheadHallownest
                 if (!Guid.TryParseExact(argument.Substring(SessionOption.Length), "N", out var id))
                     throw new InvalidOperationException("Invalid Athena run ID");
                 bool isSandbox = string.Equals(Environment.UserName, "WDAGUtilityAccount", StringComparison.OrdinalIgnoreCase);
-                bool isLocalAllowed = string.Equals(Environment.GetEnvironmentVariable("CH_ALLOW_LOCAL_VERIFICATION"), "1", StringComparison.Ordinal);
-                if (Application.platform != RuntimePlatform.WindowsPlayer || (!isSandbox && !isLocalAllowed))
-                    throw new InvalidOperationException("Athena verification requires a disposable Windows Sandbox session or local verification mode");
+                if (Application.platform != RuntimePlatform.WindowsPlayer || !isSandbox)
+                    throw new InvalidOperationException("Athena verification requires a disposable Windows Sandbox session");
 
                 string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
                 string expected = Path.GetFullPath(Path.Combine(profile, "AppData", "LocalLow", "Team Cherry", "Hollow Knight"));
@@ -99,7 +98,7 @@ namespace CupheadHallownest
                   attack.ToString(), contract ? "1" : "0");
         }
 
-        internal static void ObserveResponder(Component receiver, bool buildMeter, int before, int after)
+        internal static void ObserveResponder(Component receiver, AttackTypes attack, int before, int after)
         {
             if (session == null || before <= after || receiver == null) return;
             string scene = UnitySceneManager.GetActiveScene().name;
@@ -108,7 +107,47 @@ namespace CupheadHallownest
                 bossReceiver = receiver;
             Write("damage", scene, receiver.name,
                   receiver.GetInstanceID().ToString(CultureInfo.InvariantCulture), before.ToString(CultureInfo.InvariantCulture),
-                  after.ToString(CultureInfo.InvariantCulture), buildMeter ? "Nail" : "Spell");
+                  after.ToString(CultureInfo.InvariantCulture), attack.ToString());
+        }
+
+        internal static void ObserveShot(string weapon, float time, float cadence, int spawned)
+        {
+            if (session != null) Write("shot", UnitySceneManager.GetActiveScene().name, weapon,
+                Number(time), Number(cadence), spawned.ToString(CultureInfo.InvariantCulture));
+        }
+
+        internal static void ObserveProjectile(string stage, int id, string weapon, bool ex, int damage, float radius,
+                                               float targetExtent, float range, Vector3 pos, Vector2 direction, SpriteRenderer renderer, float speed)
+        {
+            if (session == null) return;
+            var pivot = renderer != null ? renderer.transform.localPosition : Vector3.zero;
+            var size = renderer != null && renderer.sprite != null ? renderer.sprite.bounds.size : Vector3.zero;
+            var scale = renderer != null ? renderer.transform.lossyScale : Vector3.zero;
+            float extent = Mathf.Max(Mathf.Abs(size.x * scale.x), Mathf.Abs(size.y * scale.y));
+            Write("projectile", stage, id.ToString(CultureInfo.InvariantCulture), weapon, ex ? "1" : "0",
+                damage.ToString(CultureInfo.InvariantCulture), Number(radius), Number(targetExtent), Number(range),
+                Number(pos.x), Number(pos.y), Number(direction.x), Number(direction.y),
+                renderer != null && renderer.sprite != null ? renderer.sprite.name : "", Number(pivot.x), Number(pivot.y), Number(extent), Number(speed));
+        }
+
+        internal static void ObserveProjectileHit(string weapon, int projectile, string target, int identity,
+                                                  AttackTypes attack, int before, int after, bool wasInvincible)
+        {
+            if (session == null) return;
+            Write("projectile-hit", UnitySceneManager.GetActiveScene().name, weapon, projectile.ToString(CultureInfo.InvariantCulture),
+                target, identity.ToString(CultureInfo.InvariantCulture), attack.ToString(),
+                before.ToString(CultureInfo.InvariantCulture), after.ToString(CultureInfo.InvariantCulture),
+                wasInvincible ? "1" : "0");
+        }
+
+        internal static void ObserveParry(string status, string phase, string target, float value)
+        {
+            if (session != null) Write("parry", status, phase, target, Number(value));
+        }
+
+        internal static void ObservePose(string state, int frames)
+        {
+            if (session != null) Write("pose", state, frames.ToString(CultureInfo.InvariantCulture));
         }
 
         internal static void ObserveSuper(string action, SuperManager.SuperType art, string detail, bool restored = true)
@@ -224,6 +263,30 @@ namespace CupheadHallownest
                 for (int i = 0; i < 5; i++)
                     Require(targets[i].Hits == 1 && targets[i].Damage == 25, "peashooter EX target " + (i + 1));
                 Require(targets[5].Hits == 0, "peashooter EX piercing cap");
+                // Two real pooled shots skim a flat floor into a small dual-collider target.
+                // A wall behind it prevents a third receiver from seeing either shot.
+                var gallery = new GameObject("peashooter gallery").transform;
+                gallery.SetParent(fixture.transform, false);
+                gallery.localPosition = new Vector3(0f, -2f, 0f);
+                var near = MakeReceiver(gallery, "grazing target", 1.2f, 2);
+                var behind = MakeReceiver(gallery, "occluded", 3.8f, 1);
+                var floor = MakeCollider(gallery, "flat floor", 2f, 8, false);
+                floor.transform.localPosition += Vector3.down * 0.43f;
+                floor.size = new Vector2(8f, 0.2f);
+                MakeCollider(gallery, "wall", 2.7f, 8, false);
+                Physics2D.SyncTransforms();
+                for (int i = 1; i <= 2; i++)
+                {
+                    CupheadBullet.Spawn(mod, hero, gallery.position, Vector2.right,
+                        BallisticRules.PeashooterDamage, 28f, 6f, false, "Peashooter");
+                    yield return new WaitForSeconds(BallisticRules.PeashooterCadence);
+                    Require(near.Hits == i && near.Damage == i * BallisticRules.PeashooterDamage,
+                        "peashooter grazing shot " + i);
+                }
+                CupheadBullet.Spawn(mod, hero, gallery.position + Vector3.right * 1.80f, Vector2.right,
+                    BallisticRules.PeashooterDamage, 28f, 6f, false, "Peashooter");
+                yield return new WaitForSeconds(0.15f);
+                Require(behind.Hits == 0, "peashooter terrain occlusion");
                 Write("fixture", "projectile passed");
             }
             finally

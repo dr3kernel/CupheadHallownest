@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import stat
+from statistics import median
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,7 @@ SANDBOX_ROOT = Path(r"C:\Athena")
 EXPECTED_FIELDS = {
     "session": 2, "hero": 12, "obstacle": 8, "fixture": 1, "assert": 2,
     "rendered": 4, "sequence": 4, "super": 4, "dreamnail": 2, "damage": 6, "bossfsm": 4,
+    "shot": 5, "projectile": 17, "projectile-hit": 9, "parry": 4, "pose": 2,
 }
 
 
@@ -37,6 +39,85 @@ def read_log(path):
     if not path.is_file() or path.stat().st_size == 0:
         raise ValueError(f"log ausente ou vazio: {path}")
     return path.read_text(encoding="utf-8-sig", errors="replace")
+
+
+WEAPONS = {"Peashooter", "Spread", "Chaser", "Roundabout", "Lobber", "Charge", "Crackshot",
+           "Converge", "TwistUp"}
+
+
+def verify_ballistics(records):
+    shots = [row for kind, row in records if kind == "shot"]
+    pea_shots = [row for row in shots if row[1] == "Peashooter"]
+    configured = {float(row[3]) for row in pea_shots}
+    intervals = [
+        float(b[2]) - float(a[2]) for a, b in zip(shots, shots[1:])
+        if a[:2] == b[:2] and a[1] == "Peashooter"
+    ]
+    sustained = [delta for delta in intervals if delta < 0.25]
+    spawned = {}
+    stages = []
+    for kind, row in records:
+        if kind == "projectile" and row[0] == "spawn":
+            spawned[row[1]] = row
+        if kind == "projectile" and row[0] == "second-stage":
+            stages.append(row)
+
+    checks = {
+        "peashooter_cadencia_configurada": bool(configured) and all(abs(x - 0.11) < 0.0001 for x in configured),
+        "peashooter_cadencia_medida": len(sustained) >= 3 and min(sustained) >= 0.108 and max(sustained) <= 0.17,
+        "nove_armas_disparadas": WEAPONS <= {row[1] for row in shots if int(row[4]) > 0},
+        "spread_cinco_projeteis": any(row[1] == "Spread" and row[4] == "5" for row in shots),
+        "peashooter_spawn_arte_e_hitbox": any(
+            row[2:5] == ["Peashooter", "0", "4"] and abs(float(row[5]) - 0.35) < 0.001 and
+            abs(float(row[6]) - 1.25) < 0.001 and abs(float(row[7]) - 30.0) < 0.001 and
+            bool(row[12]) and float(row[13]) == float(row[14]) == 0.0 and 0 < float(row[15]) <= 1.251
+            for row in spawned.values()
+        ),
+        "crackshot_transformacao": any(
+            row[1] in spawned and spawned[row[1]][2:5] == ["Crackshot", "0", "5"] and
+            row[2:5] == ["CrackshotHoming", "0", "3"] and row[12] and row[12] != spawned[row[1]][12] and
+            float(row[16]) > float(spawned[row[1]][16]) > 0.0 and 0 < float(row[7]) < float(spawned[row[1]][7])
+            for row in stages
+        ),
+        "roundabout_retorno": any(
+            row[1] in spawned and row[2:4] == ["Roundabout", "0"] and row[12] and
+            row[12] != spawned[row[1]][12] and
+            abs(float(row[16]) - 1.6 * float(spawned[row[1]][16])) < 0.002 and
+            abs(float(row[10]) + float(spawned[row[1]][10])) < 0.002 and
+            abs(float(row[11]) + float(spawned[row[1]][11])) < 0.002
+            for row in stages
+        ),
+    }
+
+    impacts = [row for kind, row in records if kind == "projectile-hit"]
+    native = [row for row in impacts if row[8] == "1" and int(row[6]) > 0]
+    checks["imunidade_nativa_respeitada"] = bool(native) and all(row[6] == row[7] for row in native)
+    crawlers = {}
+    for row in impacts:
+        if row[1] == "Peashooter" and row[5] == "Nail" and re.search("crawlid|crawler", row[3], re.I):
+            if row[2] not in spawned or spawned[row[2]][2:5] != ["Peashooter", "0", "4"]:
+                continue
+            crawlers.setdefault((row[0], row[4]), []).append(row)
+    checks["crawlid_dano_cumulativo_sem_duplicacao"] = any(
+        len(rows) == 2 and rows[0][2] != rows[1][2] and rows[0][6:8] == ["8", "4"] and rows[1][6:8] == ["4", "0"]
+        for rows in crawlers.values()
+    )
+
+    parries = [row for kind, row in records if kind == "parry"]
+    for phase in ("rising", "falling"):
+        checks[f"parry_{phase}_contato_e_impulso"] = (
+            any(row[:2] == ["start", phase] for row in parries)
+            and any(row[:2] == ["hit", phase] and row[2] and abs(float(row[3]) - 20) < 0.001 for row in parries)
+            and any(row[:2] == ["bounce", phase] and float(row[3]) > 0 for row in parries)
+        )
+    checks["parry_sem_alvo"] = any(row[0] == "miss" and row[2] == "" and float(row[3]) == 0 for row in parries)
+    checks["parry_pose_original"] = any(kind == "pose" and row[0] == "parry" and int(row[1]) > 1 for kind, row in records)
+    return {
+        "checks": checks,
+        "configured": {"peashooter_cadence_seconds": sorted(configured)},
+        "measured": {"peashooter_intervals_seconds": intervals,
+                     "peashooter_sustained_median_seconds": median(sustained) if sustained else None},
+    }
 
 
 def verify_logs(bepinex, player, run_id, barrier, extended):
@@ -111,7 +192,11 @@ def verify_logs(bepinex, player, run_id, barrier, extended):
                     0 < float(data[3]) <= expected * math.sqrt(2) + 0.002 for data in rendered)
         )
 
+    ballistics = verify_ballistics(records)
     if extended:
+        checks.update(ballistics["checks"])
+        for check in ("peashooter grazing shot 1", "peashooter grazing shot 2", "peashooter terrain occlusion"):
+            checks[check] = ("assert", [check, "1"]) in records
         checks["dream_nail_reacao_nativa"] = any(kind == "dreamnail" for kind, _ in records)
         checks["wall_jump_nativo"] = any(sample[3] == "1" and sample[7] == "1" for _, sample in heroes)
         checks["crystal_dash_nativo"] = any(sample[3] == "1" and sample[8] == "1" for _, sample in heroes)
@@ -154,6 +239,7 @@ def verify_logs(bepinex, player, run_id, barrier, extended):
         "exceptions": failures,
         "malformed_records": malformed,
         "runtime_records": len(records),
+        "ballistics": ballistics,
     }
 
 
@@ -164,86 +250,16 @@ def script_command(parts):
     return "& " + " ".join(quote(part) for part in parts)
 
 
-def run_local_isolated(args):
-    if args.dll.name != "CupheadHallownest.dll":
-        raise ValueError("informe a DLL de verificação CupheadHallownest.dll")
-    evidence = args.output.resolve()
-    evidence.mkdir(parents=True, exist_ok=True)
-    run_id = uuid4().hex
-    dll_hash = sha256(args.dll)
-    os.environ["CH_ALLOW_LOCAL_VERIFICATION"] = "1"
-
-    user_saves_dir = Path.home() / "AppData/LocalLow/Team Cherry/Hollow Knight"
-    backup_dir = user_saves_dir / "backup_saves" / ("athena_backup_" + run_id)
-    if user_saves_dir.is_dir():
-        backup_dir.mkdir(parents=True, exist_ok=True)
-        for s in user_saves_dir.glob("user*.dat*"):
-            shutil.copy2(s, backup_dir)
-
-    try:
-        result = {"status": "failed", "run": run_id, "verification_dll_sha256": dll_hash}
-        with tempfile.TemporaryDirectory(prefix="athena-local-game-") as directory:
-            game = Path(directory) / "game"
-            shutil.copytree(args.game, game, ignore=shutil.ignore_patterns(
-                "plugins", "config", "LogOutput.log", "auto_start_slot3.txt", "skip_opening_video.txt",
-                "userdata", "user*.dat", "user*.dat.bak*",
-            ))
-            plugin = game / "BepInEx/plugins/CupheadHallownest"
-            plugin.mkdir(parents=True, exist_ok=True)
-            installed = plugin / args.dll.name
-            shutil.copyfile(args.dll, installed)
-            (plugin / "asset-root.txt").write_text(str(args.assets.resolve()), encoding="utf-8")
-
-            player = evidence / "Player.log"
-            bepinex = evidence / "BepInEx.log"
-
-            print(f"[ATHENA_LOCAL] Executando em ambiente isolado local (Run ID: {run_id})...")
-            print("Inicie o jogo no Slot 3 pelo menu.")
-            print(f"Em King's Pass, use Peashooter contra a barreira {args.barrier!r}, atravesse e chegue a Dirtmouth.")
-            if args.extended:
-                print("F11 prepara Super Art. Exercite F8, morte, transição, término normal e saída com Super.")
-
-            process = subprocess.Popen(
-                [str(game / "Hollow Knight.exe"), "-screen-fullscreen", "0", "-screen-width", "1280", "-screen-height", "720",
-                 "-logFile", str(player), f"--athena-run={run_id}"],
-                cwd=game,
-            )
-            try:
-                result["exit_code"] = process.wait(timeout=args.timeout)
-            except subprocess.TimeoutExpired:
-                result["error"] = "tempo esgotado antes do encerramento do jogo"
-            finally:
-                if process.poll() is None:
-                    process.terminate()
-                    process.wait(timeout=30)
-                source_log = game / "BepInEx/LogOutput.log"
-                if source_log.is_file():
-                    shutil.copyfile(source_log, bepinex)
-
-            if "error" not in result and bepinex.is_file() and player.is_file():
-                try:
-                    result.update(verify_logs(read_log(bepinex), read_log(player), run_id, args.barrier, args.extended))
-                except Exception as error:
-                    result["error"] = str(error)
-            result["sandbox_save_path"] = str(user_saves_dir)
-            result["logs"] = {p.name: sha256(p) for p in (bepinex, player) if p.is_file()}
-
-            summary = evidence / "regression.json"
-            summary.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
-            print(json.dumps(result, indent=2, ensure_ascii=False))
-            return 0 if result.get("status") == "passed" else 1
-    finally:
-        if backup_dir.is_dir():
-            for s in backup_dir.glob("user*.dat*"):
-                shutil.copy2(s, user_saves_dir)
+def sandbox_executable():
+    if os.name != "nt":
+        raise ValueError("o modo launch requer Windows com Windows Sandbox")
+    return Path(os.environ["SystemRoot"]) / "System32" / "WindowsSandbox.exe"
 
 
 def start_sandbox(args):
-    if os.name != "nt":
-        raise ValueError("o modo launch requer Windows com Windows Sandbox")
-    sandbox = Path(os.environ["SystemRoot"]) / "System32" / "WindowsSandbox.exe"
+    sandbox = sandbox_executable()
     if not sandbox.is_file():
-        return run_local_isolated(args)
+        raise ValueError("Windows Sandbox indisponível; execução bloqueada para proteger os saves")
     files = (sandbox, args.game / "Hollow Knight.exe", args.game / "BepInEx/core/BepInEx.dll",
              args.assets / "atlas_player", args.python / "python.exe", args.dll)
     missing = [str(item) for item in files if not item.is_file()]
@@ -255,6 +271,7 @@ def start_sandbox(args):
     evidence.mkdir(parents=True, exist_ok=False)
     run_id = uuid4().hex
     dll_hash = sha256(args.dll)
+    (evidence / "athena-session").write_text(run_id, encoding="ascii")
 
     config = Element("Configuration")
     SubElement(config, "Networking").text = "Disable"
@@ -297,15 +314,22 @@ def start_sandbox(args):
 def require_fresh_sandbox():
     if os.name != "nt":
         raise ValueError("a execução requer Windows Sandbox")
-    whoami = subprocess.check_output(["whoami.exe"], text=True).strip()
+    whoami = subprocess.check_output([str(Path(os.environ["SystemRoot"]) / "System32/whoami.exe")], text=True).strip()
+    return require_disposable_profile(whoami, Path.home().absolute())
+
+
+def require_disposable_profile(whoami, profile):
     if whoami.rsplit("\\", maxsplit=1)[-1].casefold() != "wdagutilityaccount":
         raise ValueError("a conta atual não é a conta descartável do Windows Sandbox")
-    profile = Path.home().resolve()
     if profile.name.casefold() != "wdagutilityaccount":
         raise ValueError("perfil Windows Sandbox inesperado")
     persistence = profile / "AppData/LocalLow/Team Cherry/Hollow Knight"
-    for path in (persistence, *persistence.parents):
-        if path.exists() and path.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+    for path in reversed((persistence, *persistence.parents)):
+        try:
+            entry = path.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(entry.st_mode) or getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
             raise ValueError(f"caminho de persistência contém redirecionamento: {path}")
     if os.path.lexists(persistence):
         raise ValueError(f"a sessão não está limpa: {persistence}")
@@ -321,6 +345,7 @@ def worker(args, expected_path):
     print(f"Em King's Pass, use Peashooter contra a barreira {args.barrier!r}, atravesse e chegue a Dirtmouth.")
     if args.extended:
         print("F11 prepara uma Super Art nesta DLL. Exercite F8, morte, transição, término normal e saída com uma Super ativa.")
+        print("Exercite as nove armas e dois tiros de Peashooter no mesmo Crawlid. Faça Parry subindo, caindo e sem alvo.")
         print("Exercite Dream Nail, Wall Jump, Crystal Dash, progressão Quake e as fases de False Knight.")
     print("Ao concluir, feche o jogo normalmente para coletar os logs.", flush=True)
 
@@ -401,6 +426,9 @@ def main():
             result = verify_logs(read_log(args.bepinex), read_log(args.player), args.run_id, args.barrier, args.extended)
         else:
             expected_path = require_fresh_sandbox()
+            marker = SANDBOX_ROOT / "evidence/athena-session"
+            if not marker.is_file() or marker.read_text(encoding="ascii") != args.run_id:
+                raise ValueError("mapeamento de evidências não pertence à sessão descartável")
             try:
                 result = worker(args, expected_path)
             except (OSError, ValueError, subprocess.SubprocessError) as error:

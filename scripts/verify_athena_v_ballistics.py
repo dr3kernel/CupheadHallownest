@@ -1,65 +1,78 @@
-"""Athena V ballistic fidelity, damage registration, and intro animation unit and integration checks."""
+"""Behavioral checks of the Athena VI runtime evidence verifier.
+
+The inputs below are deliberately synthetic. To verify a Windows game session
+use run_athena_verification.py validate --extended with the real logs.
+"""
 import unittest
-import os
-import re
 
-REPO_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-SRC_DIR = os.path.join(REPO_DIR, "src")
+from run_athena_verification import verify_ballistics
 
 
-class AthenaVBallisticFidelityTests(unittest.TestCase):
-    def read_src(self, filename):
-        path = os.path.join(SRC_DIR, filename)
-        with open(path, "r", encoding="utf-8") as f:
-            return f.read()
+def projectile(stage, identity, weapon, damage, sprite, speed, direction="1", reach="30"):
+    return ("projectile", [stage, identity, weapon, "0", str(damage), "0.35", "1.25", reach,
+                           "1", "2", direction, "0", sprite, "0", "0", "1.20", str(speed)])
 
-    def test_visual_bridge_intro_fall_animation(self):
-        code = self.read_src("VisualBridge.cs")
-        # Verify isDroppingCinematic includes DROPPING_DOWN and gatePosition top
-        self.assertIn("hero.transitionState == GlobalEnums.HeroTransitionState.DROPPING_DOWN", code)
-        self.assertIn("hero.gatePosition == GlobalEnums.GatePosition.top", code)
-        # Verify hard_land requires s.onGround
-        self.assertIn("s.onGround && (s.willHardLand || hkAnim == \"HardLand\"", code)
-        # Verify jump_descend triggers for dropping cinematic or falling
-        self.assertIn("SetState(\"jump_descend\", true);", code)
 
-    def test_bullet_visual_dimensions_and_pivot(self):
-        code = self.read_src("CupheadBullet.cs")
-        # Verify Peashooter size is authored to bold 1.25f units (not 0.48f hairline)
-        self.assertIn("wName == \"Peashooter\" ? 1.25f", code)
-        # Verify EX sizes are bold
-        self.assertIn("wName == \"Peashooter\" ? 2.20f", code)
-        # Verify SetFrame does NOT offset by frame.bounds.center
-        self.assertIn("renderer.transform.localPosition = Vector3.zero;", code)
-        self.assertNotIn("-frame.bounds.center * artScale", code)
+def contact(projectile_id, before, after, immune="0", target="Crawler"):
+    return ("projectile-hit", ["Tutorial_01", "Peashooter", projectile_id, target, "41", "Nail",
+                               str(before), str(after), immune])
 
-    def test_ground_grazing_and_collision_mask(self):
-        code = self.read_src("CupheadBullet.cs")
-        # Verify horizontal bullets skim over flat floors without detonating prematurely
-        self.assertIn("Mathf.Abs(direction.y) < 0.25f && hit.normal.y > 0.6f", code)
-        # Verify generous collision radius for small floor crawlers
-        self.assertIn("radius = ex", code)
-        self.assertIn("0.35f", code)
 
-    def test_interaction_bridge_hierarchy_and_ignore_invulnerable(self):
-        code = self.read_src("InteractionBridge.cs")
-        # Verify IgnoreInvulnerable = true prevents Hollow Knight evasion lockout
-        self.assertIn("IgnoreInvulnerable = true", code)
-        # Verify HealthManager is resolved across parents and children
-        self.assertIn("GetComponentInParent<HealthManager>() ?? col.GetComponentInChildren<HealthManager>()", code)
+class AthenaEvidenceTests(unittest.TestCase):
+    def checks(self, *records):
+        return verify_ballistics(records)["checks"]
 
-    def test_peashooter_damage_and_spawn_height(self):
-        code = self.read_src("ModEntry.cs")
-        # Verify crouching shot spawns low along the floor
-        self.assertIn("pos = h.transform.position + new Vector3(dir.x * 0.40f, -0.28f, -0.03f);", code)
-        # Verify standing horizontal shot spawns at waist/torso with subtle vertical alternation
-        self.assertIn("-0.02f + yOffset", code)
-        # Verify Peashooter damage is 4 (crawlid with 8 HP survives hit 1, dies on hit 2)
-        self.assertIn("CupheadBullet.Spawn(this, h, pos, dir, 4, 2250f * k, 30f, false, \"Peashooter\");", code)
-        # Verify Roundabout damage is 5 (not 9, so crawlid takes 2 hits)
-        self.assertIn("CupheadBullet.Spawn(this, h, pos, dir, 5,", code)
-        # Verify Lobber damage is 7 (not 12, so crawlid takes 2 hits)
-        self.assertIn("CupheadBullet.Spawn(this, h, pos, lob, 7,", code)
+    def test_reports_configuration_separately_from_measured_cadence(self):
+        records = [("shot", ["Tutorial_01", "Peashooter", time, "0.11", "1"])
+                   for time in ("1.0", "1.12", "1.24", "1.36", "2.0")]
+        result = verify_ballistics(records)
+        self.assertEqual(result["configured"]["peashooter_cadence_seconds"], [0.11])
+        self.assertAlmostEqual(result["measured"]["peashooter_sustained_median_seconds"], 0.12)
+        self.assertTrue(result["checks"]["peashooter_cadencia_medida"])
+        self.assertIsNone(verify_ballistics([])["measured"]["peashooter_sustained_median_seconds"])
+
+    def test_too_fast_or_missing_measurements_do_not_pass(self):
+        records = [("shot", ["Tutorial_01", "Peashooter", time, "0.11", "1"])
+                   for time in ("1.0", "1.06", "1.15", "1.27")]
+        self.assertFalse(self.checks(*records)["peashooter_cadencia_medida"])
+
+    def test_crawlid_requires_two_distinct_hits_and_exact_hp(self):
+        projectiles = [projectile("spawn", identity, "Peashooter", 4, "pea", 40.9)
+                       for identity in ("1", "2")]
+        self.assertTrue(self.checks(*projectiles, contact("1", 8, 4), contact("2", 4, 0))[
+            "crawlid_dano_cumulativo_sem_duplicacao"])
+        self.assertFalse(self.checks(*projectiles, contact("1", 8, 4), contact("1", 4, 0))[
+            "crawlid_dano_cumulativo_sem_duplicacao"])
+        self.assertFalse(self.checks(*projectiles, contact("1", 8, 0))["crawlid_dano_cumulativo_sem_duplicacao"])
+
+    def test_damaging_an_invincible_enemy_is_rejected(self):
+        self.assertTrue(self.checks(contact("1", 8, 8, "1", "Shield"))["imunidade_nativa_respeitada"])
+        self.assertFalse(self.checks(contact("1", 8, 4, "1", "Shield"))["imunidade_nativa_respeitada"])
+
+    def test_same_crackshot_changes_projectile_art_damage_and_speed(self):
+        start = projectile("spawn", "33", "Crackshot", 5, "crack_bullet_a01", 19.1)
+        second = projectile("second-stage", "33", "CrackshotHoming", 3, "crack_comet_a01", 29.1, reach="20")
+        self.assertTrue(self.checks(start, second)["crackshot_transformacao"])
+        self.assertFalse(self.checks(start, projectile("second-stage", "34", "CrackshotHoming", 3,
+                                                       "crack_comet_a01", 29.1, reach="20"))["crackshot_transformacao"])
+
+    def test_roundabout_must_actually_return_faster_and_change_frames(self):
+        start = projectile("spawn", "18", "Roundabout", 5, "roundabout_loopA01", 20.0)
+        fast = projectile("second-stage", "18", "Roundabout", 5, "roundabout_loopB01", 32.0, "-1")
+        slow = projectile("second-stage", "18", "Roundabout", 5, "roundabout_loopB01", 20.0, "-1")
+        self.assertTrue(self.checks(start, fast)["roundabout_retorno"])
+        self.assertFalse(self.checks(start, slow)["roundabout_retorno"])
+
+    def test_parry_requires_a_contact_bounce_and_card_for_each_phase(self):
+        records = [("parry", [stage, phase, target, value])
+                   for phase in ("rising", "falling")
+                   for stage, target, value in (("start", "", "0"), ("hit", "Crawler", "20"), ("bounce", "", "8"))]
+        result = self.checks(*records, ("parry", ["miss", "falling", "", "0"]), ("pose", ["parry", "8"]))
+        self.assertTrue(result["parry_rising_contato_e_impulso"])
+        self.assertTrue(result["parry_falling_contato_e_impulso"])
+        self.assertTrue(result["parry_sem_alvo"])
+        self.assertTrue(result["parry_pose_original"])
+        self.assertFalse(self.checks(*records[:-1])["parry_falling_contato_e_impulso"])
 
 
 if __name__ == "__main__":

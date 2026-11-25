@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
 
@@ -11,28 +9,51 @@ namespace CupheadHallownest
         private readonly HeroController hero;
         private readonly ModEntry mod;
         private readonly Collider2D body;
-        private readonly HashSet<int> used = new HashSet<int>();
-        private float windowUntil = -1f, poseUntil = -1f;
+        private readonly Rigidbody2D motion;
+        private readonly ImpactHistory used = new ImpactHistory(4);
+        private readonly ImpactHistory slapHits = new ImpactHistory(4);
+        private ParryAttempt attempt;
+        private float poseUntil = -1f, lastParryTime = -1f;
+        private int aerialParryCount;
+        private int lastEdgeFrame = -1;
+        private string phase;
+#if ATHENA_VERIFICATION
+        private bool sampleBounce;
+#endif
 
-        private static readonly MethodInfo CanWall = AccessTools.Method(typeof(HeroController), "CanWallJump", Type.EmptyTypes);
-        private static readonly MethodInfo CanDouble = AccessTools.Method(typeof(HeroController), "CanDoubleJump", Type.EmptyTypes);
-        private static readonly MethodInfo CancelJump = AccessTools.Method(typeof(HeroController), "CancelJump", Type.EmptyTypes);
-        private static readonly FieldInfo Ledge = AccessTools.Field(typeof(HeroController), "ledgeBufferSteps");
-        private static readonly FieldInfo JumpQueue = AccessTools.Field(typeof(HeroController), "jumpQueuing");
-        private static readonly FieldInfo DoubleQueue = AccessTools.Field(typeof(HeroController), "doubleJumpQueuing");
+        private static readonly Func<HeroController, bool> CanWallJump = NativeCheck("CanWallJump");
+        private static readonly Func<HeroController, bool> CanJump = NativeCheck("CanJump");
+        private static readonly Func<HeroController, bool> CanDoubleJump = NativeCheck("CanDoubleJump");
+        private static readonly AccessTools.FieldRef<HeroController, bool> JumpQueue =
+            AccessTools.FieldRefAccess<HeroController, bool>("jumpQueuing");
+        private static readonly AccessTools.FieldRef<HeroController, bool> DoubleQueue =
+            AccessTools.FieldRefAccess<HeroController, bool>("doubleJumpQueuing");
 
         private const float ParryRadius = 1.6f;
         private static Collider2D[] ParryBuffer = new Collider2D[16];
-        private int aerialParryCount = 0;
-        private float lastParryTime = -1f;
 
         internal bool PoseActive => Time.time < poseUntil;
+
+        private struct Target
+        {
+            internal Collider2D Collider;
+            internal GameObject Entity;
+            internal BounceShroom Shroom;
+            internal bool ConsumableProjectile;
+        }
 
         internal ParryBridge(HeroController h, ModEntry m)
         {
             hero = h;
             mod = m;
             body = h.GetComponent<Collider2D>();
+            motion = h.GetComponent<Rigidbody2D>();
+        }
+
+        private static Func<HeroController, bool> NativeCheck(string method)
+        {
+            var info = AccessTools.Method(typeof(HeroController), method, Type.EmptyTypes);
+            return info == null ? null : (Func<HeroController, bool>)Delegate.CreateDelegate(typeof(Func<HeroController, bool>), info);
         }
 
         private bool Eligible()
@@ -52,178 +73,163 @@ namespace CupheadHallownest
         {
             used.Clear();
             aerialParryCount = 0;
-            windowUntil = poseUntil = lastParryTime = -1f;
+            attempt.Cancel();
+            poseUntil = lastParryTime = -1f;
+            lastEdgeFrame = -1;
+#if ATHENA_VERIFICATION
+            sampleBounce = false;
+#endif
         }
 
-        internal bool TryStart()
+        internal bool FilterJumpEdge(bool pressed)
         {
-            if (aerialParryCount >= 3) return false;
-            if (Time.time - lastParryTime < 0.30f) return false; // authentic dashParryCooldownTime
-            bool pSugar = mod.Charms != null && mod.Charms.HasPSugar && FindParryTarget(ParryRadius) != null;
-            if (!Eligible() || (!mod.JumpPressed(hero) && !pSugar) || Time.time < windowUntil || Time.time < poseUntil)
+            if (pressed)
+            {
+                if (lastEdgeFrame == Time.frameCount) return false;
+                lastEdgeFrame = Time.frameCount;
+            }
+            bool parry = TryStart(pressed);
+            return pressed && !parry;
+        }
+
+        private bool TryStart(bool pressed)
+        {
+            bool sugar = mod.Charms != null && mod.Charms.HasPSugar;
+            if ((!pressed && !sugar) || !Eligible() || aerialParryCount >= 3 ||
+                attempt.Active || PoseActive || Time.time - lastParryTime < ParryRules.CooldownSeconds ||
+                CanWallJump == null || CanJump == null || CanDoubleJump == null)
                 return false;
 
-            if (CanWall == null || CanDouble == null || Ledge == null || CancelJump == null || JumpQueue == null || DoubleQueue == null)
-                return false;
+            bool nativeJump = CanWallJump(hero) || CanJump(hero);
+            bool doubleJump = !nativeJump && pressed && CanDoubleJump(hero);
+            bool target = !nativeJump && (!pressed || doubleJump) && FindParryTarget().Collider != null;
+            if (!ParryRules.ShouldStart(pressed, sugar, target, nativeJump, doubleJump)) return false;
 
-            // Preserve wall jump and coyote-time jump
-            if ((bool)CanWall.Invoke(hero, null) || (!hero.cState.jumping && (int)Ledge.GetValue(hero) > 0))
-                return false;
-
-            // If HK double jump is available, let double jump trigger unless an explicit parry target is in reach
-            if ((bool)CanDouble.Invoke(hero, null) && FindParryTarget(ParryRadius) == null)
-                return false;
-
-            windowUntil = Time.time + 0.20f; // LevelPlayerParryController.DURATION (0.2s)
+            attempt.Open(Time.time);
             poseUntil = Time.time + mod.Animations.Get("parry").Duration;
-            JumpQueue.SetValue(hero, false);
-            DoubleQueue.SetValue(hero, false);
-            AudioManager.Play("sfx_player_parry_axe_01");
-            mod.ParryLog("START window=0.20s");
+            phase = motion != null && motion.velocity.y > 0f ? "rising" : "falling";
+            JumpQueue(hero) = false;
+            DoubleQueue(hero) = false;
+            mod.ParryLog("START window=0.20s " + phase);
+#if ATHENA_VERIFICATION
+            AthenaProbe.ObserveParry("start", phase, "", 0f);
+#endif
             return true;
         }
 
         internal void Tick()
         {
             if (hero == null || hero.cState == null) return;
-
+#if ATHENA_VERIFICATION
+            if (sampleBounce && motion != null && motion.velocity.y > 0f)
+            {
+                AthenaProbe.ObserveParry("bounce", phase, "", motion.velocity.y);
+                sampleBounce = false;
+            }
+#endif
             if (hero.cState.onGround || hero.cState.wallSliding)
             {
                 used.Clear();
                 aerialParryCount = 0;
-                windowUntil = poseUntil = -1f;
+                attempt.Cancel();
+                poseUntil = -1f;
                 return;
             }
 
-            if (windowUntil < 0f) return;
-            if (!Eligible()) { windowUntil = -1f; return; }
-
-            if (Time.time > windowUntil)
+            if (!attempt.Active) return;
+            if (!Eligible())
             {
-                windowUntil = -1f;
+                attempt.Cancel();
+                poseUntil = -1f;
+                return;
+            }
+            var target = FindParryTarget();
+            var outcome = attempt.Poll(Time.time, target.Collider != null);
+            if (outcome == ParryOutcome.Miss)
+            {
                 mod.ParryLog("MISS");
+#if ATHENA_VERIFICATION
+                AthenaProbe.ObserveParry("miss", phase, "", 0f);
+#endif
                 return;
             }
 
-            var target = FindParryTarget(ParryRadius);
-            if (target == null) return;
-
-            used.Add(target.GetInstanceID());
-            windowUntil = -1f;
+            if (outcome != ParryOutcome.Hit) return;
+            used.Add(target.Entity.GetInstanceID());
             lastParryTime = Time.time;
             aerialParryCount++;
 
-            // Execute authentic Cuphead Parry bounce & rewards
-            CancelJump.Invoke(hero, null);
-            hero.Bounce(); // Resets double jump, air dash, and launches upward
-            GameManager.instance.FreezeMoment(4); // Authentic freeze frame
+            hero.CancelHeroJump();
+            if (target.Shroom != null) target.Shroom.BounceLarge(false);
+            else hero.Bounce();
+            GameManager.instance.FreezeMoment(4);
 
-            if (mod.Super != null)
-            {
-                mod.Super.AddMeter(20f); // 1 full card added to Super Meter!
-            }
-
-            // Authentic audio feedback
+            float before = mod.Super != null ? mod.Super.Meter : 0f;
+            mod.Super?.AddMeter(ParryRules.MeterPerContact);
             AudioManager.Play("sfx_player_parry_slap_01");
             AudioManager.Play("sfx_player_parry_power_increment_p1");
 
-            // Apply slap impact to target
-            ApplyParryImpact(target);
-
-            // Notify Charms (Whetstone damage, Heart Ring healing)
-            if (mod.Charms != null)
+            string targetName = target.Entity.name;
+            if (target.Shroom == null)
             {
-                mod.Charms.OnParrySuccess(hero, target);
+                slapHits.Clear();
+                int damage = mod.Charms != null ? mod.Charms.ParryDamage : 8;
+                var hit = InteractionBridge.CreateHit(hero, damage, AttackTypes.Nail, Vector2.up);
+                hit.MagnitudeMultiplier = 1f;
+                InteractionBridge.HitCupheadContact(hero, target.Collider, target.Collider.ClosestPoint(body.bounds.center),
+                    mod.SuperContact, slapHits, hit, false);
+                if (target.ConsumableProjectile && target.Entity != null) target.Entity.SetActive(false);
             }
-
-            mod.ParryLog("SUCCESS_HIT target=" + target.name + " meterCharged=+20");
+            mod.Charms?.OnParrySuccess(hero);
+#if ATHENA_VERIFICATION
+            AthenaProbe.ObserveParry("hit", phase, targetName, (mod.Super?.Meter ?? 0f) - before);
+            sampleBounce = true;
+#endif
+            mod.ParryLog("SUCCESS_HIT target=" + targetName);
         }
 
-        private GameObject FindParryTarget(float radius)
+        private Target FindParryTarget()
         {
-            if (body == null) return null;
             Vector2 center = body.bounds.center;
-            int count = Physics2D.OverlapCircleNonAlloc(center, radius, ParryBuffer);
-            if (count >= ParryBuffer.Length && ParryBuffer.Length < 64)
-            {
-                ParryBuffer = new Collider2D[ParryBuffer.Length * 2];
-                count = Physics2D.OverlapCircleNonAlloc(center, radius, ParryBuffer);
-            }
-
-            GameObject best = null;
-            float bestDist = radius * radius + 0.1f;
-
+            int count;
+            while ((count = Physics2D.OverlapCircleNonAlloc(center, ParryRadius, ParryBuffer)) == ParryBuffer.Length)
+                Array.Resize(ref ParryBuffer, ParryBuffer.Length * 2);
+            Target best = default;
+            float bestDist = ParryRadius * ParryRadius;
             for (int i = 0; i < count; i++)
             {
                 var col = ParryBuffer[i];
-                if (col == null || !col.enabled || !col.gameObject.activeInHierarchy) continue;
-                if (col.transform.IsChildOf(hero.transform)) continue;
+                if (InteractionBridge.BelongsToHero(col, hero) || !col.isActiveAndEnabled) continue;
+                var nonBouncer = col.GetComponentInParent<NonBouncer>();
+                if (nonBouncer != null && nonBouncer.active) continue;
 
-                // 1. Check for Enemy (HealthManager or DamageHero)
-                var hm = col.GetComponentInParent<HealthManager>();
-                var dh = col.GetComponentInParent<DamageHero>();
-                var breakable = col.GetComponentInParent<Breakable>();
+                var health = col.GetComponentInParent<HealthManager>();
+                if (health != null && (health.isDead || health.IsInvincible || !health.isActiveAndEnabled)) continue;
+                var shroom = col.GetComponentInParent<BounceShroom>();
+                if (shroom != null && (!shroom.active || !shroom.isActiveAndEnabled)) continue;
+                var hazard = col.GetComponentInParent<DamageHero>();
+                bool marked = col.tag == "Parryable" || col.tag == "CupheadParry";
+                bool pogoHazard = hazard != null && hazard.isActiveAndEnabled && hazard.damageDealt > 0 &&
+                    (hazard.hazardType == (int)GlobalEnums.HazardType.SPIKES ||
+                     hazard.hazardType == (int)GlobalEnums.HazardType.NON_HAZARD);
+                if (!marked && health == null && shroom == null && !pogoHazard) continue;
 
-                bool isEnemy = hm != null;
-                bool isProjectileOrHazard = dh != null;
-                bool isBreakableOrLever = breakable != null || col.CompareTag("Untagged") == false;
-
-                if (!isEnemy && !isProjectileOrHazard && !isBreakableOrLever)
+                GameObject entity = health != null ? health.gameObject : shroom != null ? shroom.gameObject :
+                    hazard != null ? hazard.gameObject : col.gameObject;
+                float distance = (col.ClosestPoint(center) - center).sqrMagnitude;
+                if (used.Contains(entity.GetInstanceID()) || distance >= bestDist ||
+                    !InteractionBridge.HasLineOfSight(center, col)) continue;
+                bestDist = distance;
+                best = new Target
                 {
-                    int layer = col.gameObject.layer;
-                    if (layer != 11 && layer != 14 && layer != 19 && layer != 20) continue;
-                }
-
-                GameObject root = hm != null ? hm.gameObject : (dh != null ? dh.gameObject : col.gameObject);
-                if (used.Contains(root.GetInstanceID())) continue;
-
-                float dist = (col.ClosestPoint(center) - center).sqrMagnitude;
-                if (dist < bestDist)
-                {
-                    best = root;
-                    bestDist = dist;
-                }
-            }
-
-            return best;
-        }
-
-        private void ApplyParryImpact(GameObject target)
-        {
-            try
-            {
-                // Deal hit to enemies or breakables
-                var hitInstance = new HitInstance
-                {
-                    Source = hero.gameObject,
-                    AttackType = AttackTypes.Nail,
-                    DamageDealt = 8,
-                    Direction = 90f, // Upward bounce slap
-                    CircleDirection = false,
-                    IgnoreInvulnerable = true,
-                    MagnitudeMultiplier = 1f,
-                    Multiplier = 1f
+                    Collider = col,
+                    Entity = entity,
+                    Shroom = shroom,
+                    ConsumableProjectile = marked && health == null && pogoHazard &&
+                                           hazard.hazardType == (int)GlobalEnums.HazardType.NON_HAZARD
                 };
-
-                HitTaker.Hit(target, hitInstance);
-                FSMUtility.SendEventToGameObject(target, "HIT");
-                FSMUtility.SendEventToGameObject(target, "TAKE DAMAGE");
-                FSMUtility.SendEventToGameObject(target, "SLASH");
-
-                var breakable = target.GetComponentInParent<Breakable>();
-                if (breakable != null) breakable.BreakSelf();
-
-                // If it was an enemy projectile with DamageHero, neutralize it
-                var dh = target.GetComponent<DamageHero>();
-                if (dh != null && target.GetComponent<HealthManager>() == null)
-                {
-                    target.SetActive(false);
-                }
             }
-            catch (Exception e)
-            {
-                mod.ParryLog("IMPACT_EX: " + e.Message);
-            }
+            return best;
         }
     }
 }

@@ -19,7 +19,7 @@ namespace CupheadHallownest
         private string state;
         private AnimationBank.Clip clip;
         private float elapsed;
-        private bool loop, moving;
+        private bool loop, moving, cinematicDropSeen;
         private float seenShot = -100f;
         private float fireUntil = -100f;
         private Vector2 fireDirection;
@@ -138,13 +138,21 @@ namespace CupheadHallownest
 
         private void SetState(string name, bool repeats, bool restart = false)
         {
-            if (name == state && !restart) return;
+            if (name == state && loop == repeats && !restart) return;
 
             bool preserve = RunState(state) && RunState(name) && clip != null;
             float oldPhase = preserve ? Mathf.Repeat(elapsed, clip.Duration) / clip.Duration : 0f;
 
             clip = mod.Animations.Get(name);
             state = name;
+            if (name == "death_legacy")
+            {
+                AudioManager.StopFiringLoop();
+                AudioManager.PlayVariation("sfx_player_death");
+            }
+#if ATHENA_VERIFICATION
+            AthenaProbe.ObservePose(name, clip.Frames?.Length ?? 0);
+#endif
             loop = repeats;
             elapsed = oldPhase * clip.Duration;
             if (clip.Frames != null && clip.Frames.Length > 0)
@@ -214,8 +222,14 @@ namespace CupheadHallownest
             }
 
             bool isDroppingCinematic = hero.transitionState == GlobalEnums.HeroTransitionState.DROPPING_DOWN ||
-                                       (hero.transitionState == GlobalEnums.HeroTransitionState.ENTERING_SCENE && hero.gatePosition == GlobalEnums.GatePosition.top) ||
-                                       (!s.onGround && hkAnim.IndexOf("Fall", StringComparison.OrdinalIgnoreCase) >= 0);
+                                       (hero.transitionState == GlobalEnums.HeroTransitionState.ENTERING_SCENE &&
+                                        hero.gatePosition == GlobalEnums.GatePosition.top);
+            if (isDroppingCinematic && !s.onGround) cinematicDropSeen = true;
+            bool falling = s.falling || (body != null && body.velocity.y < -0.1f) ||
+                hkAnim.IndexOf("Fall", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool parry = mod.Parry != null && mod.Parry.PoseActive && !s.transitioning;
+            string airPose = ParryRules.AirPose(isDroppingCinematic, parry, s.superDashing,
+                s.dashing || s.shadowDashing, s.onGround, s.wallSliding, falling);
 
             if (s.dead)
             {
@@ -229,6 +243,16 @@ namespace CupheadHallownest
             {
                 SetState("hard_land", false);
             }
+            else if (s.onGround && (cinematicDropSeen || s.willHardLand || hkAnim == "HardLand" ||
+                                    hero.hero_state == GlobalEnums.ActorStates.hard_landing))
+            {
+                cinematicDropSeen = false;
+                SetState("hard_land", false);
+            }
+            else if (state == "hard_land" && elapsed < clip.Duration)
+            {
+                // Play intro / landing animation through to completion
+            }
             else if (hkAnim.IndexOf("Bench", StringComparison.OrdinalIgnoreCase) >= 0 ||
                      hkAnim.IndexOf("Sit", StringComparison.OrdinalIgnoreCase) >= 0 ||
                      (s.nearBench && !moving && s.onGround))
@@ -240,39 +264,13 @@ namespace CupheadHallownest
             {
                 SetState("powerup", false);
             }
-            else if (s.onGround && (s.willHardLand || hkAnim == "HardLand" || hero.hero_state == GlobalEnums.ActorStates.hard_landing))
-            {
-                SetState("hard_land", false);
-            }
-            else if (state == "hard_land" && elapsed < clip.Duration)
-            {
-                // Play intro / landing animation through to completion
-            }
             else if (state == "powerup" && elapsed < clip.Duration)
             {
                 // Play powerup acquisition animation to completion
             }
-            else if (!s.onGround && (isDroppingCinematic || s.falling || (body != null && body.velocity.y < -0.1f) || hkAnim == "Airborne"))
+            else if (airPose != null)
             {
-                SetState("jump_descend", true);
-            }
-            else if (mod.Parry != null && mod.Parry.PoseActive && !s.transitioning && !s.onGround)
-            {
-                SetState("parry", false);
-            }
-            else if (s.superDashing)
-            {
-                // Crystal Dash / Super Dash
-                SetState("dash_air", true);
-            }
-            else if (s.wallSliding)
-            {
-                // Wall Slide
-                SetState("jump_descend", true);
-            }
-            else if (s.dashing || s.shadowDashing)
-            {
-                SetState(s.onGround ? "dash_ground" : "dash_air", false);
+                SetState(airPose, airPose == "jump_descend" || s.superDashing);
             }
             else if (s.inAcid || s.swimming)
             {
@@ -296,7 +294,7 @@ namespace CupheadHallownest
             }
             else if (!s.onGround && !shooting)
             {
-                SetState((isDroppingCinematic || s.falling || (body != null && body.velocity.y < -0.1f)) ? "jump_descend" : "jump", true);
+                SetState("jump", true);
             }
             else if (s.onGround && moving && (!shooting || (Mathf.Abs(direction.x) > 0.3f && direction.y >= 0f)))
             {

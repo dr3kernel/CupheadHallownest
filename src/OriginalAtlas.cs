@@ -249,6 +249,7 @@ namespace CupheadHallownest
                 case "Charge": return TrySequence("weapon_charge_death");
                 case "ChargeFull": return TrySequence("weapon_charge_large_death") ?? TrySequence("weapon_charge_death");
                 case "Crackshot": return TrySequence("crack_bullet_death_a");
+                case "CrackshotHoming": return TrySequence("crack_comet_death_a") ?? TrySequence("crack_bullet_death_a");
                 case "Converge": return TrySequence("weapon_wide_hitspark");
                 case "TwistUp": return TrySequence("weapon_upshot_death");
                 default: return null;

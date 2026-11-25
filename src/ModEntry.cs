@@ -329,9 +329,7 @@ namespace CupheadHallownest
             else if (Mathf.Abs(dir.y) < 0.2f)
             {
                 // Standing horizontal shot: torso level with subtle authentic Cuphead vertical alternation
-                int idx = peashotIndex++ & 3;
-                float yOffset = (idx == 0 ? -0.05f : idx == 1 ? 0.00f : idx == 2 ? +0.05f : 0.00f);
-                pos = h.transform.position + new Vector3(dir.x * 0.35f, -0.02f + yOffset, -0.03f);
+                pos = h.transform.position + new Vector3(dir.x * 0.35f, BallisticRules.StandingShotY(peashotIndex++), -0.03f);
             }
             else
             {
@@ -341,6 +339,7 @@ namespace CupheadHallownest
 
             float k = MotionScale;
             float cadence = 0.15f;
+            int activeBefore = Pool.ActiveCount;
 
             switch (weapon)
             {
@@ -364,14 +363,12 @@ namespace CupheadHallownest
 
                 case Weapon.Roundabout:
                     cadence = 0.20f;
-                    AudioManager.PlayWeaponFire("Roundabout");
                     int index = roundaboutIndex++ & 3;
                     CupheadBullet.Spawn(this, h, pos, dir, 5, 1400f * k, 30f, false, "Roundabout", false, RoundaboutTurn[index] * k, RoundaboutLateral[index] * k);
                     break;
 
                 case Weapon.Lobber:
                     cadence = 0.35f;
-                    AudioManager.PlayWeaponFire("Lobber");
                     float lobAngle = Mathf.Abs(dir.y) < 0.1f ? 22.5f * Mathf.Sign(dir.x) :
                                      (dir.y < -0.1f && Mathf.Abs(dir.x) > 0.1f ? 10f * Mathf.Sign(dir.x) : 0f);
                     Vector2 lob = (Vector2)(Quaternion.Euler(0, 0, lobAngle) * (Vector3)dir);
@@ -381,19 +378,17 @@ namespace CupheadHallownest
                 case Weapon.Charge:
                     cadence = 0.25f;
                     bool full = chargeDuration >= 1f;
-                    AudioManager.ReleaseCharge(full);
                     CupheadBullet.Spawn(this, h, pos, dir, full ? 28 : 4, (full ? 1300f : 1050f) * k, 30f, false, full ? "ChargeFull" : "Charge");
                     break;
 
                 case Weapon.Crackshot:
                     cadence = 0.28f;
-                    AudioManager.PlayWeaponFire("Crackshot");
-                    CupheadBullet.Spawn(this, h, pos, dir, 5, 1050f * k, 30f, false, "Crackshot");
+                    CupheadBullet.Spawn(this, h, pos, dir, 5, 1050f * k, 30f, false, "Crackshot", false,
+                        BallisticRules.CrackshotSplitPixels * k, BallisticRules.CrackshotCometPixelsPerSecond * k);
                     break;
 
                 case Weapon.Converge:
                     cadence = 0.22f;
-                    AudioManager.PlayWeaponFire("Converge");
                     for (int i = -1; i <= 1; i++)
                     {
                         Vector2 d = (Vector2)(Quaternion.Euler(0, 0, i * 25f) * (Vector3)dir);
@@ -411,14 +406,25 @@ namespace CupheadHallownest
                     break;
 
                 default: // Peashooter
-                    cadence = 0.11f;
-                    CupheadBullet.Spawn(this, h, pos, dir, 4, 2250f * k, 30f, false, "Peashooter");
+                    cadence = BallisticRules.PeashooterCadence;
+                    CupheadBullet.Spawn(this, h, pos, dir, BallisticRules.PeashooterDamage, 2250f * k,
+                        BallisticRules.PeashooterRange, false, "Peashooter");
                     break;
             }
 
+            int spawned = Pool.ActiveCount - activeBefore;
+            if (spawned <= 0) return;
+            string shotWeapon = WeaponNames[(int)weapon];
+            if (weapon == Weapon.Charge) AudioManager.ReleaseCharge(chargeDuration >= 1f);
+            else if (weapon == Weapon.Peashooter || weapon == Weapon.Spread || weapon == Weapon.Chaser || weapon == Weapon.TwistUp)
+                AudioManager.StartFiringLoop(shotWeapon);
+            else AudioManager.PlayWeaponFire(shotWeapon);
             lastShot = Time.time;
             LastShotDirection = dir;
-            nextShot = Time.time + cadence;
+            nextShot = lastShot + cadence;
+#if ATHENA_VERIFICATION
+            AthenaProbe.ObserveShot(shotWeapon, lastShot, cadence, spawned);
+#endif
             AttackQueued(h) = false;
 
             if (EnableDiagnostics.Value && (++shots <= 12 || shots % 25 == 0))
@@ -569,26 +575,12 @@ namespace CupheadHallownest
             if (isHeld)
             {
                 lastHeld = Time.time;
-                if (weapon == Weapon.Peashooter || weapon == Weapon.Spread || weapon == Weapon.Chaser || weapon == Weapon.TwistUp)
-                {
-                    AudioManager.StartFiringLoop(WeaponNames[(int)weapon]);
-                }
                 TryShoot(h);
             }
             else
             {
                 AudioManager.StopFiringLoop();
             }
-        }
-
-        internal bool JumpPressed(HeroController h)
-        {
-            if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Z)) return true;
-
-            var handler = InputHandlerField != null ? InputHandlerField.GetValue(h) as InputHandler : null;
-            if (handler == null || handler.inputActions == null) return false;
-
-            return handler.inputActions.jump != null && handler.inputActions.jump.WasPressed;
         }
 
         internal void MotionLog(string detail) { Logger.LogInfo("CH_MOTION " + detail); }

@@ -12,6 +12,10 @@ namespace CupheadHallownest
     {
         internal readonly Collider2D Collider;
         internal readonly PlayMakerFSM Fsm;
+#if ATHENA_VERIFICATION
+        internal int ProjectileId;
+        internal string ProjectileWeapon;
+#endif
         internal readonly List<PlayMakerFSM> CandidateFsms = new List<PlayMakerFSM>(4);
         private readonly FsmFloat direction = new FsmFloat("direction");
         private readonly FsmInt attackType = new FsmInt("attackType");
@@ -82,7 +86,7 @@ namespace CupheadHallownest
 
     internal static class InteractionBridge
     {
-        private const int TerrainMask = (1 << 8) | (1 << 25);
+        internal const int TerrainMask = (1 << 8) | (1 << 25);
         private static readonly RaycastHit2D[] SightHit = new RaycastHit2D[1];
         private static readonly ContactFilter2D TerrainFilter = new ContactFilter2D
         {
@@ -139,18 +143,40 @@ namespace CupheadHallownest
                 Direction = Mathf.Repeat(Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg, 360f),
                 MagnitudeMultiplier = 0.35f,
                 Multiplier = 1f,
-                IgnoreInvulnerable = true
+                IgnoreInvulnerable = false
             };
         }
 
+        internal static bool HitCupheadContact(HeroController hero, Collider2D col, Vector2 position,
+                                                AttackContact contact, ImpactHistory history, HitInstance hit, bool buildMeter,
+                                                bool rapidProjectile = false)
+        {
+            bool previousPresentation = ProjectileHitPresentation.Active;
+            var previousRapid = ProjectileHitPresentation.RapidReceiver;
+            try
+            {
+                ProjectileHitPresentation.Active = true;
+                ProjectileHitPresentation.RapidReceiver = null;
+                return HitTarget(hero, col, position, contact, history, hit, buildMeter, rapidProjectile);
+            }
+            finally
+            {
+                ProjectileHitPresentation.RapidReceiver = previousRapid;
+                ProjectileHitPresentation.Active = previousPresentation;
+            }
+        }
+
         internal static bool HitTarget(HeroController hero, Collider2D col, Vector2 contactPosition,
-                                       AttackContact contact, ImpactHistory history, HitInstance hit, bool buildMeter)
+                                       AttackContact contact, ImpactHistory history, HitInstance hit, bool buildMeter,
+                                       bool rapidProjectile = false)
         {
             if (BelongsToHero(col, hero) || !col.isActiveAndEnabled) return false;
 
             // Check for IHitResponder or HealthManager anywhere in hierarchy (parent, self, children)
-            var responder = col.GetComponentInParent<IHitResponder>() ?? col.GetComponentInChildren<IHitResponder>();
-            var health = (responder as HealthManager) ?? col.GetComponentInParent<HealthManager>() ?? col.GetComponentInChildren<HealthManager>();
+            var responder = col.GetComponentInParent<IHitResponder>();
+            if (responder == null && !IsSolid(col)) responder = col.GetComponentInChildren<IHitResponder>();
+            var health = (responder as HealthManager) ?? col.GetComponentInParent<HealthManager>();
+            if (health == null && !IsSolid(col)) health = col.GetComponentInChildren<HealthManager>();
             if (responder != null || health != null)
             {
                 if (health != null && health.isDead) return false;
@@ -161,6 +187,14 @@ namespace CupheadHallownest
                 if (history.Contains(identity)) return false;
                 history.Add(identity);
                 int before = health != null ? health.hp : 0;
+#if ATHENA_VERIFICATION
+                bool recordProjectile = health != null && contact.ProjectileWeapon != null;
+                bool wasInvincible = recordProjectile && health.IsInvincible;
+                string hitName = recordProjectile ? health.name : null;
+#endif
+
+                if (rapidProjectile)
+                    ProjectileHitPresentation.RapidReceiver = targetComp as HealthManager;
 
                 if (responder != null) responder.Hit(hit);
                 else health.Hit(hit);
@@ -168,7 +202,10 @@ namespace CupheadHallownest
                 if (buildMeter && health != null && health.hp < before && ModEntry.Instance != null)
                     ModEntry.Instance.Super?.AddMeter(1.5f);
 #if ATHENA_VERIFICATION
-                AthenaProbe.ObserveResponder(targetComp, buildMeter, before, health != null ? health.hp : before);
+                AthenaProbe.ObserveResponder(targetComp, hit.AttackType, before, health != null ? health.hp : before);
+                if (recordProjectile)
+                    AthenaProbe.ObserveProjectileHit(contact.ProjectileWeapon, contact.ProjectileId, hitName, identity,
+                        hit.AttackType, before, health.hp, wasInvincible);
 #endif
                 return true;
             }

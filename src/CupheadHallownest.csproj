@@ -5,6 +5,7 @@
     <AssemblyName>CupheadHallownest</AssemblyName>
     <Version>1.4.1</Version>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
   </PropertyGroup>
   <PropertyGroup Condition="'$(AthenaVerification)' == 'true'">
     <DefineConstants>$(DefineConstants);ATHENA_VERIFICATION</DefineConstants>

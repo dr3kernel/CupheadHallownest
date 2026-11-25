@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Reflection.Emit;
 using HarmonyLib;
 using UnityEngine;
 
@@ -37,17 +38,31 @@ namespace CupheadHallownest
     [HarmonyPatch(typeof(HeroController), "LookForQueueInput")]
     internal static class HoldFirePatch
     {
-        private static bool Prefix(HeroController __instance)
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> original)
         {
-            if (!ModEntry.Applies(__instance)) return true;
+            var code = new List<CodeInstruction>(original);
+            var jump = AccessTools.Field(typeof(HeroActions), "jump");
+            int edge = code.FindIndex(i => i.opcode == OpCodes.Ldfld && Equals(i.operand, jump));
+            if (edge < 0 || edge + 1 >= code.Count ||
+                !(code[edge + 1].operand is MethodInfo read) || read.Name != "get_WasPressed")
+                throw new InvalidOperationException("Native jump edge was not found");
+            code.Insert(edge + 2, new CodeInstruction(OpCodes.Ldarg_0));
+            code.Insert(edge + 3, new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(HoldFirePatch), nameof(FilterJump))));
+            return code;
+        }
+
+        private static bool FilterJump(bool nativeEdge, HeroController hero)
+        {
+            if (!ModEntry.Applies(hero) || ModEntry.Instance.Parry == null) return nativeEdge;
             try
             {
-                return ModEntry.Instance.Parry == null || !ModEntry.Instance.Parry.TryStart();
+                bool pressed = nativeEdge || Input.GetKeyDown(KeyCode.Z) || Input.GetKeyDown(KeyCode.Space);
+                return ModEntry.Instance.Parry.FilterJumpEdge(pressed);
             }
-            catch (Exception e)
+            catch (Exception error)
             {
-                ModEntry.Instance.Fail(e);
-                return true;
+                ModEntry.Instance.Fail(error);
+                return nativeEdge;
             }
         }
 

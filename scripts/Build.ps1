@@ -9,6 +9,7 @@ param (
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "AthenaDeployment.ps1")
 $RootDir = Split-Path -Parent $PSScriptRoot
 $Project = Join-Path $RootDir "src\CupheadHallownest.csproj"
 $GameRoot = (Resolve-Path -LiteralPath $GameRoot).Path
@@ -32,15 +33,26 @@ $DllDir = Join-Path $RunDir "dll"
 New-Item -ItemType Directory -Path $DllDir -Force | Out-Null
 $BuildLog = Join-Path $RunDir "build.log"
 
-& dotnet build $Project -c $Configuration --no-restore --output $DllDir "-p:GameRoot=$GameRoot" "-p:AthenaVerification=$Verify"
+$Bin = Join-Path $RootDir "bin"
+$Lock = Enter-AthenaLock $Bin
+try {
+    Undo-AthenaPublish $Bin
+    $Intermediate = (Join-Path $RunDir "obj").Replace('\', '/') + "/"
+    & dotnet build $Project -c $Configuration --output $DllDir "-p:GameRoot=$GameRoot" "-p:AthenaVerification=$Verify" "-p:BaseIntermediateOutputPath=$Intermediate" "-p:MSBuildProjectExtensionsPath=$Intermediate" "-flp:logfile=$BuildLog"
+    $BuildResult = $LASTEXITCODE
+    if ($BuildResult -ne 0) { throw "Build failed with exit code $BuildResult. Log: $BuildLog" }
 
-$Dll = Join-Path $DllDir "CupheadHallownest.dll"
-$Hash = (Get-FileHash -LiteralPath $Dll -Algorithm SHA256).Hash
-"$Hash *CupheadHallownest.dll" | Set-Content -LiteralPath (Join-Path $DllDir "SHA256SUMS.txt") -Encoding Ascii
-if (-not $AthenaVerification) {
-    Copy-Item -LiteralPath $Dll -Destination (Join-Path $RootDir "bin\CupheadHallownest.dll") -Force
+    $Dll = Join-Path $DllDir "CupheadHallownest.dll"
+    if (-not [IO.File]::Exists($Dll)) { throw "Build did not produce its isolated DLL: $Dll" }
+    $Hash = Get-AthenaHash $Dll
+    "$Hash *CupheadHallownest.dll" | Set-Content -LiteralPath (Join-Path $DllDir "SHA256SUMS.txt") -Encoding Ascii
+    if (-not $AthenaVerification) {
+        Publish-AthenaFiles $Bin ([ordered]@{ "CupheadHallownest.dll" = $Dll }) $Hash
+    }
+
+    Write-Host "DLL ($Mode): $Dll"
+    Write-Host "SHA-256: $Hash"
+    Write-Host "Log: $BuildLog"
+} finally {
+    $Lock.Dispose()
 }
-
-Write-Host "DLL ($Mode): $Dll"
-Write-Host "SHA-256: $Hash"
-Write-Host "Log: $BuildLog"

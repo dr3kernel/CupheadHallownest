@@ -98,7 +98,9 @@ namespace CupheadHallownest
             }
         }
 
-        internal void OnParrySuccess(HeroController hero, GameObject target)
+        internal int ParryDamage => 8 + (HasWhetstone ? Mathf.RoundToInt(16 * GetNailMultiplier()) : 0);
+
+        internal void OnParrySuccess(HeroController hero)
         {
             if (hero == null) return;
             parryCounter++;
@@ -114,28 +116,7 @@ namespace CupheadHallownest
                 }
             }
 
-            // Whetstone: first parry deals an extra 16 damage (scaled with nail progression)
-            if (HasWhetstone && target != null)
-            {
-                int baseDamage = 16;
-                int scaledDamage = Mathf.RoundToInt(baseDamage * GetNailMultiplier());
-                var hit = new HitInstance
-                {
-                    Source = hero.gameObject,
-                    AttackType = AttackTypes.Nail,
-                    DamageDealt = scaledDamage,
-                    Direction = 90f,
-                    CircleDirection = false,
-                    IgnoreInvulnerable = true,
-                    Multiplier = 1f,
-                    MagnitudeMultiplier = 1f,
-                    MoveDirection = false,
-                    IsExtraDamage = false
-                };
-                HitTaker.Hit(target, hit);
-                AudioManager.Play("sfx_player_parry_axe_01");
-                if (mod.EnableDiagnostics.Value) mod.Log("CH_WHETSTONE_SLASH dmg=" + scaledDamage);
-            }
+            if (HasWhetstone) AudioManager.Play("sfx_player_parry_axe_01");
         }
 
         internal float GetDamageMultiplier()
