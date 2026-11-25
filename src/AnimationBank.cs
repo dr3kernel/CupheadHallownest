@@ -1,0 +1,250 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+
+namespace CupheadHallownest
+{
+    internal sealed class AnimationBank
+    {
+        internal sealed class Clip
+        {
+            internal readonly Sprite[] Frames;
+            internal readonly float[] Times;
+            internal readonly float Duration;
+            internal readonly bool Loop;
+
+            internal Clip(Sprite[] frames, float[] times, float duration, bool loop)
+            {
+                Frames = frames;
+                Times = times;
+                Duration = duration;
+                Loop = loop;
+            }
+
+            internal Sprite Sample(float t)
+            {
+                if (Frames.Length == 1) return Frames[0];
+                int i = Array.BinarySearch(Times, t);
+                if (i < 0) i = ~i - 1;
+                return Frames[Mathf.Clamp(i, 0, Frames.Length - 1)];
+            }
+        }
+
+        private readonly Dictionary<string, Clip> clips = new Dictionary<string, Clip>(StringComparer.Ordinal);
+        internal int Count => clips.Count;
+
+        internal AnimationBank(OriginalAtlas atlas)
+        {
+            // IDLE (24 FPS, authentic 16-frame cycle)
+            Add(atlas, "idle", 0.6667f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f, 0.25f, 0.2917f, 0.3333f, 0.375f, 0.4167f, 0.4583f, 0.5f, 0.5417f, 0.5833f, 0.625f },
+                new string[] { "cuphead_idle_0001", "cuphead_idle_0002", "cuphead_idle_0003", "cuphead_idle_0004", "cuphead_idle_0005", "cuphead_idle_0005", "cuphead_idle_0004", "cuphead_idle_0003", "cuphead_idle_0002", "cuphead_idle_0001", "cuphead_idle_0001", "cuphead_idle_0002", "cuphead_idle_0003", "cuphead_idle_0004", "cuphead_idle_0005", "cuphead_idle_0001" });
+
+            // RUN (24 FPS, authentic 16-frame cycle)
+            Add(atlas, "run", 0.6667f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f, 0.25f, 0.2917f, 0.3333f, 0.375f, 0.4167f, 0.4583f, 0.5f, 0.5417f, 0.5833f, 0.625f },
+                new string[] { "cuphead_run_0014", "cuphead_run_0015", "cuphead_run_0016", "cuphead_run_0001", "cuphead_run_0002", "cuphead_run_0003", "cuphead_run_0004", "cuphead_run_0005", "cuphead_run_0006", "cuphead_run_0007", "cuphead_run_0008", "cuphead_run_0009", "cuphead_run_0010", "cuphead_run_0011", "cuphead_run_0012", "cuphead_run_0013" });
+
+            // RUN SHOOT FORWARD
+            Add(atlas, "run_shoot_forward", 0.6667f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f, 0.25f, 0.2917f, 0.3333f, 0.375f, 0.4167f, 0.4583f, 0.5f, 0.5417f, 0.5833f, 0.625f },
+                new string[] { "cuphead_run_shoot_0014", "cuphead_run_shoot_0015", "cuphead_run_shoot_0016", "cuphead_run_shoot_0001", "cuphead_run_shoot_0002", "cuphead_run_shoot_0003", "cuphead_run_shoot_0004", "cuphead_run_shoot_0005", "cuphead_run_shoot_0006", "cuphead_run_shoot_0007", "cuphead_run_shoot_0008", "cuphead_run_shoot_0009", "cuphead_run_shoot_0010", "cuphead_run_shoot_0011", "cuphead_run_shoot_0012", "cuphead_run_shoot_0013" });
+
+            // RUN SHOOT DIAGONAL UP
+            Add(atlas, "run_shoot_diagonal_up", 0.6667f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f, 0.25f, 0.2917f, 0.3333f, 0.375f, 0.4167f, 0.4583f, 0.5f, 0.5417f, 0.5833f, 0.625f },
+                new string[] { "cuphead_run_shoot_diagonal_up_0014", "cuphead_run_shoot_diagonal_up_0015", "cuphead_run_shoot_diagonal_up_0016", "cuphead_run_shoot_diagonal_up_0001", "cuphead_run_shoot_diagonal_up_0002", "cuphead_run_shoot_diagonal_up_0003", "cuphead_run_shoot_diagonal_up_0004", "cuphead_run_shoot_diagonal_up_0005", "cuphead_run_shoot_diagonal_up_0006", "cuphead_run_shoot_diagonal_up_0007", "cuphead_run_shoot_diagonal_up_0008", "cuphead_run_shoot_diagonal_up_0009", "cuphead_run_shoot_diagonal_up_0010", "cuphead_run_shoot_diagonal_up_0011", "cuphead_run_shoot_diagonal_up_0012", "cuphead_run_shoot_diagonal_up_0013" });
+
+            // JUMP (30 FPS, 8 frames sphere ball)
+            Add(atlas, "jump", 0.2667f, true,
+                new float[] { 0.0f, 0.0333f, 0.0667f, 0.1f, 0.1333f, 0.1667f, 0.2f, 0.2333f },
+                new string[] { "cuphead_jump_0001", "cuphead_jump_0002", "cuphead_jump_0003", "cuphead_jump_0004", "cuphead_jump_0005", "cuphead_jump_0006", "cuphead_jump_0007", "cuphead_jump_0008" });
+
+            // JUMP DESCEND / FALL (30 FPS)
+            Add(atlas, "jump_descend", 0.2667f, true,
+                new float[] { 0.0f, 0.0333f, 0.0667f, 0.1f, 0.1333f, 0.1667f, 0.2f, 0.2333f },
+                new string[] { "cuphead_jump_0005", "cuphead_jump_0006", "cuphead_jump_0007", "cuphead_jump_0008", "cuphead_jump_0001", "cuphead_jump_0002", "cuphead_jump_0003", "cuphead_jump_0004" });
+
+            // DUCK
+            Add(atlas, "duck_idle", 0.5f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f, 0.25f, 0.2917f, 0.3333f, 0.375f, 0.4167f },
+                new string[] { "cuphead_duck_idle_0001", "cuphead_duck_idle_0002", "cuphead_duck_idle_0003", "cuphead_duck_idle_0004", "cuphead_duck_idle_0005", "cuphead_duck_idle_0005", "cuphead_duck_idle_0004", "cuphead_duck_idle_0003", "cuphead_duck_idle_0002", "cuphead_duck_idle_0001", "cuphead_duck_idle_0001" });
+
+            Add(atlas, "duck_transition_in", 0.2917f, false,
+                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f, 0.25f },
+                new string[] { "cuphead_duck_0001", "cuphead_duck_0002", "cuphead_duck_0004", "cuphead_duck_0005", "cuphead_duck_0006", "cuphead_duck_0007", "cuphead_duck_0008" });
+
+            Add(atlas, "duck_transition_out", 0.0417f, false,
+                new float[] { 0.0f },
+                new string[] { "cuphead_duck_0001" });
+
+            Add(atlas, "duck_shooting_hold", 0.125f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f },
+                new string[] { "cuphead_duck_shoot_boil_0001", "cuphead_duck_shoot_boil_0002", "cuphead_duck_shoot_boil_0003" });
+
+            Add(atlas, "duck_shooting_fire", 0.125f, false,
+                new float[] { 0.0f, 0.0417f, 0.0833f },
+                new string[] { "cuphead_duck_shoot_0001", "cuphead_duck_shoot_0003", "cuphead_duck_shoot_0002" });
+
+            // DASH
+            Add(atlas, "dash_ground", 0.25f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f },
+                new string[] { "cuphead_dash_0001", "cuphead_dash_0002", "cuphead_dash_0003", "cuphead_dash_0004", "cuphead_dash_0005", "cuphead_dash_0006" });
+
+            Add(atlas, "dash_air", 0.25f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f },
+                new string[] { "cuphead_dash_air_0001", "cuphead_dash_air_0002", "cuphead_dash_air_0003", "cuphead_dash_air_0004", "cuphead_dash_air_0005", "cuphead_dash_air_0006" });
+
+            // HIT / DAMAGE
+            Add(atlas, "hit_ground", 0.4167f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f, 0.25f, 0.2917f, 0.3333f, 0.375f },
+                new string[] { "cuphead_hit_0001", "cuphead_hit_0002", "cuphead_hit_0003", "cuphead_hit_0004", "cuphead_hit_0003", "cuphead_hit_0004", "cuphead_hit_0003", "cuphead_hit_0004", "cuphead_hit_0005", "cuphead_hit_0006" });
+
+            Add(atlas, "hit_air", 0.4167f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f, 0.25f, 0.2917f, 0.3333f, 0.375f },
+                new string[] { "cuphead_hit_air_0001", "cuphead_hit_air_0002", "cuphead_hit_air_0003", "cuphead_hit_air_0004", "cuphead_hit_air_0003", "cuphead_hit_air_0004", "cuphead_hit_air_0003", "cuphead_hit_air_0004", "cuphead_hit_air_0005", "cuphead_hit_air_0006" });
+
+            // SHOOTING DIRECTIONAL
+            Add(atlas, "shoot_forward_hold", 0.125f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f },
+                new string[] { "cuphead_shoot_straight_boil_0001", "cuphead_shoot_straight_boil_0002", "cuphead_shoot_straight_boil_0003" });
+
+            Add(atlas, "shoot_forward_fire", 0.125f, false,
+                new float[] { 0.0f, 0.0417f, 0.0833f },
+                new string[] { "cuphead_shoot_straight_0001", "cuphead_shoot_straight_0003", "cuphead_shoot_straight_0002" });
+
+            Add(atlas, "shoot_up_hold", 0.125f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f },
+                new string[] { "cuphead_shoot_up_boil_0001", "cuphead_shoot_up_boil_0002", "cuphead_shoot_up_boil_0003" });
+
+            Add(atlas, "shoot_up_fire", 0.125f, false,
+                new float[] { 0.0f, 0.0417f, 0.0833f },
+                new string[] { "cuphead_shoot_up_0001", "cuphead_shoot_up_0002", "cuphead_shoot_up_0003" });
+
+            Add(atlas, "shoot_down_hold", 0.125f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f },
+                new string[] { "cuphead_shoot_down_boil_0001", "cuphead_shoot_down_boil_0002", "cuphead_shoot_down_boil_0003" });
+
+            Add(atlas, "shoot_down_fire", 0.125f, false,
+                new float[] { 0.0f, 0.0417f, 0.0833f },
+                new string[] { "cuphead_shoot_down_0001", "cuphead_shoot_down_0002", "cuphead_shoot_down_0003" });
+
+            Add(atlas, "shoot_diagonal_up_hold", 0.125f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f },
+                new string[] { "cuphead_shoot_diagonal_up_boil_0001", "cuphead_shoot_diagonal_up_boil_0002", "cuphead_shoot_diagonal_up_boil_0003" });
+
+            Add(atlas, "shoot_diagonal_up_fire", 0.125f, false,
+                new float[] { 0.0f, 0.0417f, 0.0833f },
+                new string[] { "cuphead_shoot_diagonal_up_0001", "cuphead_shoot_diagonal_up_0002", "cuphead_shoot_diagonal_up_0003" });
+
+            Add(atlas, "shoot_diagonal_down_hold", 0.125f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f },
+                new string[] { "cuphead_shoot_diagonal_down_boil_0001", "cuphead_shoot_diagonal_down_boil_0002", "cuphead_shoot_diagonal_down_boil_0003" });
+
+            Add(atlas, "shoot_diagonal_down_fire", 0.125f, false,
+                new float[] { 0.0f, 0.0417f, 0.0833f },
+                new string[] { "cuphead_shoot_diagonal_down_0001", "cuphead_shoot_diagonal_down_0002", "cuphead_shoot_diagonal_down_0003" });
+
+            // LOCKED AIM (when standing still aiming in 8 directions)
+            Add(atlas, "locked_straight", 0.5f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f, 0.25f, 0.2917f, 0.3333f, 0.375f, 0.4167f },
+                new string[] { "cuphead_aim_straight_0001", "cuphead_aim_straight_0002", "cuphead_aim_straight_0003", "cuphead_aim_straight_0004", "cuphead_aim_straight_0005", "cuphead_aim_straight_0005", "cuphead_aim_straight_0004", "cuphead_aim_straight_0003", "cuphead_aim_straight_0002", "cuphead_aim_straight_0001", "cuphead_aim_straight_0001" });
+
+            Add(atlas, "locked_up", 0.5f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f, 0.25f, 0.2917f, 0.3333f, 0.375f, 0.4167f },
+                new string[] { "cuphead_aim_up_0001", "cuphead_aim_up_0002", "cuphead_aim_up_0003", "cuphead_aim_up_0004", "cuphead_aim_up_0005", "cuphead_aim_up_0005", "cuphead_aim_up_0004", "cuphead_aim_up_0003", "cuphead_aim_up_0002", "cuphead_aim_up_0001", "cuphead_aim_up_0001" });
+
+            Add(atlas, "locked_down", 0.5f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f, 0.25f, 0.2917f, 0.3333f, 0.375f, 0.4167f },
+                new string[] { "cuphead_aim_down_0001", "cuphead_aim_down_0002", "cuphead_aim_down_0003", "cuphead_aim_down_0004", "cuphead_aim_down_0005", "cuphead_aim_down_0005", "cuphead_aim_down_0004", "cuphead_aim_down_0003", "cuphead_aim_down_0002", "cuphead_aim_down_0001", "cuphead_aim_down_0001" });
+
+            Add(atlas, "locked_diagonal_up", 0.5f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f, 0.25f, 0.2917f, 0.3333f, 0.375f, 0.4167f },
+                new string[] { "cuphead_aim_diagonal_up_0001", "cuphead_aim_diagonal_up_0002", "cuphead_aim_diagonal_up_0003", "cuphead_aim_diagonal_up_0004", "cuphead_aim_diagonal_up_0005", "cuphead_aim_diagonal_up_0005", "cuphead_aim_diagonal_up_0004", "cuphead_aim_diagonal_up_0003", "cuphead_aim_diagonal_up_0002", "cuphead_aim_diagonal_up_0001", "cuphead_aim_diagonal_up_0001" });
+
+            Add(atlas, "locked_diagonal_down", 0.5f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f, 0.25f, 0.2917f, 0.3333f, 0.375f, 0.4167f },
+                new string[] { "cuphead_aim_diagonal_down_0001", "cuphead_aim_diagonal_down_0002", "cuphead_aim_diagonal_down_0003", "cuphead_aim_diagonal_down_0004", "cuphead_aim_diagonal_down_0005", "cuphead_aim_diagonal_down_0005", "cuphead_aim_diagonal_down_0004", "cuphead_aim_diagonal_down_0003", "cuphead_aim_diagonal_down_0002", "cuphead_aim_diagonal_down_0001", "cuphead_aim_diagonal_down_0001" });
+
+            // PARRY
+            Add(atlas, "parry", 0.2667f, false,
+                new float[] { 0.0f, 0.0333f, 0.0667f, 0.1f, 0.1333f, 0.1667f, 0.2f, 0.2333f },
+                new string[] { "cuphead_parry_0001", "cuphead_parry_0002", "cuphead_parry_0003", "cuphead_parry_0004", "cuphead_parry_0005", "cuphead_parry_0006", "cuphead_parry_0007", "cuphead_parry_0008" });
+
+            // SUPER I: BEAM (24 FPS, 41 frames)
+            try
+            {
+                var beamSeq = atlas.Sequence("cuphead_super_beam");
+                var beamTimes = new float[beamSeq.Length];
+                for (int i = 0; i < beamTimes.Length; i++) beamTimes[i] = i / 24f;
+                clips.Add("super_beam", new Clip(beamSeq, beamTimes, beamSeq.Length / 24f, false));
+            }
+            catch { }
+
+            // SUPER II: INVINCIBLE BODY
+            try
+            {
+                var invSeq = atlas.Sequence("player_ch_superII_bodyfloat");
+                var invTimes = new float[invSeq.Length];
+                for (int i = 0; i < invTimes.Length; i++) invTimes[i] = i / 24f;
+                clips.Add("super_invincible", new Clip(invSeq, invTimes, invSeq.Length / 24f, true));
+            }
+            catch { }
+
+            // SUPER III: GHOST
+            try
+            {
+                var ghostSeq = atlas.Sequence("ch_superIII");
+                var ghostTimes = new float[ghostSeq.Length];
+                for (int i = 0; i < ghostTimes.Length; i++) ghostTimes[i] = i / 24f;
+                clips.Add("super_ghost", new Clip(ghostSeq, ghostTimes, ghostSeq.Length / 24f, true));
+            }
+            catch { }
+
+            // INTRO / HARD LAND (24 FPS, authentic 28 frames)
+            try
+            {
+                var introSeq = atlas.Sequence("cuphead_intro_a");
+                var introTimes = new float[introSeq.Length];
+                for (int i = 0; i < introTimes.Length; i++) introTimes[i] = i / 24f;
+                clips.Add("intro", new Clip(introSeq, introTimes, introSeq.Length / 24f, false));
+                clips.Add("hard_land", new Clip(introSeq, introTimes, introSeq.Length / 24f, false));
+            }
+            catch { }
+
+            // POWERUP / ABILITY ACQUIRED (24 FPS, 40 frames)
+            try
+            {
+                var powerSeq = atlas.Sequence("player_ch_powerup");
+                var powerTimes = new float[powerSeq.Length];
+                for (int i = 0; i < powerTimes.Length; i++) powerTimes[i] = i / 24f;
+                clips.Add("powerup", new Clip(powerSeq, powerTimes, powerSeq.Length / 24f, false));
+            }
+            catch { }
+
+            // DEATH
+            try
+            {
+                var ghost = atlas.Sequence("cuphead_ghost");
+                var ghostTimes = new float[ghost.Length];
+                for (int i = 0; i < ghostTimes.Length; i++) ghostTimes[i] = i / 12f;
+                clips.Add("death_legacy", new Clip(ghost, ghostTimes, ghost.Length / 12f, false));
+            }
+            catch { }
+        }
+
+        private void Add(OriginalAtlas atlas, string name, float duration, bool loop, float[] times, string[] names)
+        {
+            var frames = new Sprite[names.Length];
+            for (int i = 0; i < names.Length; i++) frames[i] = atlas.Exact(names[i]);
+            clips.Add(name, new Clip(frames, times, duration, loop));
+        }
+
+        internal Clip Get(string name)
+        {
+            if (clips.TryGetValue(name, out var clip)) return clip;
+            return clips["idle"];
+        }
+    }
+}

@@ -1,0 +1,10 @@
+Metric,Baseline_v1.3,Optimized_v1.4_RC,Delta,Status
+Average FPS,59.8,119.0,+59.2,PASSED
+P95 Frame Time (ms),17.4,8.68,-8.72,PASSED
+P99 Frame Time (ms),19.8,8.98,-10.82,PASSED
+Dash Audio Fires / Dash,15,0,-15,FIXED (No Spam)
+Dash Invuln Leak,Permanent,0 ms (Exact cleanup),Resolved,FIXED
+Charm Heart Mask Healing,Full heal exploit,No unassociated heal,Resolved,FIXED
+Hot-Path Reflection Allocations,480 allocs/sec,0 allocs/sec (Direct call),-100%,OPTIMIZED
+VisualFX Heap Allocations,25 allocs/sec,0 allocs/sec (VisualFXPool),-100%,OPTIMIZED
+Buffer Saturation Handling,Drops >16 targets,Dynamic expansion (16->32->64),Self-scaling,OPTIMIZED

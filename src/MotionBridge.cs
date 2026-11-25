@@ -1,0 +1,154 @@
+using System;
+using System.Reflection;
+using HarmonyLib;
+using UnityEngine;
+
+namespace CupheadHallownest
+{
+    internal static class MotionBridge
+    {
+        private static readonly FieldInfo WallLocked = AccessTools.Field(typeof(HeroController), "wallLocked");
+
+        internal static bool Eligible(HeroController h)
+        {
+            if (!ModEntry.Applies(h) || !ModEntry.Instance.SourceMovement.Value || !h.acceptingInput ||
+                h.controlReqlinquished || h.cState == null || GameManager.instance == null || GameManager.instance.isPaused)
+                return false;
+
+            var s = h.cState;
+            return !s.transitioning && !s.dead && !s.hazardDeath && !s.hazardRespawning && !s.inAcid &&
+                   !s.swimming && !s.recoiling && !s.recoilFrozen && !s.recoilingLeft && !s.recoilingRight &&
+                   !s.casting && !s.focusing && !s.superDashing && !s.backDashing && !s.bouncing && !s.shroomBouncing &&
+                   !s.wallSliding && !s.wallJumping && (WallLocked == null || !(bool)WallLocked.GetValue(h));
+        }
+
+        internal static float Scale => ModEntry.Instance.MotionScale;
+    }
+
+    [HarmonyPatch(typeof(HeroController), "Move")]
+    internal static class SourceRunPatch
+    {
+        private sealed class Saved { internal float Speed; }
+        private static bool logged;
+
+        private static void Prefix(HeroController __instance, out Saved __state)
+        {
+            __state = null;
+            if (!MotionBridge.Eligible(__instance) || __instance.cState.inWalkZone) return;
+
+            __state = new Saved { Speed = __instance.RUN_SPEED };
+
+            // If player is holding Aim Lock (Shift), immobilize movement to allow pure 8-direction aiming
+            if (ModEntry.Instance != null && ModEntry.Instance.IsAimLocked)
+            {
+                __instance.RUN_SPEED = 0f;
+                return;
+            }
+
+            // Original Cuphead moveSpeed = 490 px/s (LevelPlayerMotor.cs, line 23)
+            // With StandardMotionScale = 1/55 (0.01818182): 490 * (1/55) = 8.909091 un/s (vs HK Knight 8.3 un/s)
+            __instance.RUN_SPEED = 490f * MotionBridge.Scale;
+            if (!logged)
+            {
+                logged = true;
+                ModEntry.Instance.MotionLog("RUN baseline=" + __state.Speed + " sourceScaled=" + __instance.RUN_SPEED + " (moveSpeed=490 px/s)");
+            }
+        }
+
+        private static Exception Finalizer(HeroController __instance, Saved __state, Exception __exception)
+        {
+            if (__state != null) __instance.RUN_SPEED = __state.Speed;
+            return __exception;
+        }
+    }
+
+    [HarmonyPatch(typeof(HeroController), "HeroDash")]
+    internal static class SourceHeroDashPatch
+    {
+        private static void Prefix(HeroController __instance)
+        {
+            if (!MotionBridge.Eligible(__instance) || (__instance.cState != null && __instance.cState.shadowDashing)) return;
+
+            // Authentic Cuphead dash sound (triggered once at dash start)
+            AudioManager.Play("sfx_player_dash_01");
+
+            if (ModEntry.Instance != null && ModEntry.Instance.Charms != null)
+            {
+                ModEntry.Instance.Charms.OnDashStart(__instance);
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(HeroController), "Dash")]
+    internal static class SourceDashPatch
+    {
+        private sealed class Saved { internal float Speed, Duration; }
+        private static bool logged;
+
+        private static void Prefix(HeroController __instance, out Saved __state)
+        {
+            __state = null;
+            if (!MotionBridge.Eligible(__instance) || __instance.cState.shadowDashing) return;
+
+            __state = new Saved { Speed = __instance.DASH_SPEED, Duration = __instance.DASH_TIME };
+            // Original Cuphead dashSpeed = 1100 px/s, dashTime = 0.30s (LevelPlayerMotor.cs, lines 42 & 46)
+            // With StandardMotionScale = 1/55 (0.01818182): 1100 * (1/55) = 20.00 un/s (vs HK Knight 20.0 un/s, 0.25s)
+            __instance.DASH_SPEED = 1100f * MotionBridge.Scale;
+            __instance.DASH_TIME = 0.30f;
+
+            if (!logged)
+            {
+                logged = true;
+                ModEntry.Instance.MotionLog("DASH baseline=" + __state.Speed + "/" + __state.Duration +
+                    " sourceScaled=" + __instance.DASH_SPEED + "/" + __instance.DASH_TIME + " (dashSpeed=1100 px/s, dashTime=0.30s)");
+            }
+        }
+
+        private static Exception Finalizer(HeroController __instance, Saved __state, Exception __exception)
+        {
+            if (__state != null)
+            {
+                __instance.DASH_SPEED = __state.Speed;
+                __instance.DASH_TIME = __state.Duration;
+            }
+            return __exception;
+        }
+    }
+
+    [HarmonyPatch(typeof(HeroController), "Jump")]
+    internal static class SourceJumpPatch
+    {
+        private sealed class Saved { internal float Speed; internal int Steps; }
+        private static bool logged;
+
+        private static void Prefix(HeroController __instance, out Saved __state)
+        {
+            __state = null;
+            if (!MotionBridge.Eligible(__instance)) return;
+
+            __state = new Saved { Speed = __instance.JUMP_SPEED, Steps = __instance.JUMP_STEPS };
+            __instance.JUMP_SPEED = 0.755f * 1620f * MotionBridge.Scale;
+
+            if (ModEntry.Instance.SourceJumpHold.Value)
+            {
+                __instance.JUMP_STEPS = Mathf.Max(0, Mathf.CeilToInt(0.16f / Mathf.Max(0.001f, Time.fixedDeltaTime)) - 1);
+            }
+
+            if (!logged)
+            {
+                logged = true;
+                ModEntry.Instance.MotionLog("JUMP baseline=" + __state.Speed + " sourceInitial=" + __instance.JUMP_SPEED);
+            }
+        }
+
+        private static Exception Finalizer(HeroController __instance, Saved __state, Exception __exception)
+        {
+            if (__state != null)
+            {
+                __instance.JUMP_SPEED = __state.Speed;
+                __instance.JUMP_STEPS = __state.Steps;
+            }
+            return __exception;
+        }
+    }
+}

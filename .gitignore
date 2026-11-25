@@ -1,0 +1,36 @@
+﻿# Build output & binaries
+bin/
+obj/
+*.dll
+*.exe
+*.pdb
+*.mdb
+
+# Unity / BepInEx redistributables & assets
+*.assetbundle
+*.bundle
+*.assets
+*.sharedAssets*
+
+# Game saves & local user data
+user*.dat
+*.bak*
+*.log
+Player.log
+ModLog.txt
+LogOutput.log
+
+# IDE & Editor files
+.vs/
+.vscode/
+.idea/
+*.suo
+*.user
+*.userprefs
+*.sln.docstates
+
+# OS & Temp files
+Thumbs.db
+[Dd]esktop.ini
+$RECYCLE.BIN/
+*.tmp

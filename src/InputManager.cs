@@ -1,0 +1,180 @@
+using System;
+using UnityEngine;
+
+namespace CupheadHallownest
+{
+    /// <summary>
+    /// Pure keyboard and gamepad input manager for CupheadHallownest.
+    /// Strictly adheres to authentic Cuphead 8-way directional aiming,
+    /// completely eliminating any mouse aiming, clicks, or scrollwheel.
+    /// </summary>
+    internal sealed class InputManager
+    {
+        private readonly ModEntry mod;
+        private readonly HeroController hero;
+
+        // Configurable Keybindings (Default classic layout)
+        public KeyCode KeyJump = KeyCode.Z;
+        public KeyCode KeyShoot = KeyCode.X;
+        public KeyCode KeyDash = KeyCode.C;
+        public KeyCode KeySpecial = KeyCode.V;
+        public KeyCode KeyLockAim = KeyCode.LeftShift;
+        public KeyCode KeyLockAimAlt = KeyCode.RightShift;
+        public KeyCode KeySwitchWeapon = KeyCode.Tab;
+        public KeyCode KeyCycleSuper = KeyCode.F7;
+        public KeyCode KeyCycleCharm = KeyCode.F9;
+
+        internal bool IsAimLocked { get; private set; }
+
+        internal InputManager(ModEntry m, HeroController h)
+        {
+            mod = m;
+            hero = h;
+        }
+
+        internal bool IsInputAllowed()
+        {
+            if (hero == null || hero.cState == null) return false;
+            if (GameManager.instance == null || GameManager.instance.isPaused) return false;
+
+            var s = hero.cState;
+            if (s.dead || s.hazardDeath || s.hazardRespawning || s.transitioning) return false;
+            if (!hero.acceptingInput || hero.controlReqlinquished) return false;
+
+            return true;
+        }
+
+        internal void PollInput()
+        {
+            if (!IsInputAllowed()) return;
+
+            // 1. Lock Aim Stance (Shift or Gamepad Left Trigger)
+            bool lockAimKeyboard = Input.GetKey(KeyLockAim) || Input.GetKey(KeyLockAimAlt);
+            bool lockAimGamepad = false;
+            bool shootGamepad = false;
+            bool specialDownGamepad = false;
+            bool switchWeaponGamepad = false;
+
+            if (mod != null && hero != null)
+            {
+                try
+                {
+                    var handler = ModEntry.InputHandlerField != null ? ModEntry.InputHandlerField.GetValue(hero) as InputHandler : null;
+                    if (handler != null && handler.inputActions != null)
+                    {
+                        var actions = handler.inputActions;
+                        if (actions.superDash != null) lockAimGamepad = actions.superDash.IsPressed;
+                        if (actions.attack != null) shootGamepad = actions.attack.IsPressed;
+                        if (actions.cast != null) specialDownGamepad = actions.cast.WasPressed;
+                        if (actions.dreamNail != null) switchWeaponGamepad = actions.dreamNail.WasPressed;
+                    }
+                }
+                catch { }
+            }
+
+            IsAimLocked = lockAimKeyboard || lockAimGamepad;
+
+            // 2. Continuous Shooting (X key or Gamepad Attack button)
+            bool shootKeyboard = Input.GetKey(KeyShoot);
+            bool shootActive = shootKeyboard || shootGamepad;
+
+            mod.HandleAttackInput(hero, shootActive);
+
+            // 3. EX Attack / Super Art (V key or Gamepad Cast button)
+            bool specialDownKeyboard = Input.GetKeyDown(KeySpecial);
+
+            if (specialDownKeyboard || specialDownGamepad)
+            {
+                if (mod.Super != null)
+                {
+                    if (mod.Super.CanUseSuper())
+                    {
+                        mod.Super.TriggerSuper();
+                    }
+                    else if (mod.Super.CanUseEX())
+                    {
+                        mod.TriggerEXShot(hero);
+                    }
+                }
+            }
+
+            // 4. Switch Weapon (Tab key or Gamepad Dream Nail button)
+            bool switchWeaponKeyboard = Input.GetKeyDown(KeySwitchWeapon);
+
+            if (switchWeaponKeyboard || switchWeaponGamepad)
+            {
+                mod.CycleWeapon(true);
+            }
+
+            // 5. Hotkeys: Super Art (F7) & Charm (F9)
+            if (Input.GetKeyDown(KeyCycleSuper) && mod.Super != null)
+            {
+                mod.Super.CycleSuper();
+            }
+
+            if (Input.GetKeyDown(KeyCycleCharm) && mod.Charms != null)
+            {
+                mod.Charms.CycleCharm();
+            }
+        }
+
+        /// <summary>
+        /// Computes authentic Cuphead 8-way directional aiming.
+        /// Zero mouse dependency. Uses purely directional inputs (Arrows / WASD / D-Pad / Analog).
+        /// </summary>
+        internal static Vector2 GetAimDirection(HeroController h, bool isAimLocked = false)
+        {
+            if (h == null || h.cState == null) return Vector2.right;
+
+            float x = 0f;
+            float y = 0f;
+
+            // Read directional inputs from HeroController
+            if (Mathf.Abs(h.move_input) > 0.25f)
+            {
+                x = Mathf.Sign(h.move_input);
+            }
+
+            if (Mathf.Abs(h.vertical_input) > 0.25f)
+            {
+                y = Mathf.Sign(h.vertical_input);
+            }
+
+            // Fallback to direct keyboard arrows if input handler is in transition
+            if (x == 0f && y == 0f)
+            {
+                if (Input.GetKey(KeyCode.RightArrow) || Input.GetKey(KeyCode.D)) x += 1f;
+                if (Input.GetKey(KeyCode.LeftArrow) || Input.GetKey(KeyCode.A)) x -= 1f;
+                if (Input.GetKey(KeyCode.UpArrow) || Input.GetKey(KeyCode.W)) y += 1f;
+                if (Input.GetKey(KeyCode.DownArrow) || Input.GetKey(KeyCode.S)) y -= 1f;
+            }
+
+            bool onGround = h.cState.onGround;
+
+            // In Cuphead:
+            // 1. When on ground without Lock Aim:
+            //    - Down input makes the player crouch/duck, aiming forward horizontally.
+            //    - Diagonals are Up-Right and Up-Left.
+            // 2. When on ground WITH Lock Aim (Shift):
+            //    - Down-Right and Down-Left are available while standing still!
+            //    - Down alone aims horizontally forward while ducking.
+            // 3. In the air:
+            //    - Down and all 4 diagonals are fully available.
+            if (onGround && !isAimLocked)
+            {
+                if (y < 0f)
+                {
+                    y = 0f; // Ducking on ground aims horizontally
+                }
+            }
+
+            // If no directional input is active, aim in the direction the character is facing
+            if (x == 0f && y == 0f)
+            {
+                x = h.cState.facingRight ? 1f : -1f;
+            }
+
+            return new Vector2(x, y).normalized;
+        }
+    }
+}

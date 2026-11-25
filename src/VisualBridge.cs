@@ -1,0 +1,371 @@
+using System;
+using UnityEngine;
+
+namespace CupheadHallownest
+{
+    internal sealed class VisualBridge : IDisposable
+    {
+        private readonly HeroController hero;
+        private readonly ModEntry mod;
+        private readonly MeshRenderer original;
+        private readonly GameObject child;
+        private readonly SpriteRenderer replacement;
+        private readonly Rigidbody2D body;
+        private readonly HeroAnimationController animCtrl;
+        private readonly float scale;
+        private readonly Vector3 baseOffset;
+
+        private string state;
+        private AnimationBank.Clip clip;
+        private float elapsed;
+        private bool loop, moving;
+        private float seenShot = -100f;
+        private float fireUntil = -100f;
+        private Vector2 fireDirection;
+        private bool lastVisible = true;
+        private int stateChanges;
+
+        private bool customStateActive = false;
+        private string customStateName = "";
+        private bool customStateLoop = false;
+
+        internal VisualBridge(HeroController h, ModEntry m)
+        {
+            hero = h;
+            mod = m;
+            body = h.GetComponent<Rigidbody2D>();
+            animCtrl = h.GetComponent<HeroAnimationController>();
+            original = h.GetComponent<MeshRenderer>();
+            if (original == null) throw new MissingComponentException("Hero MeshRenderer not found.");
+
+            child = new GameObject("CH_OriginalCuphead");
+
+            try
+            {
+                child.transform.SetParent(h.transform, false);
+                replacement = child.AddComponent<SpriteRenderer>();
+
+                // Set reliable sorting layer and order so Cuphead is always in front
+                if (original.sortingLayerID != 0)
+                {
+                    replacement.sortingLayerID = original.sortingLayerID;
+                }
+                else
+                {
+                    replacement.sortingLayerName = "Actors";
+                }
+                replacement.sortingOrder = Mathf.Max(original.sortingOrder + 2, 5);
+
+                SetState("idle", true);
+                var idle = clip.Frames[0];
+                var vertices = idle.vertices;
+                Vector2 low = idle.bounds.min, high = idle.bounds.max;
+                if (vertices != null && vertices.Length > 2)
+                {
+                    low = high = vertices[0];
+                    foreach (var v in vertices)
+                    {
+                        low = Vector2.Min(low, v);
+                        high = Vector2.Max(high, v);
+                    }
+                }
+                float vertexHeight = Mathf.Max(high.y - low.y, 0.01f);
+
+                // Deterministic target height of 1.50 units matching the Knight's standard world scale
+                const float TargetWorldHeight = 1.50f;
+                float heightMultiplier = Mathf.Clamp(mod.VisualSize.Value, 0.25f, 4f);
+
+                if (vertexHeight > 10f && vertexHeight < 300f)
+                {
+                    scale = (TargetWorldHeight * heightMultiplier) / vertexHeight;
+                }
+                else
+                {
+                    // Canonical BaseVisualScale: 1.50 / 128.423 = 0.01168014f
+                    scale = ScaleSystem.BaseVisualScale * heightMultiplier;
+                    low = new Vector2(-64f, -48f);
+                }
+
+                var collider = h.GetComponent<Collider2D>();
+                var bounds = original.bounds;
+                float centerX = collider != null ? collider.bounds.center.x : h.transform.position.x;
+                // Anchor feet directly to physical collision boundary
+                float groundY = collider != null ? collider.bounds.min.y : (bounds.size.y > 0.5f ? bounds.min.y : h.transform.position.y - 0.70f);
+                var pivot = new Vector3(centerX, groundY - low.y * scale + mod.VisualY.Value, bounds.center.z - 0.01f);
+                baseOffset = h.transform.InverseTransformPoint(pivot);
+                child.transform.localPosition = baseOffset;
+
+                // Hide the Knight mesh renderer
+                original.forceRenderingOff = true;
+
+                Tick();
+                mod.LogVisual("VISUAL_READY scale=" + scale + " offset=" + baseOffset + " idle=" + idle.name);
+            }
+            catch
+            {
+                if (child != null) UnityEngine.Object.Destroy(child);
+                if (original != null) original.forceRenderingOff = false;
+                throw;
+            }
+        }
+
+        public void PlayCustomState(string customClipName, bool repeats)
+        {
+            customStateActive = true;
+            customStateName = customClipName;
+            customStateLoop = repeats;
+            SetState(customClipName, repeats, true);
+        }
+
+        public void RestoreDefaultState()
+        {
+            customStateActive = false;
+            customStateName = "";
+            SetState("idle", true, true);
+        }
+
+        private static bool RunState(string name)
+        {
+            return name != null && name.StartsWith("run", StringComparison.Ordinal);
+        }
+
+        private void SetState(string name, bool repeats, bool restart = false)
+        {
+            if (name == state && !restart) return;
+
+            bool preserve = RunState(state) && RunState(name) && clip != null;
+            float oldPhase = preserve ? Mathf.Repeat(elapsed, clip.Duration) / clip.Duration : 0f;
+
+            clip = mod.Animations.Get(name);
+            state = name;
+            loop = repeats;
+            elapsed = oldPhase * clip.Duration;
+            if (clip.Frames != null && clip.Frames.Length > 0)
+            {
+                replacement.sprite = clip.Sample(elapsed);
+            }
+
+            if (++stateChanges <= 100 || stateChanges % 50 == 0)
+            {
+                mod.LogVisual("KEYFRAME_STATE " + name + " frames=" + (clip.Frames != null ? clip.Frames.Length : 0) + " duration=" + clip.Duration + " loop=" + loop);
+            }
+        }
+
+        internal void Tick()
+        {
+            if (hero == null || original == null || child == null || replacement == null) return;
+            var s = hero.cState;
+            if (s == null) return;
+
+            bool paused = GameManager.instance == null || GameManager.instance.isPaused;
+
+            if (!paused && clip != null)
+            {
+                elapsed += Mathf.Max(0f, Time.deltaTime);
+                if (loop) elapsed = Mathf.Repeat(elapsed, clip.Duration);
+                else elapsed = Mathf.Min(elapsed, clip.Duration);
+            }
+
+            if (customStateActive)
+            {
+                Sprite customSprite = clip.Sample(elapsed);
+                if (replacement.sprite != customSprite) replacement.sprite = customSprite;
+                UpdateTransformAndVisibility(s);
+                return;
+            }
+
+            float vx = body != null ? Mathf.Abs(body.velocity.x) : 0f;
+            moving = moving ? vx > 0.20f : vx > 0.55f;
+            bool shooting = mod.Shooting && !s.transitioning && !s.dead && !s.hazardDeath;
+            float now = Time.time;
+            bool freshFire = false;
+
+            if (mod.LastShot != seenShot)
+            {
+                seenShot = mod.LastShot;
+                if (now >= fireUntil)
+                {
+                    fireDirection = mod.LastShotDirection;
+                    fireUntil = now + mod.Animations.Get("shoot_forward_fire").Duration;
+                    freshFire = true;
+                }
+            }
+
+            bool firingPose = shooting && now < fireUntil;
+            Vector2 direction = firingPose && fireDirection.sqrMagnitude > 0.01f ? fireDirection : ModEntry.Aim(hero);
+            bool diagonal = Mathf.Abs(direction.x) > 0.3f && Mathf.Abs(direction.y) > 0.3f;
+            string suffix = diagonal ? (direction.y > 0f ? "diagonal_up" : "diagonal_down") :
+                            direction.y > 0.5f ? "up" :
+                            direction.y < -0.5f ? "down" : "forward";
+
+            bool crouching = s.onGround && hero.vertical_input < -0.5f && !moving;
+
+            string hkAnim = "";
+            if (animCtrl != null && animCtrl.animator != null && animCtrl.animator.CurrentClip != null)
+            {
+                hkAnim = animCtrl.animator.CurrentClip.name;
+            }
+
+            bool enteringVert = hero.transitionState == GlobalEnums.HeroTransitionState.ENTERING_SCENE && hero.gatePosition == GlobalEnums.GatePosition.top;
+
+            if (s.dead)
+            {
+                SetState("death_legacy", false);
+            }
+            else if (s.recoiling || s.recoilFrozen || s.hazardDeath)
+            {
+                SetState(s.onGround ? "hit_ground" : "hit_air", false);
+            }
+            else if (s.hazardRespawning || hkAnim == "Hazard Respawn" || hkAnim == "Wake Up Ground")
+            {
+                SetState("hard_land", false);
+            }
+            else if (hkAnim.IndexOf("Bench", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     hkAnim.IndexOf("Sit", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     (s.nearBench && !moving && s.onGround))
+            {
+                SetState("duck_idle", true);
+            }
+            else if (hkAnim.IndexOf("Get", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     hkAnim.IndexOf("Power", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                SetState("powerup", false);
+            }
+            else if (s.willHardLand || hkAnim == "HardLand")
+            {
+                SetState("hard_land", false);
+            }
+            else if (state == "hard_land" && elapsed < clip.Duration)
+            {
+                // Play intro / landing animation through to completion
+            }
+            else if (state == "powerup" && elapsed < clip.Duration)
+            {
+                // Play powerup acquisition animation to completion
+            }
+            else if (!s.onGround && (s.falling || (body != null && body.velocity.y < -1f) || hkAnim == "Airborne" || enteringVert))
+            {
+                SetState("jump_descend", true);
+            }
+            else if (mod.Parry != null && mod.Parry.PoseActive && !s.transitioning && !s.onGround)
+            {
+                SetState("parry", false);
+            }
+            else if (s.superDashing)
+            {
+                // Crystal Dash / Super Dash
+                SetState("dash_air", true);
+            }
+            else if (s.wallSliding)
+            {
+                // Wall Slide
+                SetState("jump_descend", true);
+            }
+            else if (s.dashing || s.shadowDashing)
+            {
+                SetState(s.onGround ? "dash_ground" : "dash_air", false);
+            }
+            else if (s.inAcid || s.swimming)
+            {
+                SetState("idle", true);
+            }
+            else if (crouching)
+            {
+                if (shooting)
+                {
+                    SetState(firingPose ? "duck_shooting_fire" : "duck_shooting_hold", !firingPose, freshFire);
+                }
+                else if (state == "duck_transition_in" && elapsed < clip.Duration) { }
+                else if (state != "duck_idle" && state != "duck_transition_in" && state != "duck_shooting_fire" && state != "duck_shooting_hold")
+                {
+                    SetState("duck_transition_in", false);
+                }
+                else
+                {
+                    SetState("duck_idle", true);
+                }
+            }
+            else if (!s.onGround && !shooting)
+            {
+                SetState(body != null && body.velocity.y < -1f ? "jump_descend" : "jump", true);
+            }
+            else if (s.onGround && moving && (!shooting || (Mathf.Abs(direction.x) > 0.3f && direction.y >= 0f)))
+            {
+                SetState(!shooting ? "run" : (diagonal && direction.y > 0f ? "run_shoot_diagonal_up" : "run_shoot_forward"), true);
+            }
+            else if (shooting)
+            {
+                SetState("shoot_" + suffix + (firingPose ? "_fire" : "_hold"), !firingPose, freshFire);
+            }
+            else if (mod.IsAimLocked)
+            {
+                // Locked 8-direction aim stance
+                SetState("locked_" + suffix, true);
+            }
+            else if (hero.vertical_input > 0.5f)
+            {
+                SetState("locked_up", true);
+            }
+            else if (state == "duck_transition_out" && elapsed < clip.Duration) { }
+            else if (state != null && state.StartsWith("duck", StringComparison.Ordinal) && state != "duck_transition_out")
+            {
+                SetState("duck_transition_out", false);
+            }
+            else
+            {
+                SetState("idle", true);
+            }
+
+            Sprite next = clip.Sample(elapsed);
+            if (replacement.sprite != next) replacement.sprite = next;
+
+            UpdateTransformAndVisibility(s);
+        }
+
+        private void UpdateTransformAndVisibility(HeroControllerStates s)
+        {
+            Vector3 parent = hero.transform.lossyScale;
+            child.transform.localScale = new Vector3(scale / Mathf.Max(Mathf.Abs(parent.x), 0.01f), scale / Mathf.Max(Mathf.Abs(parent.y), 0.01f), 1f);
+
+            Vector3 localPos = baseOffset;
+            bool crouching = s.onGround && hero.vertical_input < -0.5f && (body == null || Mathf.Abs(body.velocity.x) < 0.3f);
+            if (crouching)
+            {
+                localPos.y -= 0.15f;
+            }
+            child.transform.localPosition = localPos;
+
+            // Facing direction: align with shot direction if shooting or locked, else facingRight
+            Vector2 direction = ModEntry.Aim(hero);
+            bool faceRight = (mod.Shooting || mod.IsAimLocked) && Mathf.Abs(direction.x) > 0.15f ? direction.x > 0f : s.facingRight;
+            replacement.flipX = faceRight == (parent.x < 0f);
+
+            if (original.sortingLayerID != 0)
+            {
+                replacement.sortingLayerID = original.sortingLayerID;
+            }
+            replacement.sortingOrder = Mathf.Max(original.sortingOrder + 2, 5);
+
+            // Cuphead is visible during all active states, alive or ghost
+            bool visible = true;
+            replacement.enabled = visible;
+            original.forceRenderingOff = true;
+
+            if (lastVisible != visible)
+            {
+                lastVisible = visible;
+                mod.LogVisual("VISIBILITY " + visible);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (original != null) original.forceRenderingOff = false;
+            if (child != null)
+            {
+                child.SetActive(false);
+                UnityEngine.Object.Destroy(child);
+            }
+        }
+    }
+}
