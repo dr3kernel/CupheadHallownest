@@ -25,7 +25,7 @@ namespace CupheadHallownest
         }
     }
 
-    [HarmonyPatch(typeof(HeroController), "Attack")]
+    [HarmonyPatch(typeof(HeroController), "Attack", typeof(GlobalEnums.AttackDirection))]
     internal static class DirectAttackPatch
     {
         private static bool Prefix(HeroController __instance)

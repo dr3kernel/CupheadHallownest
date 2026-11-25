@@ -68,6 +68,7 @@ namespace CupheadHallownest
         private bool charging, chargeRelease;
         private float chargeStarted, chargeDuration;
         private int roundaboutIndex;
+        private int peashotIndex;
         private static readonly float[] RoundaboutTurn = { 550f, 450f, 520f, 480f };
         private static readonly float[] RoundaboutLateral = { 100f, 50f, 80f, 70f };
         private static readonly float[] TwistUpHorizontal = { 630f, 819f, 945f };
@@ -317,8 +318,26 @@ namespace CupheadHallownest
             var collider = h.GetComponent<Collider2D>();
             if (collider == null) return;
 
+            bool ducking = h.cState.onGround && h.vertical_input < -0.5f;
             Vector2 dir = Aim(h);
-            Vector3 pos = h.transform.position + new Vector3(dir.x * 0.35f, 0.15f + dir.y * 0.20f, -0.03f);
+            Vector3 pos;
+            if (ducking)
+            {
+                // Crouching / Ducking shot: low near the floor to cleanly sweep crawling insects
+                pos = h.transform.position + new Vector3(dir.x * 0.40f, -0.28f, -0.03f);
+            }
+            else if (Mathf.Abs(dir.y) < 0.2f)
+            {
+                // Standing horizontal shot: torso level with subtle authentic Cuphead vertical alternation
+                int idx = peashotIndex++ & 3;
+                float yOffset = (idx == 0 ? -0.05f : idx == 1 ? 0.00f : idx == 2 ? +0.05f : 0.00f);
+                pos = h.transform.position + new Vector3(dir.x * 0.35f, -0.02f + yOffset, -0.03f);
+            }
+            else
+            {
+                // Diagonal / Up / Down shot
+                pos = h.transform.position + new Vector3(dir.x * 0.35f, 0.15f + dir.y * 0.20f, -0.03f);
+            }
 
             float k = MotionScale;
             float cadence = 0.15f;
@@ -326,7 +345,7 @@ namespace CupheadHallownest
             switch (weapon)
             {
                 case Weapon.Spread:
-                    cadence = 0.13f;
+                    cadence = 0.18f;
                     for (int i = -2; i <= 2; i++)
                     {
                         int n = Mathf.Abs(i);
@@ -344,32 +363,32 @@ namespace CupheadHallownest
                     break;
 
                 case Weapon.Roundabout:
-                    cadence = 0.25f;
+                    cadence = 0.20f;
                     AudioManager.PlayWeaponFire("Roundabout");
                     int index = roundaboutIndex++ & 3;
-                    CupheadBullet.Spawn(this, h, pos, dir, 9, 1400f * k, 30f, false, "Roundabout", false, RoundaboutTurn[index] * k, RoundaboutLateral[index] * k);
+                    CupheadBullet.Spawn(this, h, pos, dir, 5, 1400f * k, 30f, false, "Roundabout", false, RoundaboutTurn[index] * k, RoundaboutLateral[index] * k);
                     break;
 
                 case Weapon.Lobber:
-                    cadence = 0.33f;
+                    cadence = 0.35f;
                     AudioManager.PlayWeaponFire("Lobber");
                     float lobAngle = Mathf.Abs(dir.y) < 0.1f ? 22.5f * Mathf.Sign(dir.x) :
                                      (dir.y < -0.1f && Mathf.Abs(dir.x) > 0.1f ? 10f * Mathf.Sign(dir.x) : 0f);
                     Vector2 lob = (Vector2)(Quaternion.Euler(0, 0, lobAngle) * (Vector3)dir);
-                    CupheadBullet.Spawn(this, h, pos, lob, 12, 1200f * k, 30f, false, "Lobber");
+                    CupheadBullet.Spawn(this, h, pos, lob, 7, 1200f * k, 30f, false, "Lobber");
                     break;
 
                 case Weapon.Charge:
                     cadence = 0.25f;
                     bool full = chargeDuration >= 1f;
                     AudioManager.ReleaseCharge(full);
-                    CupheadBullet.Spawn(this, h, pos, dir, full ? 46 : 6, (full ? 1300f : 1050f) * k, 30f, false, full ? "ChargeFull" : "Charge");
+                    CupheadBullet.Spawn(this, h, pos, dir, full ? 28 : 4, (full ? 1300f : 1050f) * k, 30f, false, full ? "ChargeFull" : "Charge");
                     break;
 
                 case Weapon.Crackshot:
-                    cadence = 0.32f;
+                    cadence = 0.28f;
                     AudioManager.PlayWeaponFire("Crackshot");
-                    CupheadBullet.Spawn(this, h, pos, dir, 11, 1050f * k, 30f, false, "Crackshot");
+                    CupheadBullet.Spawn(this, h, pos, dir, 5, 1050f * k, 30f, false, "Crackshot");
                     break;
 
                 case Weapon.Converge:
@@ -378,7 +397,7 @@ namespace CupheadHallownest
                     for (int i = -1; i <= 1; i++)
                     {
                         Vector2 d = (Vector2)(Quaternion.Euler(0, 0, i * 25f) * (Vector3)dir);
-                        CupheadBullet.Spawn(this, h, pos, d, 3, 1800f * k, Mathf.Min(30f, (2000f - 20f * (i + 2)) * k), false, "Converge");
+                        CupheadBullet.Spawn(this, h, pos, d, 2, 1800f * k, Mathf.Min(30f, (2000f - 20f * (i + 2)) * k), false, "Converge");
                     }
                     break;
 
@@ -416,8 +435,21 @@ namespace CupheadHallownest
             var collider = h.GetComponent<Collider2D>();
             if (collider == null || !Super.ConsumeEXCard()) return;
 
+            bool ducking = h.cState.onGround && h.vertical_input < -0.5f;
             Vector2 dir = Aim(h);
-            Vector3 pos = h.transform.position + new Vector3(dir.x * 0.35f, 0.15f + dir.y * 0.20f, -0.03f);
+            Vector3 pos;
+            if (ducking)
+            {
+                pos = h.transform.position + new Vector3(dir.x * 0.40f, -0.28f, -0.03f);
+            }
+            else if (Mathf.Abs(dir.y) < 0.2f)
+            {
+                pos = h.transform.position + new Vector3(dir.x * 0.35f, -0.02f, -0.03f);
+            }
+            else
+            {
+                pos = h.transform.position + new Vector3(dir.x * 0.35f, 0.15f + dir.y * 0.20f, -0.03f);
+            }
 
             float k = MotionScale;
             AudioManager.PlayEX(weapon.ToString());

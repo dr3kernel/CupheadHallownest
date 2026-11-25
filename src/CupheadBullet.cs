@@ -73,10 +73,10 @@ namespace CupheadHallownest
             transform.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
 
             radius = ex
-                ? (wName == "Spread" || wName == "Chaser") ? 0.35f :
-                  (wName == "Lobber" || wName == "Roundabout") ? 0.55f : wName == "ChargeFull" ? 0.65f : 0.45f
-                : (wName == "Spread" || wName == "Chaser") ? 0.16f :
-                  wName == "Lobber" ? 0.28f : wName == "ChargeFull" ? 0.42f : 0.22f;
+                ? ((wName == "Spread" || wName == "Chaser") ? 0.40f :
+                   (wName == "Lobber" || wName == "Roundabout") ? 0.65f : wName == "ChargeFull" ? 0.75f : 0.50f)
+                : ((wName == "Spread" || wName == "Chaser") ? 0.28f :
+                   wName == "Lobber" ? 0.35f : wName == "ChargeFull" ? 0.50f : 0.35f);
 
             frames = mod.Atlas.Projectile(wName, ex);
             if (renderer != null) renderer.sprite = null;
@@ -85,11 +85,21 @@ namespace CupheadHallownest
             {
                 renderer.color = Color.white;
 
-                float size = ex ? ((wName == "Spread" || wName == "Chaser") ? 0.65f : (wName == "ChargeFull" || wName == "Lobber") ? 1.10f : 0.95f) :
-                             wName == "Peashooter" ? 0.48f :
-                             wName == "ChargeFull" ? 0.85f :
-                             wName == "Lobber" ? 0.55f :
-                             (wName == "Spread" || wName == "Chaser") ? 0.32f : 0.40f;
+                float size = ex ?
+                    (wName == "Peashooter" ? 2.20f :
+                     (wName == "Spread" || wName == "Chaser") ? 0.85f :
+                     (wName == "ChargeFull" || wName == "Lobber") ? 1.40f :
+                     wName == "Converge" ? 3.00f : 1.50f)
+                    :
+                    (wName == "Peashooter" ? 1.25f :
+                     wName == "Spread" ? 0.50f :
+                     wName == "Chaser" ? 0.45f :
+                     wName == "Roundabout" ? 0.65f :
+                     wName == "Lobber" ? 0.60f :
+                     wName == "ChargeFull" ? 1.35f :
+                     wName == "Crackshot" ? 1.10f :
+                     wName == "Converge" ? 1.25f :
+                     wName == "TwistUp" ? 0.70f : 0.55f);
 
                 artScale = mod.Atlas.ScaleSequence(frames, size);
                 renderer.transform.localScale = Vector3.one * artScale;
@@ -103,7 +113,7 @@ namespace CupheadHallownest
                 }
             }
 
-            contact.SetPayload(InteractionBridge.CreateHit(owner, damage, isEX ? AttackTypes.Spell : AttackTypes.Nail, direction));
+            contact.SetPayload(InteractionBridge.CreateHit(owner, damage, isEX ? AttackTypes.Spell : AttackTypes.Generic, direction));
 
             float muzzleSize = ex ? ScaleSystem.MuzzleFlashEXWorldSize : ScaleSystem.MuzzleFlashWorldSize;
             SpawnEffect(mod.Atlas.MuzzleFlash(wName), muzzleSize, false);
@@ -171,7 +181,7 @@ namespace CupheadHallownest
                     Array.Resize(ref CastBuffer, CastBuffer.Length * 2);
                 InteractionBridge.SortHits(CastBuffer, hitCount);
 
-                var damageHit = InteractionBridge.CreateHit(owner, damage, isEX ? AttackTypes.Spell : AttackTypes.Nail, direction);
+                var damageHit = InteractionBridge.CreateHit(owner, damage, isEX ? AttackTypes.Spell : AttackTypes.Generic, direction);
                 for (int i = 0; i < hitCount; i++)
                 {
                     var hit = CastBuffer[i];
@@ -190,6 +200,12 @@ namespace CupheadHallownest
 
                     if (InteractionBridge.IsSolid(collider))
                     {
+                        // Ignore floor grazing for horizontal shots (so bullets skim over ground without detonating prematurely)
+                        if (weaponName != "Lobber" && Mathf.Abs(direction.y) < 0.25f && hit.normal.y > 0.6f)
+                        {
+                            continue;
+                        }
+
                         if (weaponName == "Lobber" && bounces > 0 && hit.normal.y > 0.3f && velocityVector.y < 0f)
                         {
                             bounces--;
@@ -255,7 +271,7 @@ namespace CupheadHallownest
         private void SetFrame(Sprite frame)
         {
             renderer.sprite = frame;
-            if (frame != null) renderer.transform.localPosition = -frame.bounds.center * artScale;
+            if (frame != null) renderer.transform.localPosition = Vector3.zero;
         }
 
         private void MoveToContact(RaycastHit2D hit)

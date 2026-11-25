@@ -213,7 +213,9 @@ namespace CupheadHallownest
                 hkAnim = animCtrl.animator.CurrentClip.name;
             }
 
-            bool enteringVert = hero.transitionState == GlobalEnums.HeroTransitionState.ENTERING_SCENE && hero.gatePosition == GlobalEnums.GatePosition.top;
+            bool isDroppingCinematic = hero.transitionState == GlobalEnums.HeroTransitionState.DROPPING_DOWN ||
+                                       (hero.transitionState == GlobalEnums.HeroTransitionState.ENTERING_SCENE && hero.gatePosition == GlobalEnums.GatePosition.top) ||
+                                       (!s.onGround && hkAnim.IndexOf("Fall", StringComparison.OrdinalIgnoreCase) >= 0);
 
             if (s.dead)
             {
@@ -238,7 +240,7 @@ namespace CupheadHallownest
             {
                 SetState("powerup", false);
             }
-            else if (s.willHardLand || hkAnim == "HardLand")
+            else if (s.onGround && (s.willHardLand || hkAnim == "HardLand" || hero.hero_state == GlobalEnums.ActorStates.hard_landing))
             {
                 SetState("hard_land", false);
             }
@@ -250,7 +252,7 @@ namespace CupheadHallownest
             {
                 // Play powerup acquisition animation to completion
             }
-            else if (!s.onGround && (s.falling || (body != null && body.velocity.y < -1f) || hkAnim == "Airborne" || enteringVert))
+            else if (!s.onGround && (isDroppingCinematic || s.falling || (body != null && body.velocity.y < -0.1f) || hkAnim == "Airborne"))
             {
                 SetState("jump_descend", true);
             }
@@ -294,7 +296,7 @@ namespace CupheadHallownest
             }
             else if (!s.onGround && !shooting)
             {
-                SetState(body != null && body.velocity.y < -1f ? "jump_descend" : "jump", true);
+                SetState((isDroppingCinematic || s.falling || (body != null && body.velocity.y < -0.1f)) ? "jump_descend" : "jump", true);
             }
             else if (s.onGround && moving && (!shooting || (Mathf.Abs(direction.x) > 0.3f && direction.y >= 0f)))
             {

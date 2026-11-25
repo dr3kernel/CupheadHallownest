@@ -138,7 +138,8 @@ namespace CupheadHallownest
                 DamageDealt = damage,
                 Direction = Mathf.Repeat(Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg, 360f),
                 MagnitudeMultiplier = 0.35f,
-                Multiplier = 1f
+                Multiplier = 1f,
+                IgnoreInvulnerable = true
             };
         }
 
@@ -147,24 +148,27 @@ namespace CupheadHallownest
         {
             if (BelongsToHero(col, hero) || !col.isActiveAndEnabled) return false;
 
-            // A specialised receiver on a boss hitbox takes precedence over a receiver on its parent.
-            var responder = col.GetComponentInParent<IHitResponder>();
-            if (responder is Component receiver)
+            // Check for IHitResponder or HealthManager anywhere in hierarchy (parent, self, children)
+            var responder = col.GetComponentInParent<IHitResponder>() ?? col.GetComponentInChildren<IHitResponder>();
+            var health = (responder as HealthManager) ?? col.GetComponentInParent<HealthManager>() ?? col.GetComponentInChildren<HealthManager>();
+            if (responder != null || health != null)
             {
-                if (receiver == null || (receiver is Behaviour behaviour && !behaviour.isActiveAndEnabled))
-                    return false;
-                var health = receiver as HealthManager ?? col.GetComponentInParent<HealthManager>();
                 if (health != null && health.isDead) return false;
+                Component targetComp = (Component)responder ?? (Component)health;
+                if (targetComp is Behaviour b && !b.isActiveAndEnabled) return false;
 
-                int identity = health != null ? health.GetInstanceID() : receiver.GetInstanceID();
+                int identity = health != null ? health.GetInstanceID() : targetComp.GetInstanceID();
                 if (history.Contains(identity)) return false;
                 history.Add(identity);
                 int before = health != null ? health.hp : 0;
-                responder.Hit(hit);
+
+                if (responder != null) responder.Hit(hit);
+                else health.Hit(hit);
+
                 if (buildMeter && health != null && health.hp < before && ModEntry.Instance != null)
                     ModEntry.Instance.Super?.AddMeter(1.5f);
 #if ATHENA_VERIFICATION
-                AthenaProbe.ObserveResponder(receiver, buildMeter, before, health != null ? health.hp : before);
+                AthenaProbe.ObserveResponder(targetComp, buildMeter, before, health != null ? health.hp : before);
 #endif
                 return true;
             }

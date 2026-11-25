@@ -31,7 +31,7 @@ $DllDir = Join-Path $RunDir "dll"
 New-Item -ItemType Directory -Path $RunDir -Force | Out-Null
 $BuildLog = Join-Path $RunDir "build.log"
 
-& dotnet build $Project -c $Configuration --output $DllDir "-p:GameRoot=$GameRoot" "-p:AthenaVerification=$Verify" "-p:BaseIntermediateOutputPath=$RunDir/obj/" 2>&1 |
+& dotnet build $Project -c $Configuration --no-restore --output $DllDir "-p:GameRoot=$GameRoot" "-p:AthenaVerification=$Verify" 2>&1 |
     Tee-Object -FilePath $BuildLog
 if ($LASTEXITCODE -ne 0) { throw "Falha de compilação ($LASTEXITCODE): $BuildLog" }
 
