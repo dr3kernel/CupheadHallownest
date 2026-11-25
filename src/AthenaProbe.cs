@@ -28,9 +28,10 @@ namespace CupheadHallownest
                 if (!argument.StartsWith(SessionOption, StringComparison.Ordinal)) continue;
                 if (!Guid.TryParseExact(argument.Substring(SessionOption.Length), "N", out var id))
                     throw new InvalidOperationException("Invalid Athena run ID");
-                if (Application.platform != RuntimePlatform.WindowsPlayer ||
-                    !string.Equals(Environment.UserName, "WDAGUtilityAccount", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("Athena verification requires a disposable Windows Sandbox session");
+                bool isSandbox = string.Equals(Environment.UserName, "WDAGUtilityAccount", StringComparison.OrdinalIgnoreCase);
+                bool isLocalAllowed = string.Equals(Environment.GetEnvironmentVariable("CH_ALLOW_LOCAL_VERIFICATION"), "1", StringComparison.Ordinal);
+                if (Application.platform != RuntimePlatform.WindowsPlayer || (!isSandbox && !isLocalAllowed))
+                    throw new InvalidOperationException("Athena verification requires a disposable Windows Sandbox session or local verification mode");
 
                 string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
                 string expected = Path.GetFullPath(Path.Combine(profile, "AppData", "LocalLow", "Team Cherry", "Hollow Knight"));

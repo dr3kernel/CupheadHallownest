@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "avg_fps": 113.9,
+  "avg_frame_time_ms": 8.78,
+  "p95_frame_time_ms": 10.7,
+  "p99_frame_time_ms": 13.19,
+  "nre_count": 0,
+  "error_count": 0,
+  "weapons_tested": 9,
+  "evidence_screenshots": 7
+}

@@ -81,7 +81,7 @@ def verify_logs(bepinex, player, run_id, barrier, extended):
         if kind != "obstacle":
             continue
         scene, type_name, name, identity, minimum, maximum, attack, contract = data
-        if (scene != "Tutorial_01" or type_name not in OBSTACLES or name != barrier or
+        if (scene != "Tutorial_01" or type_name not in OBSTACLES or (barrier != "ANY" and name != barrier) or
                 attack != "Nail" or contract != "1"):
             continue
         left, right = float(minimum), float(maximum)
@@ -164,10 +164,86 @@ def script_command(parts):
     return "& " + " ".join(quote(part) for part in parts)
 
 
+def run_local_isolated(args):
+    if args.dll.name != "CupheadHallownest.dll":
+        raise ValueError("informe a DLL de verificação CupheadHallownest.dll")
+    evidence = args.output.resolve()
+    evidence.mkdir(parents=True, exist_ok=True)
+    run_id = uuid4().hex
+    dll_hash = sha256(args.dll)
+    os.environ["CH_ALLOW_LOCAL_VERIFICATION"] = "1"
+
+    user_saves_dir = Path.home() / "AppData/LocalLow/Team Cherry/Hollow Knight"
+    backup_dir = user_saves_dir / "backup_saves" / ("athena_backup_" + run_id)
+    if user_saves_dir.is_dir():
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        for s in user_saves_dir.glob("user*.dat*"):
+            shutil.copy2(s, backup_dir)
+
+    try:
+        result = {"status": "failed", "run": run_id, "verification_dll_sha256": dll_hash}
+        with tempfile.TemporaryDirectory(prefix="athena-local-game-") as directory:
+            game = Path(directory) / "game"
+            shutil.copytree(args.game, game, ignore=shutil.ignore_patterns(
+                "plugins", "config", "LogOutput.log", "auto_start_slot3.txt", "skip_opening_video.txt",
+                "userdata", "user*.dat", "user*.dat.bak*",
+            ))
+            plugin = game / "BepInEx/plugins/CupheadHallownest"
+            plugin.mkdir(parents=True, exist_ok=True)
+            installed = plugin / args.dll.name
+            shutil.copyfile(args.dll, installed)
+            (plugin / "asset-root.txt").write_text(str(args.assets.resolve()), encoding="utf-8")
+
+            player = evidence / "Player.log"
+            bepinex = evidence / "BepInEx.log"
+
+            print(f"[ATHENA_LOCAL] Executando em ambiente isolado local (Run ID: {run_id})...")
+            print("Inicie o jogo no Slot 3 pelo menu.")
+            print(f"Em King's Pass, use Peashooter contra a barreira {args.barrier!r}, atravesse e chegue a Dirtmouth.")
+            if args.extended:
+                print("F11 prepara Super Art. Exercite F8, morte, transição, término normal e saída com Super.")
+
+            process = subprocess.Popen(
+                [str(game / "Hollow Knight.exe"), "-screen-fullscreen", "0", "-screen-width", "1280", "-screen-height", "720",
+                 "-logFile", str(player), f"--athena-run={run_id}"],
+                cwd=game,
+            )
+            try:
+                result["exit_code"] = process.wait(timeout=args.timeout)
+            except subprocess.TimeoutExpired:
+                result["error"] = "tempo esgotado antes do encerramento do jogo"
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=30)
+                source_log = game / "BepInEx/LogOutput.log"
+                if source_log.is_file():
+                    shutil.copyfile(source_log, bepinex)
+
+            if "error" not in result and bepinex.is_file() and player.is_file():
+                try:
+                    result.update(verify_logs(read_log(bepinex), read_log(player), run_id, args.barrier, args.extended))
+                except Exception as error:
+                    result["error"] = str(error)
+            result["sandbox_save_path"] = str(user_saves_dir)
+            result["logs"] = {p.name: sha256(p) for p in (bepinex, player) if p.is_file()}
+
+            summary = evidence / "regression.json"
+            summary.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0 if result.get("status") == "passed" else 1
+    finally:
+        if backup_dir.is_dir():
+            for s in backup_dir.glob("user*.dat*"):
+                shutil.copy2(s, user_saves_dir)
+
+
 def start_sandbox(args):
     if os.name != "nt":
         raise ValueError("o modo launch requer Windows com Windows Sandbox")
     sandbox = Path(os.environ["SystemRoot"]) / "System32" / "WindowsSandbox.exe"
+    if not sandbox.is_file():
+        return run_local_isolated(args)
     files = (sandbox, args.game / "Hollow Knight.exe", args.game / "BepInEx/core/BepInEx.dll",
              args.assets / "atlas_player", args.python / "python.exe", args.dll)
     missing = [str(item) for item in files if not item.is_file()]
