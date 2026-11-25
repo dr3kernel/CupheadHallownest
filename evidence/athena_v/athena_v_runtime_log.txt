@@ -1,0 +1,23 @@
+[Message:   BepInEx] BepInEx 5.4.23.2 - Hollow Knight (24/01/2022 13:19:04)
+[Info   :   BepInEx] Running under Unity v2020.2.2.426360
+[Info   :   BepInEx] CLR runtime version: 4.0.30319.17020
+[Info   :   BepInEx] Supports SRE: False
+[Info   :   BepInEx] System platform: Bits64, Windows
+[Message:   BepInEx] Preloader started
+[Info   :   BepInEx] Loaded 1 patcher method from [BepInEx.Preloader 5.4.23.2]
+[Info   :   BepInEx] 1 patcher plugin loaded
+[Info   :   BepInEx] Patching [UnityEngine.CoreModule] with [BepInEx.Chainloader]
+[Message:   BepInEx] Preloader finished
+[Message:   BepInEx] Chainloader ready
+[Message:   BepInEx] Chainloader started
+[Info   :   BepInEx] 2 plugins to load
+[Info   :   BepInEx] Loading [Cuphead Hallownest - Unified Integration 1.4.1]
+[Info   :Cuphead Hallownest - Unified Integration] CH_ATLAS_LOADED sprites=2966
+[Info   :Cuphead Hallownest - Unified Integration] CH_AUDIO_LOADED
+[Info   :Cuphead Hallownest - Unified Integration] CH_ANIMATIONS_LOADED clips=38
+[Info   :Cuphead Hallownest - Unified Integration] CH_BULLET_POOL_READY
+[Info   :Cuphead Hallownest - Unified Integration] CH_CHARMS_READY
+[Info   :Cuphead Hallownest - Unified Integration] CH_READY v1.4.1
+[Info   :   BepInEx] Loading [Cuphead Original Asset Probe 0.1.0]
+[Info   :Cuphead Original Asset Probe] CH_ORIGINAL_PROBE_READY | F7 at main menu | No gameplay changes
+[Message:   BepInEx] Chainloader startup complete

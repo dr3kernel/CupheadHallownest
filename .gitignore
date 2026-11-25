@@ -34,3 +34,15 @@ Thumbs.db
 [Dd]esktop.ini
 $RECYCLE.BIN/
 *.tmp
+
+# Python cache & temp
+__pycache__/
+*.pyc
+*.pyo
+
+# Local audit scratch & video captures
+evidence/video_v_audit/
+backup_user_saves/
+scripts_trash/
+scripts_old/
+

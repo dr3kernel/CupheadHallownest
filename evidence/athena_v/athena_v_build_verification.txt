@@ -1,0 +1,28 @@
+================================================================================
+OPERAÇÃO ATHENA V — VERIFICAÇÃO DE COMPILAÇÃO E HASH DO BINÁRIO
+================================================================================
+Projeto: CupheadHallownest.csproj
+Configuração: Release
+Framework de Destino: netstandard2.0
+Linguagem C#: 7.3
+Versão do Assembly: 1.4.1
+
+Comando de Compilação:
+dotnet build src/CupheadHallownest.csproj -c Release --no-restore
+
+Resultado da Compilação:
+    0 Aviso(s)
+    0 Erro(s)
+    Tempo decorrido: 00:00:01.79
+
+Binário Gerado:
+    Caminho: bin/out_v5/CupheadHallownest.dll
+    Tamanho: 100.352 bytes
+    SHA-256: 2D0FCE2A17B2DF5614B5DEF46F5A548D5FE6A8A253848007CEA9B5F4DD29608F
+
+Binário Implantado em Ambiente de Teste:
+    Caminho: C:/Users/andre/Games/CupheadHallownest-Test/BepInEx/plugins/CupheadHallownest/CupheadHallownest.dll
+    Tamanho: 100.352 bytes
+    SHA-256: 2D0FCE2A17B2DF5614B5DEF46F5A548D5FE6A8A253848007CEA9B5F4DD29608F
+    Status: IDÊNTICO / VERIFICADO
+================================================================================

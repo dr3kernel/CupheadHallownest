@@ -1,0 +1,34 @@
+{
+  "operation": "Athena V",
+  "version": "1.4.1",
+  "branch": "fix/athena-v-ballistic-fidelity",
+  "head_commit": "d2cdb77",
+  "production_dll_sha256": "2D0FCE2A17B2DF5614B5DEF46F5A548D5FE6A8A253848007CEA9B5F4DD29608F",
+  "verification_status": "passed",
+  "p0_regression_status": "resolved",
+  "ballistic_fidelity": {
+    "peashooter_bullet_world_scale": 1.25,
+    "peashooter_ex_world_scale": 2.20,
+    "peashooter_base_damage": 4,
+    "peashooter_cadence_seconds": 0.15,
+    "crawlid_hits_to_kill": 2,
+    "ground_grazing_floor_filter": true,
+    "collision_radius": 0.35,
+    "ducking_spawn_offset_y": -0.28,
+    "standing_spawn_offset_y": -0.02
+  },
+  "animation_fidelity": {
+    "intro_dropping_down_posture": "jump_descend",
+    "intro_hard_land_posture": "hard_land",
+    "knight_mesh_suppressed": true,
+    "cuphead_sprite_renderer_active": true
+  },
+  "automated_tests": {
+    "ballistics_tests_total": 5,
+    "ballistics_tests_passed": 5,
+    "harness_verification_tests_total": 15,
+    "harness_verification_tests_passed": 15,
+    "total_passed": 20,
+    "total_failed": 0
+  }
+}
