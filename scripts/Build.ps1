@@ -12,6 +12,7 @@ $ErrorActionPreference = "Stop"
 $RootDir = Split-Path -Parent $PSScriptRoot
 $Project = Join-Path $RootDir "src\CupheadHallownest.csproj"
 $GameRoot = (Resolve-Path -LiteralPath $GameRoot).Path
+
 $Check = @(
     "Hollow Knight_Data\Managed\Assembly-CSharp.dll",
     "Hollow Knight_Data\Managed\PlayMaker.dll",
@@ -28,12 +29,10 @@ $Mode = if ($AthenaVerification) { "verification" } else { "production" }
 $Verify = if ($AthenaVerification) { "true" } else { "false" }
 $RunDir = Join-Path (Join-Path $RootDir "bin\$Mode") ([Guid]::NewGuid().ToString("N"))
 $DllDir = Join-Path $RunDir "dll"
-New-Item -ItemType Directory -Path $RunDir -Force | Out-Null
+New-Item -ItemType Directory -Path $DllDir -Force | Out-Null
 $BuildLog = Join-Path $RunDir "build.log"
 
-& dotnet build $Project -c $Configuration --no-restore --output $DllDir "-p:GameRoot=$GameRoot" "-p:AthenaVerification=$Verify" 2>&1 |
-    Tee-Object -FilePath $BuildLog
-if ($LASTEXITCODE -ne 0) { throw "Falha de compilação ($LASTEXITCODE): $BuildLog" }
+& dotnet build $Project -c $Configuration --no-restore --output $DllDir "-p:GameRoot=$GameRoot" "-p:AthenaVerification=$Verify"
 
 $Dll = Join-Path $DllDir "CupheadHallownest.dll"
 $Hash = (Get-FileHash -LiteralPath $Dll -Algorithm SHA256).Hash
