@@ -15,8 +15,6 @@ namespace CupheadHallownest
         private float lastShot = -100f;
         private float lastHeld = -100f;
         internal bool Shooting => Time.time - lastHeld < 0.0833f || Time.time - lastShot < 0.0833f;
-        internal float LastShot => lastShot;
-        internal Vector2 LastShotDirection { get; private set; }
 
         private Weapon weapon = Weapon.Peashooter;
         private static readonly string[] WeaponNames = Enum.GetNames(typeof(Weapon));
@@ -25,7 +23,6 @@ namespace CupheadHallownest
         private bool charging, chargeRelease;
         private float chargeStarted, chargeDuration;
         private int roundaboutIndex;
-        private int peashotIndex;
         private static readonly float[] RoundaboutTurn = { 550f, 450f, 520f, 480f };
         private static readonly float[] RoundaboutLateral = { 100f, 50f, 80f, 70f };
         private static readonly float[] TwistUpHorizontal = { 630f, 819f, 945f };
@@ -35,6 +32,7 @@ namespace CupheadHallownest
         internal void Suspend()
         {
             charging = false;
+            mod.Visual?.ResetEmission();
             CupheadAudioSystem.StopFiringLoop();
         }
 
@@ -42,7 +40,6 @@ namespace CupheadHallownest
         {
             Suspend();
             lastShot = lastHeld = -100f;
-            LastShotDirection = Vector2.zero;
             nextShot = 0f;
             chargeRelease = false;
         }
@@ -80,24 +77,10 @@ namespace CupheadHallownest
 
             if (mod.Host.BodyCollider == null) return;
 
-            bool ducking = h.cState.onGround && h.vertical_input < -0.5f;
-            Vector2 dir = ModEntry.Aim(h);
-            Vector3 pos;
-            if (ducking)
-            {
-                // Crouching / Ducking shot: low near the floor to cleanly sweep crawling insects
-                pos = h.transform.position + new Vector3(dir.x * 0.40f, -0.28f, -0.03f);
-            }
-            else if (Mathf.Abs(dir.y) < 0.2f)
-            {
-                // Standing horizontal shot: torso level with subtle authentic Cuphead vertical alternation
-                pos = h.transform.position + new Vector3(dir.x * 0.35f, BallisticRules.StandingShotY(peashotIndex++), -0.03f);
-            }
-            else
-            {
-                // Diagonal / Up / Down shot
-                pos = h.transform.position + new Vector3(dir.x * 0.35f, 0.15f + dir.y * 0.20f, -0.03f);
-            }
+            int required = weapon == Weapon.Spread ? 5 : weapon == Weapon.Converge || weapon == Weapon.TwistUp ? 3 : 1;
+            if (!mod.Pool.HasCapacity(required) ||
+                !mod.Visual.TryPrepareEmission(ModEntry.Aim(h), out Vector3 muzzle, out Vector2 dir)) return;
+            Vector3 pos = CupheadCombatSystem.ClipMuzzle(mod.Host.BodyCollider.bounds.center, muzzle, out Collider2D obstruction);
 
             float k = mod.MotionScale;
             float cadence = 0.15f;
@@ -110,7 +93,7 @@ namespace CupheadHallownest
                     for (int i = -2; i <= 2; i++)
                     {
                         Vector2 d = (Vector2)(Quaternion.Euler(0, 0, i * 15f) * (Vector3)dir);
-                        CupheadBullet.Spawn(mod, h, pos, d, 2, 2250f * k, 375f * k, false, "Spread");
+                        CupheadBullet.Spawn(mod, h, pos, d, 2, 2250f * k, 375f * k, false, "Spread", muzzleObstruction: obstruction);
                     }
                     break;
 
@@ -118,13 +101,13 @@ namespace CupheadHallownest
                     cadence = 0.15f;
                     Vector2 varied = (Vector2)(Quaternion.Euler(0, 0, UnityEngine.Random.Range(-5f, 5f)) * (Vector3)dir);
                     float homingSpeed = 1000f * k;
-                    CupheadBullet.Spawn(mod, h, pos, varied, 3, homingSpeed, homingSpeed * 2.5f, true, "Chaser");
+                    CupheadBullet.Spawn(mod, h, pos, varied, 3, homingSpeed, homingSpeed * 2.5f, true, "Chaser", muzzleObstruction: obstruction);
                     break;
 
                 case Weapon.Roundabout:
                     cadence = 0.25f;
                     int index = roundaboutIndex++ & 3;
-                    CupheadBullet.Spawn(mod, h, pos, dir, 5, 1400f * k, 30f, false, "Roundabout", false, RoundaboutTurn[index] * k, RoundaboutLateral[index] * k);
+                    CupheadBullet.Spawn(mod, h, pos, dir, 5, 1400f * k, 30f, false, "Roundabout", false, RoundaboutTurn[index] * k, RoundaboutLateral[index] * k, muzzleObstruction: obstruction);
                     break;
 
                 case Weapon.Lobber:
@@ -132,19 +115,19 @@ namespace CupheadHallownest
                     float lobAngle = Mathf.Abs(dir.y) < 0.1f ? 22.5f * Mathf.Sign(dir.x) :
                                      (dir.y < -0.1f && Mathf.Abs(dir.x) > 0.1f ? 10f * Mathf.Sign(dir.x) : 0f);
                     Vector2 lob = (Vector2)(Quaternion.Euler(0, 0, lobAngle) * (Vector3)dir);
-                    CupheadBullet.Spawn(mod, h, pos, lob, 7, 1200f * k, 30f, false, "Lobber");
+                    CupheadBullet.Spawn(mod, h, pos, lob, 7, 1200f * k, 30f, false, "Lobber", muzzleObstruction: obstruction);
                     break;
 
                 case Weapon.Charge:
                     cadence = 0.25f;
                     bool full = chargeDuration >= 1f;
-                    CupheadBullet.Spawn(mod, h, pos, dir, full ? 28 : 4, (full ? 1300f : 1050f) * k, 30f, false, full ? "ChargeFull" : "Charge");
+                    CupheadBullet.Spawn(mod, h, pos, dir, full ? 28 : 4, (full ? 1300f : 1050f) * k, 30f, false, full ? "ChargeFull" : "Charge", muzzleObstruction: obstruction);
                     break;
 
                 case Weapon.Crackshot:
                     cadence = BallisticRules.CrackshotCadence;
                     CupheadBullet.Spawn(mod, h, pos, dir, 5, 1050f * k, 30f, false, "Crackshot", false,
-                        BallisticRules.CrackshotSplitPixels * k, BallisticRules.CrackshotCometPixelsPerSecond * k);
+                        BallisticRules.CrackshotSplitPixels * k, BallisticRules.CrackshotCometPixelsPerSecond * k, muzzleObstruction: obstruction);
                     break;
 
                 case Weapon.Converge:
@@ -152,35 +135,35 @@ namespace CupheadHallownest
                     for (int i = -1; i <= 1; i++)
                     {
                         Vector2 d = (Vector2)(Quaternion.Euler(0, 0, i * 25f) * (Vector3)dir);
-                        CupheadBullet.Spawn(mod, h, pos, d, 2, 1800f * k, Mathf.Min(30f, (2000f - 20f * (i + 2)) * k), false, "Converge");
+                        CupheadBullet.Spawn(mod, h, pos, d, 2, 1800f * k, Mathf.Min(30f, (2000f - 20f * (i + 2)) * k), false, "Converge", muzzleObstruction: obstruction);
                     }
                     break;
 
                 case Weapon.TwistUp:
                     cadence = 0.20f;
-                    float facingSign = h.cState.facingRight ? 1f : -1f;
+                    float facingSign = MuzzleRules.FacesRight(dir.x, h.cState.facingRight) ? 1f : -1f;
                     for (int i = 0; i < 3; i++)
                     {
-                        CupheadBullet.Spawn(mod, h, pos, new Vector2(facingSign, 0), 2, TwistUpHorizontal[i] * k, 30f, false, "TwistUp", false, TwistUpRamp[i]);
+                        CupheadBullet.Spawn(mod, h, pos, new Vector2(facingSign, 0), 2, TwistUpHorizontal[i] * k, 30f, false, "TwistUp", false, TwistUpRamp[i], muzzleObstruction: obstruction);
                     }
                     break;
 
                 default: // Peashooter
                     cadence = BallisticRules.PeashooterCadence;
                     CupheadBullet.Spawn(mod, h, pos, dir, BallisticRules.PeashooterDamage, 2250f * k,
-                        BallisticRules.PeashooterRange, false, "Peashooter");
+                        BallisticRules.PeashooterRange, false, "Peashooter", muzzleObstruction: obstruction);
                     break;
             }
 
             int spawned = mod.Pool.ActiveCount - activeBefore;
             if (spawned <= 0) return;
             string shotWeapon = WeaponNames[(int)weapon];
+            ShowMuzzle(shotWeapon, pos, dir, false);
             if (weapon == Weapon.Charge) CupheadAudioSystem.ReleaseCharge(chargeDuration >= 1f);
             else if (weapon == Weapon.Peashooter || weapon == Weapon.Spread || weapon == Weapon.Chaser || weapon == Weapon.TwistUp)
                 CupheadAudioSystem.StartFiringLoop(shotWeapon);
             else CupheadAudioSystem.PlayWeaponFire(shotWeapon);
             lastShot = Time.time;
-            LastShotDirection = dir;
             nextShot = lastShot + cadence;
 #if ATHENA_VERIFICATION
             AthenaProbe.ObserveShot(shotWeapon, lastShot, cadence, spawned);
@@ -196,27 +179,17 @@ namespace CupheadHallownest
         internal void TriggerEXShot(HeroController h)
         {
             if (!ModEntry.Applies(h) || mod.Inputs == null || !mod.Inputs.IsInputAllowed() || h.cState.casting ||
+                h.cState.recoiling || h.cState.recoilFrozen || mod.Parry?.IsFrozen == true ||
                 h.cState.focusing || h.cState.superDashing || mod.Super == null) return;
 
             var collider = mod.Host.BodyCollider;
             int required = weapon == Weapon.Spread ? 8 : weapon == Weapon.Chaser ? 4 : 1;
             if (collider == null || mod.Pool == null || !mod.Pool.HasCapacity(required) || !mod.Super.CanUseEX()) return;
 
-            bool ducking = h.cState.onGround && h.vertical_input < -0.5f;
-            Vector2 dir = ModEntry.Aim(h);
-            Vector3 pos;
-            if (ducking)
-            {
-                pos = h.transform.position + new Vector3(dir.x * 0.40f, -0.28f, -0.03f);
-            }
-            else if (Mathf.Abs(dir.y) < 0.2f)
-            {
-                pos = h.transform.position + new Vector3(dir.x * 0.35f, -0.02f, -0.03f);
-            }
-            else
-            {
-                pos = h.transform.position + new Vector3(dir.x * 0.35f, 0.15f + dir.y * 0.20f, -0.03f);
-            }
+            bool centered = weapon == Weapon.Spread || weapon == Weapon.Chaser || weapon == Weapon.Charge;
+            if (!mod.Visual.TryPrepareEmission(ModEntry.Aim(h), out Vector3 muzzle, out Vector2 dir)) return;
+            Collider2D obstruction = null;
+            Vector3 pos = centered ? collider.bounds.center : CupheadCombatSystem.ClipMuzzle(collider.bounds.center, muzzle, out obstruction);
 
             float k = mod.MotionScale;
             int activeBefore = mod.Pool.ActiveCount;
@@ -228,8 +201,8 @@ namespace CupheadHallownest
                     {
                         float angle = i * 45f * Mathf.Deg2Rad;
                         Vector2 blastDir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-                        CupheadBullet.Spawn(mod, h, collider.bounds.center, blastDir, 4,
-                            BallisticRules.SpreadExSpeedPixels * k, 18f, false, "Spread", true);
+                        CupheadBullet.Spawn(mod, h, pos, blastDir, 4,
+                            BallisticRules.SpreadExSpeedPixels * k, 18f, false, "Spread", true, muzzleObstruction: obstruction);
                     }
                     break;
 
@@ -241,54 +214,64 @@ namespace CupheadHallownest
                     {
                         float angle = baseAngle + (i * 90f * Mathf.Deg2Rad);
                         Vector2 swirlDir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-                        CupheadBullet.Spawn(mod, h, collider.bounds.center, swirlDir, 7, BallisticRules.ChaserExSpeedPixels * k, 25f, false, "Chaser", true);
+                        CupheadBullet.Spawn(mod, h, pos, swirlDir, 7, BallisticRules.ChaserExSpeedPixels * k, 25f, false, "Chaser", true, muzzleObstruction: obstruction);
                     }
                     break;
 
                 case Weapon.Roundabout:
                     // Roundabout EX: Jumbo Rebound (large piercing projectile)
-                    CupheadBullet.Spawn(mod, h, pos, dir, 5, 1000f * k, 30f, false, "Roundabout", true, 0.4f);
+                    CupheadBullet.Spawn(mod, h, pos, dir, 5, 1000f * k, 30f, false, "Roundabout", true, 0.4f, muzzleObstruction: obstruction);
                     break;
 
                 case Weapon.Lobber:
                     // Lobber EX: Kaboob heavy bouncing explosive orb
-                    CupheadBullet.Spawn(mod, h, pos, dir, 28, 1600f * k, 25f, false, "Lobber", true);
+                    CupheadBullet.Spawn(mod, h, pos, dir, 28, 1600f * k, 25f, false, "Lobber", true, muzzleObstruction: obstruction);
                     break;
 
                 case Weapon.Charge:
                     // Radial Barrage applies once around the hero.
-                    CupheadBullet.Spawn(mod, h, collider.bounds.center, dir, 26, 0f, BallisticRules.ChargeExRadiusPixels * k,
-                        false, "ChargeFull", true);
+                    CupheadBullet.Spawn(mod, h, pos, dir, 26, 0f, BallisticRules.ChargeExRadiusPixels * k,
+                        false, "ChargeFull", true, muzzleObstruction: obstruction);
                     break;
 
                 case Weapon.Crackshot:
                     // The P. Turret deploys, then fires separately from its anchored position.
                     CupheadBullet.Spawn(mod, h, pos, dir, BallisticRules.TurretParryDamage, 950f * k, 25f, false, "Crackshot", true,
-                        BallisticRules.CrackshotSplitPixels * k, BallisticRules.TurretProjectileSpeedPixels * k);
+                        BallisticRules.CrackshotSplitPixels * k, BallisticRules.TurretProjectileSpeedPixels * k, muzzleObstruction: obstruction);
                     break;
 
                 case Weapon.Converge:
                     CupheadBullet.Spawn(mod, h, pos, dir, BallisticRules.ConvergeExDamage, 0f, 28f,
-                        false, "Converge", true);
+                        false, "Converge", true, muzzleObstruction: obstruction);
                     break;
 
                 case Weapon.TwistUp:
                     // TwistUp EX: Cyclone Up ascending tornado
-                    CupheadBullet.Spawn(mod, h, pos, dir, 8, 1100f * k, 25f, false, "TwistUp", true);
+                    CupheadBullet.Spawn(mod, h, pos, dir, 8, 1100f * k, 25f, false, "TwistUp", true, muzzleObstruction: obstruction);
                     break;
 
                 case Weapon.Peashooter:
                 default:
                     // Peashooter EX: Mega Peashot (high speed, 25 damage, multi-pierce)
                     CupheadBullet.Spawn(mod, h, pos, dir, BallisticRules.PeashooterExMaxDamage,
-                        BallisticRules.PeashooterExSpeedPixels * k, 30f, false, "Peashooter", true);
+                        BallisticRules.PeashooterExSpeedPixels * k, 30f, false, "Peashooter", true, muzzleObstruction: obstruction);
                     break;
             }
 
             if (mod.Pool.ActiveCount == activeBefore || !mod.Super.ConsumeEXCard()) return;
             mod.Parry?.InterruptByAction();
-            CupheadAudioSystem.PlayEX(WeaponNames[(int)weapon]);
+            lastShot = Time.time;
+            string shotWeapon = WeaponNames[(int)weapon];
+            if (!centered) ShowMuzzle(shotWeapon, pos, dir, true);
+            CupheadAudioSystem.PlayEX(shotWeapon);
             if (mod.EnableDiagnostics.Value) mod.Log("CH_EX_TRIGGERED weapon=" + weapon + " cardsRemaining=" + mod.Super.Cards);
+        }
+
+        private void ShowMuzzle(string shotWeapon, Vector3 point, Vector2 dir, bool ex)
+        {
+            float extent = ex ? ScaleSystem.MuzzleFlashEXWorldSize : ScaleSystem.MuzzleFlashWorldSize;
+            float angle = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
+            mod.Effects.Spawn(point, mod.Atlas.MuzzleFlash(shotWeapon), angle, extent, false);
         }
 
         internal void HandleAttackInput(HeroController h, bool isHeld)

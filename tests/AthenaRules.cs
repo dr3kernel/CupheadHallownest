@@ -49,6 +49,88 @@ static class AthenaRules
         return stream.ToArray();
     }
 
+    static void TestEmission()
+    {
+        foreach (int sign in new[] { -1, 1 })
+        {
+            var forward = MuzzleRules.Resolve(sign, 0, true, false, false, true);
+            var up = MuzzleRules.Resolve(sign, 0.707f, true, false, false, true);
+            var down = MuzzleRules.Resolve(sign, -0.707f, true, false, false, true);
+            Require(forward.Clip == "shoot_forward_fire" && Near(forward.X, 78) && Near(forward.Y, 64) &&
+                    up.Clip == "shoot_diagonal_up_fire" && Near(up.Y, 107) &&
+                    down.Clip == "shoot_diagonal_down_fire" && Near(down.Y, 20) &&
+                    MuzzleRules.FacesRight(sign, sign < 0) == (sign > 0), "three mirrored directional poses " + sign);
+        }
+        var verticalUp = MuzzleRules.Resolve(0, 1, true, false, false, true);
+        var verticalDown = MuzzleRules.Resolve(0, -1, true, false, false, true);
+        Require(verticalUp.Clip == "shoot_up_fire" && Near(verticalUp.X, 27) && Near(verticalUp.Y, 158)
+                && verticalDown.Clip == "shoot_down_fire" && Near(verticalDown.X, 28) && Near(verticalDown.Y, -11)
+                && !MuzzleRules.FacesRight(0, false), "vertical aim uses the grounded pivot and facing");
+        var airUp = MuzzleRules.Resolve(0, 1, false, false, false, false);
+        var airDown = MuzzleRules.Resolve(0, -1, false, false, false, false);
+        Require(Near(airUp.X, 0) && Near(airDown.X, 0) && Near(airUp.Y, 158) && Near(airDown.Y, -11),
+                "airborne vertical muzzle is centered");
+        var running = MuzzleRules.Resolve(1, 0, true, true, false, false);
+        var runningUp = MuzzleRules.Resolve(0.707f, 0.707f, true, true, false, false);
+        var locked = MuzzleRules.Resolve(1, 0, true, true, false, true);
+        Require(running.Running && Near(running.X, 70) && Near(running.Y, 46)
+                && runningUp.Running && Near(runningUp.X, 73)
+                && !locked.Running, "running anchors are distinct and aim lock uses standing art");
+        var duck = MuzzleRules.Resolve(1, 0, true, false, true, false);
+        Require(duck.Clip == "duck_shooting_fire" && Near(duck.X, 102) && Near(duck.Y, 24)
+                && duck.EmissionIndex == 0 && !MuzzleRules.Crouches(true, true, false, true),
+                "crouch emits on the first frame and locked down aim stays available");
+        Require(Near(MuzzleRules.ArtCoordinate(-0.4f, 64, 100), 0.24f) &&
+                Near(MuzzleRules.ArtCoordinate(-40, 64, 1), 24),
+                "sprite-local coordinate preserves feet and pixels per unit");
+        Require(Near(MuzzleRules.PeashooterWidthPixels * 0.01168014f, 0.4905659f) &&
+                Near(MuzzleRules.PeashooterExWidthPixels / MuzzleRules.PeashooterWidthPixels, 2),
+                "Peashooter basic and EX widths use the same visual pixel scale");
+        Require(Near(MuzzleRules.Interpolation(2.01f, 2, 0.02f), 0.5f) &&
+                MuzzleRules.Interpolation(1.99f, 2, 0.02f) == 0 &&
+                MuzzleRules.Interpolation(2.04f, 2, 0.02f) == 1 &&
+                MuzzleRules.Interpolation(2, 2, 0) == 1,
+                "render interpolation clamps between authoritative fixed steps");
+        Require(BallisticRules.IsLowFlatCandidate(0, 0.13f, 0.35f) &&
+                !BallisticRules.IsLowFlatCandidate(0.04f, 0.13f, 0.35f) &&
+                !BallisticRules.IsLowFlatCandidate(0, -0.01f, 0.35f),
+                "low horizontal muzzle is a candidate only above a supporting face");
+    }
+
+    static void TestImpactScopes()
+    {
+        var history = new ImpactHistory(1);
+        Require(history.TryRemember(21) && history.TryRemember(8) && !history.TryRemember(21),
+                "multiple colliders with one target identity dispatch once");
+        history.Clear();
+        Require(history.TryRemember(21), "a later pulse or recycled projectile can use a cleared history");
+        var target = new object();
+        var source = new object();
+        var other = new object();
+        using (new OwnedHitScope<object, object>.Lease(target, source, true))
+        {
+            Require(OwnedHitScope<object, object>.Matches(target, source) &&
+                    !OwnedHitScope<object, object>.Matches(target, other) &&
+                    !OwnedHitScope<object, object>.Matches(other, source) &&
+                    OwnedHitScope<object, object>.IsRapidFor(target), "hit presentation is scoped by source and receiver");
+            try
+            {
+                using (new OwnedHitScope<object, object>.Lease(other, source, false))
+                {
+                    Require(!OwnedHitScope<object, object>.Matches(target, source) &&
+                            !OwnedHitScope<object, object>.IsRapidFor(other), "nested hit owns its own presentation scope");
+                    throw new IOException("fixture");
+                }
+            }
+            catch (IOException) { }
+            Require(OwnedHitScope<object, object>.Matches(target, source), "nested scope restores prior contact");
+        }
+        Require(!OwnedHitScope<object, object>.Matches(target, source), "scope releases the receiver after native dispatch");
+        var budget = new TraceBudget(2);
+        Require(budget.TryTake() && budget.TryTake() && !budget.TryTake() && !budget.TryTake(),
+                "manual trace stops at its fixed allowance");
+    }
+
     static void Main()
     {
         float lob = BallisticRules.LobberAcceleration(Scale);
@@ -58,8 +140,8 @@ static class AthenaRules
         Require(twist > BallisticRules.TwistUpAcceleration(Scale, 0.81f), "Twist-Up respects distinct ramps");
         Require(Near(BallisticRules.TimeToStage(20, 9.8f, 10, 0.02f), 0.01f), "stage boundary splits a fixed tick");
         Require(Near(BallisticRules.RoundaboutReturnMultiplier * 20, 32), "Roundabout return speed");
-        Require(Near(BallisticRules.StandingShotY(0), -0.07f) && Near(BallisticRules.StandingShotY(2), 0.03f)
-                && Near(BallisticRules.StandingShotY(4), -0.07f), "standing muzzle offset repeats");
+        TestEmission();
+        TestImpactScopes();
         Require(BallisticRules.IsFlatStartContact(0, 0, 0, 0.33f, 0.35f), "initial shallow flat contact qualifies");
         Require(!BallisticRules.IsFlatStartContact(0, 0, 0.07f, 0.33f, 0.35f), "ramp does not qualify");
         Require(!BallisticRules.IsFlatStartContact(-0.7f, 0, 0, 0.33f, 0.35f), "descending projectile still strikes floor");

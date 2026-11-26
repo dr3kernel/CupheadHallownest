@@ -6,7 +6,6 @@ namespace CupheadHallownest
     {
         internal const float PeashooterCadence = 0.11f;
         internal const float PeashooterRadius = 0.35f;
-        internal const float PeashooterExtent = 1.25f;
         internal const float PeashooterRange = 30f;
         internal const int PeashooterDamage = 4;
         internal const float RoundaboutReturnMultiplier = 1.6f;
@@ -81,19 +80,13 @@ namespace CupheadHallownest
         internal static float TimeToStage(float speed, float travelled, float threshold, float dt) =>
             speed > 0f ? Math.Min(dt, Math.Max(0f, threshold - travelled) / speed) : dt;
 
+        internal static bool IsLowFlatCandidate(float dx, float clearance, float radius) =>
+            Math.Abs(dx) <= 0.002f && clearance > 0f && clearance < radius - 0.075f;
+
         internal static bool IsFlatStartContact(float shotY, float hitDistance, float surfaceDx, float surfaceDy, float radius) =>
             Math.Abs(shotY) < 0.025f && hitDistance <= 0.005f && Math.Abs(surfaceDx) <= 0.002f &&
             surfaceDy > 0f && surfaceDy >= radius - 0.075f && surfaceDy <= radius + 0.005f;
 
-        internal static float StandingShotY(int index)
-        {
-            switch (index & 3)
-            {
-                case 0: return -0.07f;
-                case 2: return 0.03f;
-                default: return -0.02f;
-            }
-        }
     }
 
     // Distance-based recurring hits apply only to enemy bodies. Keep data with the pooled projectile.

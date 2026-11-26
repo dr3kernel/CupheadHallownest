@@ -159,14 +159,16 @@ namespace CupheadHallownest
                     break;
             }
 
-            if (loopClip != null)
+            if (loopClip == null)
             {
-                instance.firingLoopSource.clip = loopClip;
-                instance.firingLoopSource.Play();
-#if ATHENA_VERIFICATION
-                AthenaProbe.ObserveOriginAudio("fire-loop", loopClip, instance.firingLoopSource.pitch);
-#endif
+                PlayWeaponFire(weapon);
+                return;
             }
+            instance.firingLoopSource.clip = loopClip;
+            instance.firingLoopSource.Play();
+#if ATHENA_VERIFICATION
+            AthenaProbe.ObserveOriginAudio("fire-loop", loopClip, instance.firingLoopSource.pitch);
+#endif
         }
 
         internal static void StopFiringLoop()
@@ -218,6 +220,15 @@ namespace CupheadHallownest
             if (instance == null) return;
             switch (weapon)
             {
+                case "Peashooter":
+                    Play("sfx_player_weapon_peashot_001");
+                    break;
+                case "Spread":
+                    Play("sfx_player_weapon_spread_001");
+                    break;
+                case "Chaser":
+                    Play("sfx_player_weapon_homing_fire_start_001");
+                    break;
                 case "Roundabout":
                     PlayVariation("sfx_player_weapon_boomerang");
                     break;

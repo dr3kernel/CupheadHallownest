@@ -21,7 +21,7 @@ namespace CupheadHallownest
         private bool done, homing, isEX;
         private string weaponName;
         private HealthManager tracked;
-        private Collider2D orbitBody;
+        private Collider2D orbitBody, muzzleObstruction;
         private float orbitAngle;
         private int turretShotsRemaining;
         private float nextTurretShot;
@@ -37,19 +37,19 @@ namespace CupheadHallownest
         private int pierceCount = 1;
         private float radius;
         private float artScale;
+        private Vector3 previousPosition;
+        private float lastFixedTime;
         private AttackContact contact;
-#if ATHENA_VERIFICATION
         private static int nextProjectileId;
-#endif
 
         internal void SetContact(AttackContact value) { contact = value; }
 
-        internal static bool Spawn(ModEntry mod, HeroController owner, Vector3 pos, Vector2 direction, int damage, float speed, float range, bool homing, string weaponName, bool isEX = false, float optionA = 0f, float optionB = 0f)
+        internal static bool Spawn(ModEntry mod, HeroController owner, Vector3 pos, Vector2 direction, int damage, float speed, float range, bool homing, string weaponName, bool isEX = false, float optionA = 0f, float optionB = 0f, Collider2D muzzleObstruction = null)
         {
             var bullet = BulletPool.Instance != null ? BulletPool.Instance.Spawn() : null;
             if (bullet == null) return false;
 
-            bullet.Init(mod, owner, pos, direction, damage, speed, range, homing, weaponName, isEX, optionA, optionB);
+            bullet.Init(mod, owner, pos, direction, damage, speed, range, homing, weaponName, isEX, optionA, optionB, muzzleObstruction);
             return true;
         }
 
@@ -59,7 +59,7 @@ namespace CupheadHallownest
             if (visual != null) renderer = visual.GetComponent<SpriteRenderer>();
         }
 
-        internal void Init(ModEntry modRef, HeroController ownerRef, Vector3 pos, Vector2 dir, int dmg, float spd, float rng, bool home, string wName, bool ex, float optA, float optB)
+        internal void Init(ModEntry modRef, HeroController ownerRef, Vector3 pos, Vector2 dir, int dmg, float spd, float rng, bool home, string wName, bool ex, float optA, float optB, Collider2D obstruction)
         {
             mod = modRef;
             owner = ownerRef;
@@ -77,6 +77,7 @@ namespace CupheadHallownest
             travel = 0f;
             born = Time.time;
             tracked = null;
+            muzzleObstruction = obstruction;
             orbitBody = ex && wName == "Chaser" ? owner.GetComponent<Collider2D>() : null;
             orbitAngle = Mathf.Atan2(direction.y, direction.x);
             turretShotsRemaining = ex && wName == "Crackshot" ? BallisticRules.TurretShots : 0;
@@ -88,7 +89,7 @@ namespace CupheadHallownest
                                wName == "Converge" || wName == "TwistUp" ? int.MaxValue : 1)
                              : wName == "Converge" ? int.MaxValue : 1;
 
-            transform.position = pos;
+            ResetPresentation(pos);
             PointArt(dir);
 
             radius = ex
@@ -98,12 +99,13 @@ namespace CupheadHallownest
                 : ((wName == "Spread" || wName == "Chaser") ? 0.28f :
                    wName == "ChargeFull" ? 0.50f : BallisticRules.PeashooterRadius);
 
+            float pixelScale = mod.Visual?.PixelScale ?? mod.VisualScale;
             float size = ex
-                ? (wName == "Peashooter" ? 2.20f :
+                ? (wName == "Peashooter" ? MuzzleRules.PeashooterExWidthPixels * pixelScale :
                   (wName == "Spread" || wName == "Chaser") ? 0.85f :
                   wName == "ChargeFull" ? BallisticRules.ChargeExExtent : wName == "Lobber" ? 1.40f :
                   wName == "Converge" ? 3.00f : 1.50f)
-                : (wName == "Peashooter" ? BallisticRules.PeashooterExtent :
+                : (wName == "Peashooter" ? MuzzleRules.PeashooterWidthPixels * pixelScale :
                   wName == "Spread" ? 0.50f :
                   wName == "Chaser" ? 0.45f :
                   wName == "Roundabout" ? 0.65f :
@@ -128,15 +130,12 @@ namespace CupheadHallownest
 
             contact.SetPayload(CupheadCombatSystem.CreateHit(owner, damage, ex ? AttackTypes.Spell : AttackTypes.Nail, direction));
 
-            float muzzleSize = ex ? ScaleSystem.MuzzleFlashEXWorldSize : ScaleSystem.MuzzleFlashWorldSize;
-            if (!ex || (wName != "ChargeFull" && wName != "CrackshotHoming"))
-                SpawnEffect(mod.Atlas.MuzzleFlash(wName), muzzleSize, false);
-
+            contact.ProjectileId = ++nextProjectileId;
+            contact.ProjectileWeapon = weaponName;
+            mod.TraceProjectile(contact.ProjectileId, "spawn", wName, ex, renderer, pos, direction, damage, radius, speed, remaining);
             initialDirection = direction;
             velocityVector = initialDirection * speed;
 #if ATHENA_VERIFICATION
-            contact.ProjectileId = ++nextProjectileId;
-            contact.ProjectileWeapon = weaponName;
             AthenaProbe.ObserveProjectile("spawn", contact.ProjectileId, weaponName, isEX, damage, radius, size, remaining,
                 pos, direction, renderer, speed);
 #endif
@@ -152,13 +151,26 @@ namespace CupheadHallownest
 
             try
             {
+                previousPosition = transform.position;
+                lastFixedTime = Time.fixedTime;
                 float age = Time.time - born;
-                if (age > 6f || remaining <= 0f) { End(); return; }
+                if (age > 6f || remaining <= 0f) { End(impactSound: false); return; }
+
+                if (CupheadCombatSystem.IsSolid(muzzleObstruction))
+                {
+                    var hit = CupheadCombatSystem.CreateHit(owner, damage, isEX ? AttackTypes.Spell : AttackTypes.Nail, direction);
+                    CupheadCombatSystem.HitCupheadContact(owner, muzzleObstruction, transform.position, contact, impacts, hit,
+                        !isEX, rapidProjectile: true, weaponDamage: true);
+                    End();
+                    return;
+                }
+                muzzleObstruction = null;
 
                 if (isEX && weaponName == "ChargeFull")
                 {
                     Vector2 center = transform.position;
                     HitArea(center, center, radius);
+                    if (done) return;
                     SpawnEffect(frames, BallisticRules.ChargeExExtent, true);
                     End(false);
                     return;
@@ -166,23 +178,17 @@ namespace CupheadHallownest
                 if (isEX && weaponName == "Converge")
                 {
                     if (age >= BallisticRules.ConvergeExDuration) End(false);
-                    else
-                    {
-                        TickConvergeBeam();
-                        Animate();
-                    }
+                    else TickConvergeBeam();
                     return;
                 }
                 if (orbitBody != null)
                 {
                     TickOrbit(age);
-                    Animate();
                     return;
                 }
                 if (TurretAnchored)
                 {
                     TickTurret();
-                    if (!done) Animate();
                     return;
                 }
 
@@ -215,8 +221,6 @@ namespace CupheadHallownest
                     if (!Sweep(displacement, dt, acceleration, out float elapsed)) return;
                     dt -= elapsed;
                 }
-
-                Animate();
             }
             catch (Exception e)
             {
@@ -224,6 +228,22 @@ namespace CupheadHallownest
                 End(false);
                 activeMod?.Fail(e);
             }
+        }
+
+        private void LateUpdate()
+        {
+            if (done || renderer == null || GameManager.instance == null || GameManager.instance.isPaused) return;
+            float alpha = MuzzleRules.Interpolation(Time.time, lastFixedTime, Time.fixedDeltaTime);
+            renderer.transform.position = Vector3.Lerp(previousPosition, transform.position, alpha);
+            Animate();
+        }
+
+        private void ResetPresentation(Vector3 position)
+        {
+            transform.position = position;
+            previousPosition = position;
+            lastFixedTime = Time.fixedTime;
+            if (renderer != null) renderer.transform.localPosition = Vector3.zero;
         }
 
         private void Animate()
@@ -252,7 +272,10 @@ namespace CupheadHallownest
                 var sample = CastBuffer[i];
                 var collider = sample.collider;
                 if (CupheadCombatSystem.BelongsToHero(collider, owner)) continue;
-                CupheadCombatSystem.HitCupheadContact(owner, collider, sample.point, contact, impacts, hit, false, weaponDamage: true);
+                bool contacted = CupheadCombatSystem.HitCupheadContact(owner, collider, sample.point, contact, impacts, hit,
+                    false, weaponDamage: true);
+                if (done) return;
+                if (contacted) ShowImpact(new Vector3(sample.point.x, sample.point.y, transform.position.z));
                 if (CupheadCombatSystem.IsSolid(collider)) break;
             }
         }
@@ -277,7 +300,7 @@ namespace CupheadHallownest
             orbitBody = null;
             homing = true;
             if (renderer != null && !renderer.enabled)
-                transform.position = hero.transform.position;
+                ResetPresentation(hero.transform.position);
             if (renderer != null) renderer.enabled = true;
         }
 
@@ -305,7 +328,7 @@ namespace CupheadHallownest
                 return;
             nextTurretShot = Time.time + BallisticRules.TurretCadenceSeconds;
             CupheadAudioSystem.PlayEX("Crackshot");
-            if (--turretShotsRemaining == 0) End();
+            if (--turretShotsRemaining == 0) End(impactSound: false);
         }
 
         private bool HitArea(Vector2 center, Vector2 origin, float extent)
@@ -320,8 +343,8 @@ namespace CupheadHallownest
                 if (CupheadCombatSystem.BelongsToHero(col, owner) || !CupheadCombatSystem.HasLineOfSight(origin, col)) continue;
                 Vector2 point = col.ClosestPoint(center);
                 var hit = CupheadCombatSystem.CreateHit(owner, damage, AttackTypes.Spell, (point - origin).normalized);
-                if (CupheadCombatSystem.HitCupheadContact(owner, col, point, contact, impacts, hit, false, weaponDamage: true) && orbitBody != null)
-                    return true;
+                bool contacted = CupheadCombatSystem.HitCupheadContact(owner, col, point, contact, impacts, hit, false, weaponDamage: true);
+                if (done || contacted && orbitBody != null) return true;
             }
             return false;
         }
@@ -343,7 +366,7 @@ namespace CupheadHallownest
             frames = animation;
             animationStart = Time.time;
             if (renderer == null) return;
-            artScale = mod.Atlas.ScaleSequence(frames, size);
+            artScale = key == "Peashooter" ? mod.Atlas.ScaleSequenceWidth(frames, size) : mod.Atlas.ScaleSequence(frames, size);
             renderer.transform.localScale = Vector3.one * artScale;
             SetFrame(frames[0]);
         }
@@ -374,8 +397,9 @@ namespace CupheadHallownest
                 damage = BallisticRules.CrackshotCometDamage;
                 SetAnimation(weaponName, 0.70f);
             }
-#if ATHENA_VERIFICATION
             contact.ProjectileWeapon = weaponName;
+            mod.TraceProjectile(contact.ProjectileId, "second-stage", weaponName, isEX, renderer, transform.position, direction, damage, radius, speed, remaining);
+#if ATHENA_VERIFICATION
             float stageExtent = weaponName == "CrackshotHoming" ? 0.70f : isEX ? 1.50f : 0.65f;
             AthenaProbe.ObserveProjectile("second-stage", contact.ProjectileId, weaponName, isEX, damage, radius,
                 stageExtent, remaining, transform.position, direction, renderer, speed);
@@ -412,13 +436,20 @@ namespace CupheadHallownest
                 var hit = CastBuffer[i];
                 var collider = hit.collider;
                 if (CupheadCombatSystem.BelongsToHero(collider, owner)) continue;
-                if (!TurretDeploying && CupheadCombatSystem.HitCupheadContact(owner, collider, hit.centroid, contact, impacts, hitPayload, !isEX,
-                        rapidProjectile: true, pulses: pulses, distance: travel + hit.distance, spacing: spacing, weaponDamage: true, cyclone: cyclone) &&
-                    --pierceCount <= 0)
+                bool contacted = !TurretDeploying && CupheadCombatSystem.HitCupheadContact(owner, collider, hit.centroid,
+                    contact, impacts, hitPayload, !isEX, rapidProjectile: true, pulses: pulses,
+                    distance: travel + hit.distance, spacing: spacing, weaponDamage: true, cyclone: cyclone);
+                if (done) return false;
+                if (contacted)
                 {
-                    MoveToContact(hit);
-                    End();
-                    return false;
+                    if (--pierceCount <= 0)
+                    {
+                        MoveToContact(hit);
+                        End();
+                        return false;
+                    }
+                    if (!CupheadCombatSystem.IsSolid(collider))
+                        ShowImpact(hit.distance > 0.0001f ? new Vector3(hit.point.x, hit.point.y, transform.position.z) : transform.position);
                 }
                 if (!CupheadCombatSystem.IsSolid(collider)) continue;
 
@@ -455,12 +486,17 @@ namespace CupheadHallownest
                 {
                     var col = OverlapBuffer[j];
                     if (CupheadCombatSystem.BelongsToHero(col, owner)) continue;
-                    if (CupheadCombatSystem.HitCupheadContact(owner, col, start, contact, impacts, hitPayload, !isEX, rapidProjectile: true,
-                            pulses: pulses, distance: travel, spacing: spacing, weaponDamage: true, cyclone: cyclone) && --pierceCount <= 0)
+                    bool contacted = CupheadCombatSystem.HitCupheadContact(owner, col, start, contact, impacts, hitPayload,
+                        !isEX, rapidProjectile: true, pulses: pulses, distance: travel, spacing: spacing,
+                        weaponDamage: true, cyclone: cyclone);
+                    if (done) return false;
+                    if (!contacted) continue;
+                    if (--pierceCount <= 0)
                     {
                         End();
                         return false;
                     }
+                    ShowImpact(transform.position);
                 }
             }
 
@@ -469,7 +505,7 @@ namespace CupheadHallownest
             remaining -= step;
             travel += step;
             if (remaining > 0f) return true;
-            End();
+            End(impactSound: false);
             return false;
         }
 
@@ -482,7 +518,17 @@ namespace CupheadHallownest
             Vector2 surface = hit.collider.ClosestPoint(start);
             float separation = start.y - surface.y;
             if (!BallisticRules.IsFlatStartContact(direction.y, hit.distance, surface.x - start.x, separation, radius))
-                return hit;
+            {
+                // A ducking fingertip sits closer to the floor. Require a flat
+                // supporting face below it before extending the launch clearance.
+                if (!BallisticRules.IsLowFlatCandidate(surface.x - start.x, separation, radius) ||
+                    !CupheadCombatSystem.TryTerrainRay(start, Vector2.down, radius, out var floor) ||
+                    floor.collider != hit.collider || floor.normal.y < 0.999f)
+                    return hit;
+            }
+            // The original-height ray retains short solid steps below the cleared cast.
+            if (CupheadCombatSystem.TryTerrainRay(start, direction, step, out var centerHit) && centerHit.collider == hit.collider)
+                return centerHit;
             Vector2 cleared = start + Vector2.up * (Mathf.Max(0f, radius - separation) + 0.01f);
             int count;
             while ((count = Physics2D.CircleCastNonAlloc(cleared, radius, direction, GrazingBuffer, step, CupheadCombatSystem.TerrainMask))
@@ -515,7 +561,7 @@ namespace CupheadHallownest
             {
                 Vector2 targetDir = ((Vector2)tracked.transform.position - (Vector2)transform.position).normalized;
                 direction = Vector2.MoveTowards(direction, targetDir, 8f * dt).normalized;
-                if (weaponName == "CrackshotHoming") PointArt(direction);
+                PointArt(direction);
             }
         }
 
@@ -545,12 +591,11 @@ namespace CupheadHallownest
         private void SetFrame(Sprite frame)
         {
             renderer.sprite = frame;
-            if (frame != null) renderer.transform.localPosition = Vector3.zero;
         }
 
         private void MoveToContact(RaycastHit2D hit)
         {
-            if (hit.distance > 0.0001f && hit.point != Vector2.zero)
+            if (hit.distance > 0.0001f)
                 transform.position = new Vector3(hit.point.x, hit.point.y, transform.position.z);
         }
 
@@ -559,17 +604,20 @@ namespace CupheadHallownest
             mod.Effects.Spawn(transform.position, sequence, transform.rotation.eulerAngles.z, size, impact);
         }
 
-        private void End(bool effect = true)
+        private void ShowImpact(Vector3 point, bool playSound = true)
+        {
+            float extent = isEX ? ScaleSystem.ImpactExplosionEXWorldSize : ScaleSystem.ImpactSparkWorldSize;
+            Sprite[] sequence = mod.Atlas.ImpactEffect(weaponName, isEX && weaponName != "CrackshotHoming");
+            mod.Effects.Spawn(point, sequence, transform.rotation.eulerAngles.z, extent, true);
+            if (playSound) CupheadAudioSystem.PlayImpact(weaponName, isEX);
+        }
+
+        private void End(bool effect = true, bool impactSound = true)
         {
             if (done) return;
             done = true;
 
-            if (effect && mod != null && mod.Atlas != null)
-            {
-                float impactSize = isEX ? ScaleSystem.ImpactExplosionEXWorldSize : ScaleSystem.ImpactSparkWorldSize;
-                SpawnEffect(mod.Atlas.ImpactEffect(weaponName, isEX && weaponName != "CrackshotHoming"), impactSize, true);
-                CupheadAudioSystem.PlayImpact(weaponName, isEX);
-            }
+            if (effect && mod != null && mod.Atlas != null) ShowImpact(transform.position, impactSound);
 
             if (BulletPool.Instance != null)
             {
@@ -587,9 +635,19 @@ namespace CupheadHallownest
             owner = null;
             mod = null;
             tracked = null;
-            orbitBody = null;
+            orbitBody = muzzleObstruction = null;
             frames = null;
-            if (renderer != null) renderer.sprite = null;
+            contact.ProjectileId = 0;
+            contact.ProjectileWeapon = null;
+            previousPosition = Vector3.zero;
+            lastFixedTime = 0f;
+            if (renderer != null)
+            {
+                renderer.sprite = null;
+                renderer.enabled = false;
+                renderer.transform.localPosition = Vector3.zero;
+                renderer.transform.localScale = Vector3.one;
+            }
         }
 
         internal static void ClearAll()

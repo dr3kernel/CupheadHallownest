@@ -12,7 +12,7 @@ namespace CupheadHallownest
         internal string DlcError { get; private set; }
         private readonly Dictionary<string, Sprite> sprites = new Dictionary<string, Sprite>(StringComparer.Ordinal);
         private readonly Dictionary<string, Sprite[]> sequences = new Dictionary<string, Sprite[]>(StringComparer.Ordinal);
-        private readonly Dictionary<Sprite[], float> sequenceExtents = new Dictionary<Sprite[], float>();
+        private readonly Dictionary<Sprite[], Vector2> sequenceBounds = new Dictionary<Sprite[], Vector2>();
         private readonly HashSet<string> missingSequences = new HashSet<string>(StringComparer.Ordinal);
         private readonly Dictionary<string, Sprite[]> normalProjectiles = new Dictionary<string, Sprite[]>(StringComparer.Ordinal);
         private readonly Dictionary<string, Sprite[]> exProjectiles = new Dictionary<string, Sprite[]>(StringComparer.Ordinal);
@@ -120,19 +120,23 @@ namespace CupheadHallownest
                 return null;
             }
 
-            float extent = 0.01f;
+            Vector2 bounds = new Vector2(0.01f, 0.01f);
             foreach (var frame in result)
             {
-                if (frame == null) continue;
-                Vector3 size = frame.bounds.size;
-                extent = Mathf.Max(extent, Mathf.Max(size.x, size.y));
+                if (frame != null) bounds = Vector2.Max(bounds, (Vector2)frame.bounds.size);
             }
             sequences.Add(prefix, result);
-            sequenceExtents.Add(result, extent);
+            sequenceBounds.Add(result, bounds);
             return result;
         }
 
-        internal float ScaleSequence(Sprite[] frames, float worldSize) => worldSize / sequenceExtents[frames];
+        internal float ScaleSequence(Sprite[] frames, float worldSize)
+        {
+            var bounds = sequenceBounds[frames];
+            return worldSize / Mathf.Max(bounds.x, bounds.y);
+        }
+
+        internal float ScaleSequenceWidth(Sprite[] frames, float worldWidth) => worldWidth / sequenceBounds[frames].x;
 
         private void WarmProjectiles()
         {
@@ -207,7 +211,7 @@ namespace CupheadHallownest
         {
             switch (weapon)
             {
-                case "Peashooter": return TrySequence("weapon_peashot_spark");
+                case "Peashooter": return TrySequence("weapon_peashot_muzzle") ?? TrySequence("weapon_peashot_spark");
                 case "Spread": return TrySequence("weapon_spread_spark");
                 case "Chaser": return TrySequence("weapon_homing_spark");
                 case "Roundabout": return TrySequence("weapon_roundabout_spark");
@@ -241,7 +245,7 @@ namespace CupheadHallownest
             }
             switch (weapon)
             {
-                case "Peashooter": return TrySequence("weapon_peashot_death");
+                case "Peashooter": return TrySequence("weapon_peashot_hit") ?? TrySequence("weapon_peashot_death");
                 case "Spread": return TrySequence("spread_small_death");
                 case "Chaser": return TrySequence("weapon_homing_death");
                 case "Roundabout": return TrySequence("roundabout_death");
@@ -273,7 +277,7 @@ namespace CupheadHallownest
             bundles.Clear();
             sprites.Clear();
             sequences.Clear();
-            sequenceExtents.Clear();
+            sequenceBounds.Clear();
             missingSequences.Clear();
             normalProjectiles.Clear();
             exProjectiles.Clear();

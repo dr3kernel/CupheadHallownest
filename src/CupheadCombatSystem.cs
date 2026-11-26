@@ -4,6 +4,7 @@ using HarmonyLib;
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
 using UnityEngine;
+using HitScope = CupheadHallownest.OwnedHitScope<object, UnityEngine.GameObject>;
 
 namespace CupheadHallownest
 {
@@ -12,10 +13,8 @@ namespace CupheadHallownest
     {
         internal readonly Collider2D Collider;
         internal readonly PlayMakerFSM Fsm;
-#if ATHENA_VERIFICATION
         internal int ProjectileId;
         internal string ProjectileWeapon;
-#endif
         internal readonly List<PlayMakerFSM> CandidateFsms = new List<PlayMakerFSM>(4);
         private readonly FsmFloat direction = new FsmFloat("direction");
         private readonly FsmInt attackType = new FsmInt("attackType");
@@ -58,29 +57,6 @@ namespace CupheadHallownest
                    found.FsmVariables.FindFsmInt("damageDealt") == damage &&
                    found.FsmVariables.FindFsmFloat("magnitudeMult") == magnitude &&
                    found.FsmVariables.FindFsmBool("Ignore Invuln") == ignore;
-        }
-    }
-
-    internal sealed class ImpactHistory
-    {
-        private int[] identities;
-        private int count;
-
-        internal ImpactHistory(int capacity) { identities = new int[capacity]; }
-
-        internal void Clear() { count = 0; }
-
-        internal bool Contains(int identity)
-        {
-            for (int i = 0; i < count; i++)
-                if (identities[i] == identity) return true;
-            return false;
-        }
-
-        internal void Add(int identity)
-        {
-            if (count == identities.Length) Array.Resize(ref identities, count * 2);
-            identities[count++] = identity;
         }
     }
 
@@ -139,6 +115,22 @@ namespace CupheadHallownest
             return Physics2D.Linecast(start, end, TerrainFilter, SightHit) == 0;
         }
 
+        internal static Vector3 ClipMuzzle(Vector2 bodyCenter, Vector3 muzzle, out Collider2D obstruction)
+        {
+            obstruction = null;
+            if (Physics2D.Linecast(bodyCenter, (Vector2)muzzle, TerrainFilter, SightHit) == 0) return muzzle;
+            var hit = SightHit[0];
+            obstruction = hit.collider;
+            return new Vector3(hit.point.x, hit.point.y, muzzle.z);
+        }
+
+        internal static bool TryTerrainRay(Vector2 start, Vector2 direction, float distance, out RaycastHit2D hit)
+        {
+            bool found = Physics2D.Raycast(start, direction, TerrainFilter, SightHit, distance) > 0;
+            hit = found ? SightHit[0] : default;
+            return found;
+        }
+
         internal static HitInstance CreateHit(HeroController hero, int damage, AttackTypes type, Vector2 direction)
         {
             return new HitInstance
@@ -159,23 +151,14 @@ namespace CupheadHallownest
                                                 bool rapidProjectile = false, PeashooterExPulses pulses = null,
                                                 float distance = 0f, float spacing = 0f, bool weaponDamage = false, CycloneHits cyclone = null)
         {
-            bool previousPresentation = ProjectileHitPresentation.Active;
-            var previousRapid = ProjectileHitPresentation.RapidReceiver;
             try
             {
-                ProjectileHitPresentation.Active = true;
-                ProjectileHitPresentation.RapidReceiver = null;
                 return HitTarget(hero, col, position, contact, history, hit, buildMeter, rapidProjectile, pulses, distance, spacing, weaponDamage, cyclone);
             }
             catch (Exception ex)
             {
                 UnityEngine.Debug.LogWarning($"[CupheadHallownest] HitTarget presentation warning: {ex}");
                 return false;
-            }
-            finally
-            {
-                ProjectileHitPresentation.RapidReceiver = previousRapid;
-                ProjectileHitPresentation.Active = previousPresentation;
             }
         }
 
@@ -215,14 +198,17 @@ namespace CupheadHallownest
                 }
                 else
                 {
-                    if (history.Contains(identity)) return false;
-                    history.Add(identity);
+                    if (!history.TryRemember(identity)) return false;
                 }
                 int before = health != null ? health.hp : 0;
                 var charms = health != null && weaponDamage ? ModEntry.Instance?.Charms : null;
                 int remainder = 0;
                 if (charms?.HasWeaponPenalty == true)
                     hit.DamageDealt = charms.WeaponDamage(hit.DamageDealt, out remainder);
+                var mod = ModEntry.Instance;
+                bool manualTrace = (breakable != null || health != null) && mod?.TryTraceContact() == true;
+                bool traceInvincible = manualTrace && health != null && health.IsInvincible;
+                string traceTarget = manualTrace ? targetComp.name : null;
 #if ATHENA_VERIFICATION
                 bool recordProjectile = health != null && contact.ProjectileWeapon != null;
                 bool wasInvincible = recordProjectile && health.IsInvincible;
@@ -232,16 +218,22 @@ namespace CupheadHallownest
                 UnityEngine.Bounds breakableBounds = observeBreakable ? col.bounds : default;
 #endif
 
-                if (rapidProjectile)
-                    ProjectileHitPresentation.RapidReceiver = targetComp as HealthManager;
-
-                if (responder != null) responder.Hit(hit);
-                else health.Hit(hit);
+                using (new HitScope.Lease(targetComp, hit.Source, rapidProjectile && targetComp is HealthManager))
+                {
+                    if (responder != null) responder.Hit(hit);
+                    else health.Hit(hit);
+                }
 
                 if (health != null && health.hp < before)
                 {
                     if (charms?.HasWeaponPenalty == true) charms.CommitWeaponDamage(remainder);
                     if (buildMeter) ModEntry.Instance?.Super?.AddMeter(BallisticRules.MeterForWeaponDamage(before, health.hp));
+                }
+                if (manualTrace)
+                {
+                    bool broken = breakable != null && BreakableIsBroken != null && BreakableIsBroken(breakable);
+                    bool removed = col == null || !col.isActiveAndEnabled;
+                    mod.Log($"ORIGIN_CONTACT frame={Time.frameCount} projectile={contact.ProjectileId} target={identity} name={traceTarget} attack={hit.AttackType} hpBefore={before} hpAfter={(health != null ? health.hp : before)} invincibleBefore={traceInvincible} broken={broken} colliderRemoved={removed}");
                 }
 #if ATHENA_VERIFICATION
                 AthenaProbe.ObserveResponder(targetComp, hit.AttackType, before, health != null ? health.hp : before);
@@ -267,10 +259,17 @@ namespace CupheadHallownest
                 Trigger(col.GetComponentInParent<BridgeLever>(), col, contactPosition, contact, history, hit))
                 return true;
 
-            if (TriggerDamageFsm(col, contactPosition, contact, history, hit)) return true;
-
             var rock = col.GetComponentInParent<GeoRock>();
-            if (rock == null || !rock.isActiveAndEnabled || history.Contains(rock.GetInstanceID())) return false;
+            if (rock == null) return TriggerDamageFsm(col, contactPosition, contact, history, hit);
+            int rockId = rock.GetInstanceID();
+            if (history.Contains(rockId)) return false;
+            return HitGeoRock(rock, contact, history) ||
+                TriggerDamageFsm(col, contactPosition, contact, history, hit, rockId);
+        }
+
+        private static bool HitGeoRock(GeoRock rock, AttackContact contact, ImpactHistory history)
+        {
+            if (!rock.isActiveAndEnabled) return false;
             var fsm = rock.GetComponent<PlayMakerFSM>();
             var state = fsm != null && fsm.isActiveAndEnabled ? fsm.Fsm.ActiveState : null;
             var hits = state != null ? fsm.FsmVariables.FindFsmInt("Hits") : null;
@@ -281,14 +280,18 @@ namespace CupheadHallownest
             {
                 if (transition.EventName != "HIT") continue;
                 history.Add(rock.GetInstanceID());
+                int before = hits.Value;
                 fsm.SendEvent("HIT");
+                var mod = ModEntry.Instance;
+                if (mod?.TryTraceContact() == true)
+                    mod.Log($"ORIGIN_GEO frame={Time.frameCount} projectile={contact.ProjectileId} hitsBefore={before} hitsAfter={hits.Value}");
                 return true;
             }
             return false;
         }
 
         private static bool TriggerDamageFsm(Collider2D collider, Vector2 position, AttackContact contact,
-                                             ImpactHistory history, HitInstance hit)
+                                             ImpactHistory history, HitInstance hit, int entityId = 0)
         {
             var machines = contact.CandidateFsms;
             try
@@ -300,7 +303,8 @@ namespace CupheadHallownest
                     {
                         if (fsm == null || !fsm.isActiveAndEnabled) continue;
                         var state = fsm.Fsm.ActiveState;
-                        if (state == null || history.Contains(fsm.GetInstanceID())) continue;
+                        int identity = entityId != 0 ? entityId : fsm.GetInstanceID();
+                        if (state == null || history.Contains(identity)) continue;
                         foreach (var action in state.Actions)
                         {
                             if (!(action is ReceivedDamage damage) || !damage.Enabled || damage.sendEvent == null ||
@@ -308,7 +312,7 @@ namespace CupheadHallownest
                             var tag = damage.collideTag;
                             if (tag != null && !tag.IsNone && !string.IsNullOrEmpty(tag.Value) && tag.Value != "Nail Attack")
                                 continue;
-                            history.Add(fsm.GetInstanceID());
+                            history.Add(identity);
                             var carrier = contact.Collider.transform;
                             var original = carrier.position;
                             try
@@ -346,6 +350,9 @@ namespace CupheadHallownest
                 NativeTrigger<T>.Activated == null || NativeTrigger<T>.Activated(target)) return false;
             int identity = target.GetInstanceID();
             if (history.Contains(identity)) return false;
+            var mod = ModEntry.Instance;
+            bool manualTrace = mod?.TryTraceContact() == true;
+            string traceTarget = manualTrace ? target.name : null;
 #if ATHENA_VERIFICATION
             var targetName = target.gameObject.name;
             var targetBounds = targetCollider.bounds;
@@ -365,13 +372,15 @@ namespace CupheadHallownest
             }
 
             bool activated = target != null && NativeTrigger<T>.Activated(target);
-#if ATHENA_VERIFICATION
             bool removed = targetCollider == null || !targetCollider.isActiveAndEnabled;
+            if (manualTrace)
+                mod.Log($"ORIGIN_OBSTACLE frame={Time.frameCount} projectile={contact.ProjectileId} target={identity} name={traceTarget} contract={typeof(T).Name} activated={activated} colliderRemoved={removed}");
+#if ATHENA_VERIFICATION
             string evidence = activated ? "trigger.activated" : removed ? "collider.disabled" : "none";
             AthenaProbe.ObserveBreakable(typeof(T).Name, targetName, identity, targetBounds,
                 hit.AttackType, contact.HasNativeContract(), evidence, false, activated || removed);
 #endif
-            if (target != null && !activated) return false;
+            if (target != null && !activated && !removed) return false;
             history.Add(identity);
             return true;
         }

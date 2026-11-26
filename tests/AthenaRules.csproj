@@ -4,6 +4,11 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="Presentation/**" />
+    <Compile Include="../src/MuzzleRules.cs" Link="MuzzleRules.cs" />
+    <Compile Include="../src/ImpactHistory.cs" Link="ImpactHistory.cs" />
+    <Compile Include="../src/OwnedHitScope.cs" Link="OwnedHitScope.cs" />
+    <Compile Include="../src/TraceBudget.cs" Link="TraceBudget.cs" />
     <Compile Include="../src/BallisticRules.cs" Link="BallisticRules.cs" />
     <Compile Include="../src/CupheadMotor.cs" Link="CupheadMotor.cs" />
     <Compile Include="../src/CupheadParryEngine.cs" Link="CupheadParryEngine.cs" />

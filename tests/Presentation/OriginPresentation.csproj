@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <LangVersion>7.3</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Lib.Harmony" Version="2.3.3" />
+    <Compile Include="../../src/OwnedHitScope.cs" Link="OwnedHitScope.cs" />
+    <Compile Include="../../src/ProjectileHitPresentation.cs" Link="ProjectileHitPresentation.cs" />
+  </ItemGroup>
+</Project>

@@ -46,8 +46,6 @@ namespace CupheadHallownest
 
         internal CupheadWeaponSystem Weapons { get; private set; }
         internal bool Shooting => Weapons?.Shooting == true;
-        internal float LastShot => Weapons?.LastShot ?? -100f;
-        internal Vector2 LastShotDirection => Weapons?.LastShotDirection ?? Vector2.zero;
         internal bool IsAimLocked => Inputs != null && Inputs.IsAimLocked;
 
         internal float MotionScale => Mathf.Clamp(SpatialScale.Value, 0.005f, 0.05f);
@@ -57,6 +55,11 @@ namespace CupheadHallownest
         private Harmony harmony;
         private bool ready;
         private Scene lastScene;
+        private ConfigEntry<bool> traceManualCombat;
+        private readonly TraceBudget emissionSamples = new TraceBudget(96);
+        private readonly TraceBudget projectileSamples = new TraceBudget(192);
+        private readonly TraceBudget contactSamples = new TraceBudget(144);
+        private readonly TraceBudget parrySamples = new TraceBudget(64);
 
         public enum Weapon { Peashooter, Spread, Chaser, Roundabout, Lobber, Charge, Crackshot, Converge, TwistUp }
         public Weapon CurrentWeapon => Weapons?.CurrentWeapon ?? Weapon.Peashooter;
@@ -82,6 +85,8 @@ namespace CupheadHallownest
                 VisualSize = Config.Bind("OriginalVisual", "SizeMultiplier", 1f, "Scale multiplier for Cuphead sprite visual.");
                 VisualY = Config.Bind("OriginalVisual", "VerticalOffset", 0f, "Vertical offset in world units.");
                 EnableHUD = Config.Bind("UI", "EnableHUD", true, "Show on-screen Cuphead weapon and card status.");
+                traceManualCombat = Config.Bind("Debug", "TraceManualCombat", false,
+                    "Write bounded observations to the normal plugin log. Does not automate inputs or access save files.");
                 EnableDiagnostics = Config.Bind("Debug", "EnableDiagnostics", false, "Enable verbose projectile and hit logs in console.");
                 CupheadGamepadModifier = Config.Bind("Input", "CupheadGamepadModifier", KeyCode.JoystickButton9,
                     "Hold this button with Cast, Dream Nail or Super Dash to use the Cuphead action after unlocking the native ability.");
@@ -234,6 +239,13 @@ namespace CupheadHallownest
             Parry?.ResetScene();
             Host?.RestoreGravity();
             Super?.CancelSuper("hero changed");
+            if (hero != null && hero != h)
+            {
+                Charms?.ReleaseHealthBonus();
+                Pool?.DespawnAll();
+                FXPool?.DespawnAll();
+                if (UI != null) { Destroy(UI); UI = null; }
+            }
             if (Visual != null) Visual.Dispose();
             hero = h;
             Host = new HollowKnightHostAdapter(this, h);
@@ -287,6 +299,35 @@ namespace CupheadHallownest
             if (EnableDiagnostics.Value) Logger.LogInfo("CH_HIT " + target + " weapon=" + weaponName + " hp=" + before + "->" + after);
         }
 
+        internal void TraceEmission(string pose, int index, Sprite sprite, Vector3 muzzle, Vector2 direction, float pixels, bool presented)
+        {
+            if (!TraceAllowed(emissionSamples)) return;
+            Logger.LogInfo(FormattableString.Invariant(
+                $"ORIGIN_EMISSION scene={lastScene.name} frame={Time.frameCount} pose={pose} index={index} presented={presented} sprite={sprite.name} ppu={sprite.pixelsPerUnit:F4} scalePerPixel={pixels:F5} pivotX={sprite.pivot.x:F2} pivotY={sprite.pivot.y:F2} muzzleX={muzzle.x:F4} muzzleY={muzzle.y:F4} aimX={direction.x:F3} aimY={direction.y:F3}"));
+        }
+
+        internal void TraceProjectile(int id, string stage, string weapon, bool ex, SpriteRenderer art, Vector3 position,
+                                     Vector2 direction, int damage, float radius, float speed, float range)
+        {
+            if (!TraceAllowed(projectileSamples)) return;
+            var sprite = art != null ? art.sprite : null;
+            Vector3 size = sprite != null ? sprite.bounds.size : Vector3.zero;
+            Vector3 scale = art != null ? art.transform.lossyScale : Vector3.zero;
+            Logger.LogInfo(FormattableString.Invariant(
+                $"ORIGIN_PROJECTILE scene={lastScene.name} frame={Time.frameCount} time={Time.time:F4} id={id} stage={stage} weapon={weapon} ex={ex} x={position.x:F4} y={position.y:F4} aimX={direction.x:F3} aimY={direction.y:F3} width={Mathf.Abs(size.x * scale.x):F4} height={Mathf.Abs(size.y * scale.y):F4} damage={damage} radius={radius:F4} speed={speed:F3} range={range:F3} sprite={sprite?.name}"));
+        }
+
+        internal bool TryTraceContact() => TraceAllowed(contactSamples);
+
+        internal void TraceParry(string phase, Vector2 center, Vector3 feet, float radius, float velocity, bool native)
+        {
+            if (!TraceAllowed(parrySamples)) return;
+            Logger.LogInfo(FormattableString.Invariant(
+                $"ORIGIN_PARRY scene={lastScene.name} frame={Time.frameCount} phase={phase} centerX={center.x:F4} centerY={center.y:F4} feetY={feet.y:F4} radius={radius:F4} velocityY={velocity:F4} native={native}"));
+        }
+
+        private bool TraceAllowed(TraceBudget budget) => traceManualCombat?.Value == true && budget.TryTake();
+
         internal void BlockCharge(HeroController h)
         {
             ChargeTimer(h) = 0f;
@@ -320,7 +361,8 @@ namespace CupheadHallownest
 
         internal void OnHeroSpawned(HeroController h)
         {
-            if (h == null || !ready || !isActiveAndEnabled) return;
+            if (h == null || !ready || !isActiveAndEnabled || manuallyDisabled ||
+                h.cState == null || !Gameplay(h)) return;
             Attach(h);
             Active = true;
             Logger.LogInfo("CH_HERO_SPAWNED_ATTACH " + h.name);

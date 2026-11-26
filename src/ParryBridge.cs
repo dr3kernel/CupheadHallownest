@@ -325,6 +325,9 @@ namespace CupheadHallownest
 #if ATHENA_VERIFICATION
             AthenaProbe.ObserveParry(attemptId, "hit", phase, targetName, after - before);
 #endif
+            mod.TraceParry(whetstone ? "whetstone" : "contact", parryCenter,
+                mod.Visual != null ? mod.Visual.VisualFeet : hero.transform.position, ParryRadius,
+                motion != null ? motion.velocity.y : 0f, target.Shroom != null);
             BeginHitStop(whetstone);
             mod.ParryLog("SUCCESS_HIT target=" + targetName);
         }
@@ -350,6 +353,8 @@ namespace CupheadHallownest
                 motion.velocity = new Vector2(motion.velocity.x, ParryRules.BounceVelocity(mod.MotionScale));
             }
             hero.ResetAirMoves();
+            mod.TraceParry("bounce", ParryCenter, mod.Visual != null ? mod.Visual.VisualFeet : hero.transform.position,
+                ParryRadius, motion != null ? motion.velocity.y : 0f, shroom != null);
 #if ATHENA_VERIFICATION
             bounceFixedTime = Time.fixedTime;
             bounceDeadline = Time.time + ParryRules.WindowSeconds;
