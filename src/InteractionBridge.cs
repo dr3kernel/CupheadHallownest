@@ -209,7 +209,7 @@ namespace CupheadHallownest
                 string hitName = recordProjectile ? health.name : null;
                 bool observeBreakable = breakable != null;
                 string breakableName = observeBreakable ? breakable.gameObject.name : null;
-                Bounds breakableBounds = observeBreakable ? col.bounds : default;
+                UnityEngine.Bounds breakableBounds = observeBreakable ? col.bounds : default;
 #endif
 
                 if (rapidProjectile)
