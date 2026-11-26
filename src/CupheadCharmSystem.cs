@@ -21,7 +21,7 @@ namespace CupheadHallownest
     {
         private readonly ModEntry mod;
         private CupheadCharm activeCharm = CupheadCharm.SmokeBomb; // Default to signature Smoke Bomb
-        private int parryCounter = 0;
+        private HeartRingParries heartRing;
         private int bonusHpApplied;
         private PlayerData bonusProfile;
         private bool healthSuspended;
@@ -48,7 +48,7 @@ namespace CupheadHallownest
 
         internal void ResetScene()
         {
-            parryCounter = 0;
+            heartRing.Reset();
             whetstone.Reset();
         }
 
@@ -165,21 +165,25 @@ namespace CupheadHallownest
         internal bool CanUseWhetstone(bool enemy) => whetstone.CanStrike(HasWhetstone, enemy);
         internal bool ConsumeWhetstone(bool acceptedEnemyHit) => whetstone.Consume(HasWhetstone, acceptedEnemyHit);
 
-        internal void OnParrySuccess(HeroController hero)
+        internal ParryReward ClaimParryReward(HeroController hero, CupheadParryEngine attempt)
         {
-            if (hero == null) return;
-            // Count only successful parries with Heart Ring equipped.
-            if (HasHeartRing && parryCounter < 6)
+            if (!ModEntry.Applies(hero) || !attempt.TryClaimContactReward()) return default;
+
+            var reward = heartRing.Decide(HasHeartRing);
+            if (reward.Heal)
             {
-                parryCounter++;
-                if (ParryRules.HeartRingHeals(parryCounter))
-                {
-                    hero.AddHealth(1);
-                    CupheadAudioSystem.Play("sfx_player_health_up");
-                    if (mod.EnableDiagnostics.Value) mod.Log("CH_HEART_RING_HEAL parry=" + parryCounter);
-                }
+                hero.AddHealth(1);
+                CupheadAudioSystem.Play("sfx_player_health_up");
+                if (mod.EnableDiagnostics.Value) mod.Log("CH_HEART_RING_HEAL parry=" + heartRing.Count);
             }
 
+            var super = mod.Super;
+            if (reward.Meter <= 0f || super == null) return reward;
+            float before = super.Meter;
+            super.AddMeter(reward.Meter);
+            float gained = super.Meter - before;
+            if (gained > 0f) CupheadAudioSystem.PlayParryMeter(super.Meter >= 100f);
+            return new ParryReward(false, gained);
         }
 
         internal bool HasWeaponPenalty => HasHeart || HasTwinHeart;

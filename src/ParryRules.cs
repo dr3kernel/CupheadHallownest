@@ -118,6 +118,33 @@ namespace CupheadHallownest
         internal void Reset() { used = false; }
     }
 
+    internal struct HeartRingParries
+    {
+        internal int Count { get; private set; }
+
+        internal ParryReward Decide(bool equipped)
+        {
+            if (!equipped || Count >= 6) return new ParryReward(false, ParryRules.MeterPerContact);
+            Count++;
+            return new ParryReward(ParryRules.HeartRingHeals(Count), 0);
+        }
+
+        internal void Reset() { Count = 0; }
+    }
+
+    internal readonly struct ParryReward
+    {
+        internal readonly bool Heal;
+        internal bool SuppressNormalSpark => Heal;
+        internal readonly float Meter;
+
+        internal ParryReward(bool heal, float meter)
+        {
+            Heal = heal;
+            Meter = meter;
+        }
+    }
+
     internal static class ParryRules
     {
         internal const float WindowSeconds = 0.20f;

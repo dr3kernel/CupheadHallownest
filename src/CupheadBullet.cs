@@ -667,14 +667,19 @@ namespace CupheadHallownest
     internal sealed class VisualFX : MonoBehaviour
     {
         private SpriteRenderer sr;
+        private int poolLayer, poolOrder;
         private Sprite[] frames;
         private float birth;
         private float duration;
         private bool realClock;
+        private CupheadAnimationSystem attachment;
+        internal ParryEffectKind ParryKind { get; private set; }
 
         internal void InitComponent(SpriteRenderer renderer)
         {
             sr = renderer;
+            poolLayer = sr.sortingLayerID;
+            poolOrder = sr.sortingOrder;
         }
 
 #if ATHENA_VERIFICATION
@@ -682,12 +687,16 @@ namespace CupheadHallownest
         private bool isImpact, reportProjectile;
 #endif
 
-        internal void Activate(Sprite[] fxFrames, float scale, float worldSize, bool impact, bool unscaled, bool projectile)
+        internal void Activate(Sprite[] fxFrames, float scale, float worldSize, bool impact, bool unscaled, bool projectile,
+                               ParryEffectKind parry, CupheadAnimationSystem visual)
         {
             frames = fxFrames;
+            ParryKind = parry;
+            attachment = visual;
+            if (attachment != null) FollowAttachment();
             realClock = unscaled;
             birth = realClock ? Time.unscaledTime : Time.time;
-            duration = frames.Length / 24f;
+            duration = ParryArt.Duration(frames.Length);
             transform.localScale = Vector3.one * scale;
 #if ATHENA_VERIFICATION
             expectedExtent = worldSize;
@@ -712,11 +721,39 @@ namespace CupheadHallownest
         internal void Release()
         {
             frames = null;
-            if (sr != null) sr.sprite = null;
+            attachment = null;
+            ParryKind = ParryEffectKind.None;
+            if (sr != null)
+            {
+                sr.sprite = null;
+                sr.flipX = false;
+                sr.sortingLayerID = poolLayer;
+                sr.sortingOrder = poolOrder;
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if (attachment == null) return;
+            if (!attachment.HasRenderer)
+            {
+                VisualFXPool.Instance?.Despawn(this);
+                return;
+            }
+            FollowAttachment();
+        }
+
+        private void FollowAttachment()
+        {
+            transform.position = attachment.ParryVisualCenter;
+            sr.flipX = !attachment.FacingRight;
+            sr.sortingLayerID = attachment.SortingLayerId;
+            sr.sortingOrder = attachment.SortingOrder + 1;
         }
 
         private void Update()
         {
+            if (frames == null) return;
             float age = (realClock ? Time.unscaledTime : Time.time) - birth;
             if (age >= duration)
             {
@@ -724,7 +761,7 @@ namespace CupheadHallownest
                 return;
             }
 
-            int frame = Mathf.Min(frames.Length - 1, (int)(age * 24f));
+            int frame = Mathf.Min(frames.Length - 1, (int)(age * ParryArt.FramesPerSecond));
             if (frame != lastFrame) SetFrame(frame);
         }
     }

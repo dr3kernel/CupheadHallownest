@@ -83,6 +83,25 @@ namespace CupheadHallownest
             }
         }
 
+        internal Sprite TryExact(string name) => sprites.TryGetValue(name, out Sprite frame) ? frame : null;
+
+        internal Sprite[] ReadParryFrames(string prefix, int count, List<string> missing)
+        {
+            var frames = new Sprite[count];
+            bool complete = true;
+            for (int index = 0; index < count; index++)
+            {
+                string name = ParryArt.FrameName(prefix, index);
+                frames[index] = TryExact(name);
+                if (frames[index] != null) continue;
+                complete = false;
+                missing.Add(name);
+            }
+            if (!complete) return null;
+            MeasureSequence(frames);
+            return frames;
+        }
+
         internal Sprite Exact(string name)
         {
             if (sprites.TryGetValue(name, out var result) && result != null) return result;
@@ -120,21 +139,28 @@ namespace CupheadHallownest
                 return null;
             }
 
-            Vector2 bounds = new Vector2(0.01f, 0.01f);
-            foreach (var frame in result)
-            {
-                if (frame != null) bounds = Vector2.Max(bounds, (Vector2)frame.bounds.size);
-            }
             sequences.Add(prefix, result);
-            sequenceBounds.Add(result, bounds);
+            MeasureSequence(result);
             return result;
         }
 
-        internal float ScaleSequence(Sprite[] frames, float worldSize)
+        private void MeasureSequence(Sprite[] frames)
+        {
+            Vector2 bounds = new Vector2(0.01f, 0.01f);
+            foreach (var frame in frames)
+            {
+                if (frame != null) bounds = Vector2.Max(bounds, (Vector2)frame.bounds.size);
+            }
+            sequenceBounds.Add(frames, bounds);
+        }
+
+        internal float SequenceExtent(Sprite[] frames)
         {
             var bounds = sequenceBounds[frames];
-            return worldSize / Mathf.Max(bounds.x, bounds.y);
+            return Mathf.Max(bounds.x, bounds.y);
         }
+
+        internal float ScaleSequence(Sprite[] frames, float worldSize) => worldSize / SequenceExtent(frames);
 
         internal float ScaleSequenceWidth(Sprite[] frames, float worldWidth) => worldWidth / sequenceBounds[frames].x;
 

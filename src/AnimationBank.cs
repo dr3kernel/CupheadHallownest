@@ -34,6 +34,8 @@ namespace CupheadHallownest
 
         private readonly Dictionary<string, Clip> clips = new Dictionary<string, Clip>(StringComparer.Ordinal);
         internal int Count => clips.Count;
+        internal Sprite[] PinkParryFrames { get; private set; }
+        internal string ParrySpriteDiagnostic { get; private set; }
 
         internal AnimationBank(OriginalAtlas atlas)
         {
@@ -168,10 +170,7 @@ namespace CupheadHallownest
                 new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f, 0.25f, 0.2917f, 0.3333f, 0.375f, 0.4167f },
                 new string[] { "cuphead_aim_diagonal_down_0001", "cuphead_aim_diagonal_down_0002", "cuphead_aim_diagonal_down_0003", "cuphead_aim_diagonal_down_0004", "cuphead_aim_diagonal_down_0005", "cuphead_aim_diagonal_down_0005", "cuphead_aim_diagonal_down_0004", "cuphead_aim_diagonal_down_0003", "cuphead_aim_diagonal_down_0002", "cuphead_aim_diagonal_down_0001", "cuphead_aim_diagonal_down_0001" });
 
-            // PARRY
-            Add(atlas, "parry", 0.2667f, false,
-                new float[] { 0.0f, 0.0333f, 0.0667f, 0.1f, 0.1333f, 0.1667f, 0.2f, 0.2333f },
-                new string[] { "cuphead_parry_0001", "cuphead_parry_0002", "cuphead_parry_0003", "cuphead_parry_0004", "cuphead_parry_0005", "cuphead_parry_0006", "cuphead_parry_0007", "cuphead_parry_0008" });
+            AddParry(atlas);
 
             // SUPER I: BEAM (24 FPS, 41 frames)
             try
@@ -233,6 +232,33 @@ namespace CupheadHallownest
                 clips.Add("death_legacy", new Clip(ghost, ghostTimes, ghost.Length / 12f, false));
             }
             catch { }
+        }
+
+        private void AddParry(OriginalAtlas atlas)
+        {
+            var frames = new Sprite[ParryArt.PoseFrames];
+            var pink = new Sprite[frames.Length];
+            var times = new float[frames.Length];
+            var issues = new List<string>();
+            for (int index = 0; index < frames.Length; index++)
+            {
+                string baseName = ParryArt.FrameName(ParryArt.PosePrefix, index);
+                string pinkName = ParryArt.FrameName(ParryArt.PinkPrefix, index);
+                var normal = frames[index] = atlas.Exact(baseName);
+                var variant = atlas.TryExact(pinkName);
+                if (variant == null) issues.Add(pinkName + " missing");
+                else if (ParryArt.CompatiblePair(normal.rect.width, normal.rect.height, normal.pivot.x, normal.pivot.y,
+                                                normal.pixelsPerUnit, variant.rect.width, variant.rect.height,
+                                                variant.pivot.x, variant.pivot.y, variant.pixelsPerUnit))
+                    pink[index] = variant;
+                else issues.Add(pinkName + " incompatible rect, pivot or PPU");
+                string axePose = ParryArt.FrameName("ch_charm_parry_attack_", index);
+                if (atlas.TryExact(axePose) == null) issues.Add(axePose + " missing (optional action art)");
+                times[index] = ParryArt.Duration(index);
+            }
+            clips.Add("parry", new Clip(frames, times, ParryArt.Duration(frames.Length), false));
+            PinkParryFrames = pink;
+            ParrySpriteDiagnostic = string.Join(", ", issues);
         }
 
         private void Add(OriginalAtlas atlas, string name, float duration, bool loop, float[] times, string[] names)

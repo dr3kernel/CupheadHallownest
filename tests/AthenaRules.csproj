@@ -12,6 +12,11 @@
     <Compile Include="../src/BallisticRules.cs" Link="BallisticRules.cs" />
     <Compile Include="../src/CupheadMotor.cs" Link="CupheadMotor.cs" />
     <Compile Include="../src/CupheadParryEngine.cs" Link="CupheadParryEngine.cs" />
+    <None Include="../PARRY_SPRITE_MAPPING.json" Link="PARRY_SPRITE_MAPPING.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../PARRY_ANIMATION_TIMELINE.json" Link="PARRY_ANIMATION_TIMELINE.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../PARRY_PREFAB_REFERENCE.json" Link="PARRY_PREFAB_REFERENCE.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../PARRY_EFFECTS_REFERENCE.json" Link="PARRY_EFFECTS_REFERENCE.json" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="../src/ParryPresentationRules.cs" Link="ParryPresentationRules.cs" />
     <Compile Include="../src/ParryRules.cs" Link="ParryRules.cs" />
     <Compile Include="../src/WavPcm16.cs" Link="WavPcm16.cs" />
   </ItemGroup>

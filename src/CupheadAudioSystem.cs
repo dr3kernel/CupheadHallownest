@@ -354,10 +354,23 @@ namespace CupheadHallownest
             Play(DamageClips[Mathf.Clamp(remainingMasks, 1, DamageClips.Length) - 1]);
         }
 
+        internal string MissingParryClips()
+        {
+            string[] expected =
+            {
+                "sfx_player_parry_slap_01", "sfx_player_parry_slap_02",
+                "sfx_player_parry_axe_01", "sfx_player_parry_axe_02", "sfx_player_parry_axe_03",
+                "sfx_player_parry_power_increment_p1", "sfx_player_parry_power_up_hit_01",
+                "sfx_player_parry_power_up_hit_02", "sfx_player_parry_power_up_full", "sfx_player_health_up"
+            };
+            return string.Join(", ", expected.Where(name => !loadedClips.ContainsKey(name)));
+        }
+
         internal static void PlayParryMeter(bool full)
         {
             if (full && TryPlayVariation("sfx_player_parry_power_up_full")) return;
-            Play("sfx_player_parry_power_increment_p1");
+            if (!TryPlayVariation("sfx_player_parry_power_increment_p1"))
+                PlayVariation("sfx_player_parry_power_up_hit");
         }
 
         internal static void Play(string clipName, float volumeMultiplier = 1f)

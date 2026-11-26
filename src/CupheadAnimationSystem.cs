@@ -18,6 +18,14 @@ namespace CupheadHallownest
         private readonly float feetInSprite;
         internal float PixelScale { get; }
         internal Vector3 VisualFeet => child.transform.TransformPoint(0f, feetInSprite, 0f);
+        internal Vector3 ParryVisualCenter => VisualFeet + Vector3.up * ParryGeometry.CenterHeight(PixelScale);
+        internal bool FacingRight { get; private set; }
+        internal bool HasRenderer => child != null && replacement != null;
+        internal int SortingLayerId => replacement.sortingLayerID;
+        internal int SortingOrder => replacement.sortingOrder;
+
+        private readonly ParryFrameLatch parryFrame = new ParryFrameLatch();
+        private readonly AnimationBank.Clip parryClip;
 
         private string state;
         private AnimationBank.Clip clip;
@@ -43,6 +51,7 @@ namespace CupheadHallownest
         {
             hero = h;
             mod = m;
+            parryClip = m.Animations.Get("parry");
             body = h.GetComponent<Rigidbody2D>();
             animCtrl = h.GetComponent<HeroAnimationController>();
             original = h.GetComponent<MeshRenderer>();
@@ -123,6 +132,7 @@ namespace CupheadHallownest
 
         public void PlayCustomState(string customClipName, bool repeats)
         {
+            if (parryFrame.Frozen) return;
             ResetEmission();
             customStateActive = true;
             customStateName = customClipName;
@@ -143,22 +153,37 @@ namespace CupheadHallownest
             return name != null && name.StartsWith("run", StringComparison.Ordinal);
         }
 
-        internal void SetParryPinkFlash(bool enable)
+        internal void HoldParryFrame()
         {
-            if (replacement != null)
-            {
-                replacement.color = enable ? new Color(1f, 0.45f, 0.78f, 1f) : Color.white;
-            }
+            int index = state == "parry" ? parryClip.SampleIndex(elapsed) : 0;
+            parryFrame.Hold(index, FacingRight);
+            PresentFrame(clip.Sample(elapsed));
+            mod.TraceParryFrame("freeze", index, replacement.sprite, FacingRight);
+        }
+
+        internal void ReleaseParryFrame()
+        {
+            if (!parryFrame.Frozen) return;
+            parryFrame.Release();
+            if (!HasRenderer) return;
+            PresentFrame(clip.Sample(elapsed));
+            mod.TraceParryFrame("release", clip.SampleIndex(elapsed), replacement.sprite, FacingRight);
         }
 
         internal void RestartParryPose()
         {
-            if (state == "parry") SetState("parry", false, true);
+            if (!customStateActive) SetState("parry", false, true);
+        }
+
+        private void PresentFrame(Sprite sprite)
+        {
+            Sprite frame = parryFrame.Select(sprite, mod.Animations.PinkParryFrames, parryClip.Frames);
+            if (replacement.sprite != frame) replacement.sprite = frame;
         }
 
         private void SetState(string name, bool repeats, bool restart = false)
         {
-            if (name == state && loop == repeats && !restart) return;
+            if (parryFrame.Frozen || (name == state && loop == repeats && !restart)) return;
 
             bool preserve = RunState(state) && RunState(name) && clip != null;
             float oldPhase = preserve ? Mathf.Repeat(elapsed, clip.Duration) / clip.Duration : 0f;
@@ -177,7 +202,7 @@ namespace CupheadHallownest
             elapsed = oldPhase * clip.Duration;
             if (clip.Frames != null && clip.Frames.Length > 0)
             {
-                replacement.sprite = clip.Sample(elapsed);
+                PresentFrame(clip.Sample(elapsed));
             }
 
             if (++stateChanges <= 100 || stateChanges % 50 == 0)
@@ -191,7 +216,7 @@ namespace CupheadHallownest
             muzzle = default;
             heading = direction;
             var s = hero.cState;
-            if (customStateActive || s == null || s.dashing || s.shadowDashing || s.superDashing ||
+            if (parryFrame.Frozen || customStateActive || s == null || s.dashing || s.shadowDashing || s.superDashing ||
                 s.wallSliding || s.swimming || s.inAcid || s.focusing ||
                 (state == "hard_land" || state == "powerup") && elapsed < clip.Duration)
                 return false;
@@ -210,7 +235,7 @@ namespace CupheadHallownest
             emissionFrame = Time.frameCount;
             fireUntil = Time.time + (firePose.Running ? 0.0833f : firingClip.Duration);
             fireDirection = heading;
-            if (!parryOwnsPose) replacement.sprite = sprite;
+            if (!parryOwnsPose) PresentFrame(sprite);
             UpdateTransformAndVisibility(s, heading);
             // The atlas stores pivots in sprite-local coordinates. The renderer's
             // world transform already includes the calibrated scale, VisualY and crouch.
@@ -245,6 +270,13 @@ namespace CupheadHallownest
             var s = hero.cState;
             if (s == null) return;
 
+            if (parryFrame.Frozen)
+            {
+                PresentFrame(clip.Sample(elapsed));
+                UpdateTransformAndVisibility(s, Vector2.zero);
+                return;
+            }
+
             bool paused = GameManager.instance == null || GameManager.instance.isPaused;
 
             if (!paused && clip != null && (emissionFrame != Time.frameCount || state == "parry"))
@@ -256,8 +288,7 @@ namespace CupheadHallownest
 
             if (customStateActive)
             {
-                Sprite customSprite = clip.Sample(elapsed);
-                if (replacement.sprite != customSprite) replacement.sprite = customSprite;
+                PresentFrame(clip.Sample(elapsed));
                 UpdateTransformAndVisibility(s, ModEntry.Aim(hero));
                 return;
             }
@@ -386,8 +417,7 @@ namespace CupheadHallownest
                 SetState("idle", true);
             }
 
-            Sprite next = clip.Sample(elapsed);
-            if (replacement.sprite != next) replacement.sprite = next;
+            PresentFrame(clip.Sample(elapsed));
 
             UpdateTransformAndVisibility(s, direction);
         }
@@ -408,7 +438,8 @@ namespace CupheadHallownest
             // Facing direction: align with shot direction if shooting or locked, else facingRight
             bool faceRight = mod.Shooting || mod.IsAimLocked || emissionFrame == Time.frameCount || Time.time < fireUntil
                 ? MuzzleRules.FacesRight(direction.x, s.facingRight) : s.facingRight;
-            replacement.flipX = faceRight == (parent.x < 0f);
+            FacingRight = parryFrame.Frozen ? parryFrame.FacingRight : faceRight;
+            replacement.flipX = ParryArt.RendererFlipX(FacingRight, parent.x < 0f);
 
             if (original.sortingLayerID != 0)
             {
@@ -421,7 +452,8 @@ namespace CupheadHallownest
             replacement.enabled = visible;
             SuppressHostRenderer();
 #if ATHENA_VERIFICATION
-            AthenaProbe.ObserveOriginVisual(state, clip.SampleIndex(elapsed), replacement);
+            AthenaProbe.ObserveOriginVisual(parryFrame.Frozen ? "parry" : state,
+                parryFrame.Frozen ? parryFrame.FrozenIndex : clip.SampleIndex(elapsed), replacement);
 #endif
 
             if (lastVisible != visible)
@@ -438,6 +470,7 @@ namespace CupheadHallownest
 
         public void Dispose()
         {
+            parryFrame.Release();
             if (original != null) original.forceRenderingOff = originalForceRenderingOff;
             if (child != null)
             {

@@ -33,6 +33,8 @@ namespace CupheadHallownest
         internal CupheadCharmSystem Charms;
 
         internal ConfigEntry<float> VisualSize, VisualY, ParryRadiusWorld;
+        internal ConfigEntry<ParryGeometryProfile> ParryGeometryMode;
+        internal ConfigEntry<ParryAuraVariant> ParryAura;
         internal ConfigEntry<bool> SourceMovement, SourceJumpHold, OriginGravity, TraceOriginFrames;
         internal ConfigEntry<bool> AutoActivate;
         internal ConfigEntry<bool> EnableDiagnostics;
@@ -53,7 +55,7 @@ namespace CupheadHallownest
 
         private HeroController hero;
         private Harmony harmony;
-        private bool ready;
+        private bool ready, wasPaused;
         private Scene lastScene;
         private ConfigEntry<bool> traceManualCombat;
         private readonly TraceBudget emissionSamples = new TraceBudget(96);
@@ -81,7 +83,11 @@ namespace CupheadHallownest
                 OriginGravity = Config.Bind("Movement", "OriginGravity", false, "Enable the documented normalized free-air gravity profile for comparison. Ordinary progression defaults to native gravity.");
                 TraceOriginFrames = Config.Bind("Debug", "TraceOriginFrames", false, "Record each physics/render frame in the verification build.");
                 ParryRadiusWorld = Config.Bind("Combat", "ParryRadiusWorld", 1.60f,
-                    "Hollow Knight parry radius calibrated for this port. Use measured local values for comparison.");
+                    "Legacy world-space radius for adapted targets, or for all targets in Compatibility mode.");
+                ParryGeometryMode = Config.Bind("Combat", "ParryGeometry", ParryGeometryProfile.OriginWithProgression,
+                    "OriginWithProgression uses the original geometry for marked targets, P. Turret and Whetstone. Compatibility keeps legacy geometry. Original uses visual geometry for every target.");
+                ParryAura = Config.Bind("OriginalVisual", "ParryAuraVariant", ParryAuraVariant.Disabled,
+                    "Select A or B after verifying clip 101 in the local resources. Disabled when the two-frame binding is unknown.");
                 VisualSize = Config.Bind("OriginalVisual", "SizeMultiplier", 1f, "Scale multiplier for Cuphead sprite visual.");
                 VisualY = Config.Bind("OriginalVisual", "VerticalOffset", 0f, "Vertical offset in world units.");
                 EnableHUD = Config.Bind("UI", "EnableHUD", true, "Show on-screen Cuphead weapon and card status.");
@@ -105,10 +111,14 @@ namespace CupheadHallownest
                 // 2. Initialize Audio Manager (with 173 pre-decoded in-memory clips)
                 Audio = new CupheadAudioSystem(assetRoot);
                 Logger.LogInfo("CH_AUDIO_LOADED");
+                string missingParryClips = Audio.MissingParryClips();
+                if (!string.IsNullOrEmpty(missingParryClips)) Logger.LogWarning("CH_PARRY_AUDIO " + missingParryClips);
 
                 // 3. Initialize Animation Bank
                 Animations = new AnimationBank(Atlas);
                 Logger.LogInfo("CH_ANIMATIONS_LOADED clips=" + Animations.Count);
+                if (!string.IsNullOrEmpty(Animations.ParrySpriteDiagnostic))
+                    Logger.LogWarning("CH_PARRY_SPRITES " + Animations.ParrySpriteDiagnostic);
 
                 // 4. Initialize Object Pools for Projectiles and Visual FX
                 Pool = new BulletPool();
@@ -116,7 +126,7 @@ namespace CupheadHallownest
                 Weapons = new CupheadWeaponSystem(this);
                 Effects = new CupheadEffectsSystem(Atlas, FXPool);
                 if (!string.IsNullOrEmpty(Effects.MissingParryAssets))
-                    Logger.LogWarning("Missing local Parry FX sequences: " + Effects.MissingParryAssets);
+                    Logger.LogWarning("CH_PARRY_FX " + Effects.MissingParryAssets);
                 var contact = new GameObject("CH_SuperContact");
                 contact.transform.SetParent(transform, false);
                 SuperContact = new AttackContact(contact);
@@ -206,10 +216,13 @@ namespace CupheadHallownest
 
                 if (GameManager.instance != null && GameManager.instance.isPaused)
                 {
+                    if (!wasPaused) Parry?.CancelHitStop();
+                    wasPaused = true;
                     Weapons.Suspend();
                     Host?.RestoreGravity();
                     return;
                 }
+                wasPaused = false;
 
                 var current = HeroController.SilentInstance;
                 if (current == null || (Gameplay != null && !Gameplay(current)))
@@ -319,11 +332,18 @@ namespace CupheadHallownest
 
         internal bool TryTraceContact() => TraceAllowed(contactSamples);
 
-        internal void TraceParry(string phase, Vector2 center, Vector3 feet, float radius, float velocity, bool native)
+        internal void TraceParry(string phase, Vector2 center, Vector3 feet, float radius, float velocity, ParryTargetKind target, ParryReward reward)
         {
             if (!TraceAllowed(parrySamples)) return;
             Logger.LogInfo(FormattableString.Invariant(
-                $"ORIGIN_PARRY scene={lastScene.name} frame={Time.frameCount} phase={phase} centerX={center.x:F4} centerY={center.y:F4} feetY={feet.y:F4} radius={radius:F4} velocityY={velocity:F4} native={native}"));
+                $"ORIGIN_PARRY scene={lastScene.name} frame={Time.frameCount} phase={phase} centerX={center.x:F4} centerY={center.y:F4} feetY={feet.y:F4} radius={radius:F4} velocityY={velocity:F4} native={target == ParryTargetKind.NativeShroom} target={target} heal={reward.Heal} meter={reward.Meter:F2} profile={ParryGeometryMode.Value}"));
+        }
+
+        internal void TraceParryFrame(string phase, int index, Sprite sprite, bool facingRight)
+        {
+            if (TraceAllowed(parrySamples))
+                Logger.LogInfo(FormattableString.Invariant(
+                    $"ORIGIN_PARRY_FRAME frame={Time.frameCount} real={Time.realtimeSinceStartupAsDouble:F5} phase={phase} index={index} sprite={sprite?.name} facingRight={facingRight}"));
         }
 
         private bool TraceAllowed(TraceBudget budget) => traceManualCombat?.Value == true && budget.TryTake();
@@ -376,6 +396,7 @@ namespace CupheadHallownest
             Super = null;
             Charms?.ReleaseHealthBonus();
             Active = false;
+            wasPaused = false;
             Weapons?.Reset();
             if (Pool != null) Pool.DespawnAll();
             if (FXPool != null) FXPool.DespawnAll();

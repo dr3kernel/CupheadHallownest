@@ -9,11 +9,12 @@ namespace CupheadHallownest
         private ParryAttempt attempt;
         private ParryHitStop hitStop;
         private ParryInput replay;
-        private bool recoveryPending;
+        private bool recoveryPending, rewardClaimed;
 
         internal bool ManualWindow => attempt.Active;
         internal bool CanCheckContact => attempt.Active || attempt.SugarArmed;
         internal bool IsFrozen => hitStop.Active;
+        internal bool RecoveryPending => recoveryPending;
         internal bool NativeReplayPending => (replay & (ParryInput.Jump | ParryInput.Dash)) != 0;
         internal ParryInput ReplayMask => replay;
         internal bool HasReplay => replay != ParryInput.None;
@@ -33,8 +34,19 @@ namespace CupheadHallownest
         {
             if (IsFrozen || recoveryPending) return ParryOutcome.Pending;
             var outcome = attempt.Poll(now, contact);
-            if (outcome == ParryOutcome.Hit) recoveryPending = true;
+            if (outcome == ParryOutcome.Hit)
+            {
+                recoveryPending = true;
+                rewardClaimed = false;
+            }
             return outcome;
+        }
+
+        internal bool TryClaimContactReward()
+        {
+            if (!recoveryPending || rewardClaimed) return false;
+            rewardClaimed = true;
+            return true;
         }
 
         internal bool TryBeginFreeze(double now, bool whetstone)
@@ -73,7 +85,7 @@ namespace CupheadHallownest
         internal void CancelRecovery()
         {
             hitStop.Cancel();
-            recoveryPending = false;
+            recoveryPending = rewardClaimed = false;
             replay = ParryInput.None;
         }
 

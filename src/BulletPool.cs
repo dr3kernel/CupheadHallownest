@@ -175,7 +175,9 @@ namespace CupheadHallownest
             return fx;
         }
 
-        internal void Spawn(Vector3 pos, Sprite[] fxFrames, float angle, float scale, float worldSize, bool impact, bool unscaled, string origin)
+        internal void Spawn(Vector3 pos, Sprite[] fxFrames, float angle, float scale, float worldSize, bool impact,
+                            bool unscaled, string origin, ParryEffectKind parry = ParryEffectKind.None,
+                            CupheadAnimationSystem attachment = null)
         {
             if (fxFrames == null || fxFrames.Length == 0) return;
 
@@ -197,7 +199,7 @@ namespace CupheadHallownest
             fx.transform.position = pos;
             fx.transform.rotation = Quaternion.Euler(0, 0, angle);
             fx.gameObject.SetActive(true);
-            fx.Activate(fxFrames, scale, worldSize, impact, unscaled, origin == "projectile");
+            fx.Activate(fxFrames, scale, worldSize, impact, unscaled, origin == "projectile", parry, attachment);
 #if ATHENA_VERIFICATION
             AthenaProbe.ObserveOriginEffect(origin, fxFrames[0], pos, worldSize);
 #endif
@@ -216,6 +218,22 @@ namespace CupheadHallownest
                 fx.transform.localPosition = Vector3.zero;
                 fx.transform.localRotation = Quaternion.identity;
                 available.Enqueue(fx);
+            }
+        }
+
+        internal void DespawnParry(bool auraOnly)
+        {
+            int count = 0;
+            foreach (var fx in active)
+            {
+                if (fx != null && fx.ParryKind != ParryEffectKind.None &&
+                    (!auraOnly || fx.ParryKind == ParryEffectKind.Aura))
+                    recycle[count++] = fx;
+            }
+            for (int i = 0; i < count; i++)
+            {
+                Despawn(recycle[i]);
+                recycle[i] = null;
             }
         }
 

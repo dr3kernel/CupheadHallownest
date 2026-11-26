@@ -1,21 +1,27 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace CupheadHallownest
 {
+    internal enum ParryEffectKind { None, Spark, Aura }
+
     internal sealed class CupheadEffectsSystem : System.IDisposable
     {
         private readonly OriginalAtlas atlas;
         private readonly VisualFXPool pool;
-        private readonly Sprite[] slap, axe, jumpDust, dashDust, ghost;
+        private readonly Sprite[] slap, axe, auraA, auraB, jumpDust, dashDust, ghost;
         private readonly SpriteRenderer ghostRenderer;
 
         internal CupheadEffectsSystem(OriginalAtlas atlas, VisualFXPool pool)
         {
             this.atlas = atlas;
             this.pool = pool;
-            slap = atlas.TrySequence("player_parry_slap_spark") ?? atlas.TrySequence("cuphead_slap_spark");
-            axe = atlas.TrySequence("player_parry_axe_spark") ?? atlas.TrySequence("ch_charm_parry_attack_spark")
-                ?? atlas.TrySequence("mm_charm_parry_attack_spark");
+            var missing = new List<string>();
+            slap = atlas.ReadParryFrames(ParryArt.SlapPrefix, ParryArt.SlapFrames, missing);
+            axe = atlas.ReadParryFrames(ParryArt.AxePrefix, ParryArt.AxeFrames, missing);
+            auraA = atlas.ReadParryFrames(ParryArt.AuraA, ParryArt.AuraFrames, missing);
+            auraB = atlas.ReadParryFrames(ParryArt.AuraB, ParryArt.AuraFrames, missing);
+            MissingParryAssets = string.Join(", ", missing);
             jumpDust = atlas.TrySequence("player_jump_dust");
             dashDust = atlas.TrySequence("player_dash_dust");
             ghost = atlas.TrySequence("ch_superIII") ?? atlas.TrySequence("cuphead_ghost");
@@ -30,13 +36,28 @@ namespace CupheadHallownest
             go.SetActive(false);
         }
 
-        internal string MissingParryAssets =>
-            (slap == null ? "slap " : "") + (axe == null ? "axe" : "");
+        internal string MissingParryAssets { get; }
 
-        internal void Parry(Vector3 point, bool whetstone)
+        internal void ParrySpark(Vector3 targetOrigin, Vector3 contactPoint, bool whetstone, bool suppressSlap)
         {
-            Spawn(point, whetstone ? axe ?? slap : slap, 0f, ScaleSystem.ImpactSparkWorldSize, true, true, "parry");
+            Sprite[] frames = whetstone ? axe : suppressSlap ? null : slap;
+            if (frames == null) return;
+            float size = ScaleSystem.ImpactSparkWorldSize;
+            pool.Spawn(whetstone ? contactPoint : targetOrigin, frames, 0f, atlas.ScaleSequence(frames, size),
+                size, true, true, whetstone ? "parry-axe" : "parry-slap", ParryEffectKind.Spark);
         }
+
+        internal void ParryAura(CupheadAnimationSystem visual, ParryAuraVariant variant)
+        {
+            var frames = variant == ParryAuraVariant.A ? auraA : variant == ParryAuraVariant.B ? auraB : null;
+            if (frames == null || visual == null || !visual.HasRenderer) return;
+            pool.DespawnParry(auraOnly: true);
+            float scale = visual.PixelScale * frames[0].pixelsPerUnit;
+            pool.Spawn(visual.ParryVisualCenter, frames, 0f, scale, atlas.SequenceExtent(frames) * scale,
+                false, false, "parry-aura", ParryEffectKind.Aura, visual);
+        }
+
+        internal void CancelParryEffects(bool auraOnly = false) => pool.DespawnParry(auraOnly);
 
         internal void GroundJump(Vector3 point)
         {
