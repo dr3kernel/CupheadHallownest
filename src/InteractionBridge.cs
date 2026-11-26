@@ -86,6 +86,9 @@ namespace CupheadHallownest
 
     internal static class InteractionBridge
     {
+        private static readonly AccessTools.FieldRef<Breakable, bool> BreakableIsBroken =
+            AccessTools.FieldRefAccess<Breakable, bool>("isBroken");
+
         internal const int TerrainMask = (1 << 8) | (1 << 25);
         private static readonly RaycastHit2D[] SightHit = new RaycastHit2D[1];
         private static readonly ContactFilter2D TerrainFilter = new ContactFilter2D
@@ -159,6 +162,11 @@ namespace CupheadHallownest
                 ProjectileHitPresentation.RapidReceiver = null;
                 return HitTarget(hero, col, position, contact, history, hit, buildMeter, rapidProjectile);
             }
+            catch (Exception ex)
+            {
+                UnityEngine.Debug.LogWarning($"[CupheadHallownest] HitTarget presentation warning: {ex}");
+                return false;
+            }
             finally
             {
                 ProjectileHitPresentation.RapidReceiver = previousRapid;
@@ -183,6 +191,9 @@ namespace CupheadHallownest
                 Component targetComp = (Component)responder ?? (Component)health;
                 if (targetComp is Behaviour b && !b.isActiveAndEnabled) return false;
 
+                // If target is an already-broken Breakable, ignore so projectile passes cleanly
+                if (targetComp is Breakable bk && BreakableIsBroken != null && BreakableIsBroken(bk)) return false;
+
                 int identity = health != null ? health.GetInstanceID() : targetComp.GetInstanceID();
                 if (history.Contains(identity)) return false;
                 history.Add(identity);
@@ -203,6 +214,11 @@ namespace CupheadHallownest
                     ModEntry.Instance.Super?.AddMeter(1.5f);
 #if ATHENA_VERIFICATION
                 AthenaProbe.ObserveResponder(targetComp, hit.AttackType, before, health != null ? health.hp : before);
+                if (targetComp is Breakable)
+                {
+                    AthenaProbe.ObserveBreakable("Breakable", targetComp.gameObject.name, identity, col.bounds,
+                                                 hit.AttackType, true);
+                }
                 if (recordProjectile)
                     AthenaProbe.ObserveProjectileHit(contact.ProjectileWeapon, contact.ProjectileId, hitName, identity,
                         hit.AttackType, before, health.hp, wasInvincible);

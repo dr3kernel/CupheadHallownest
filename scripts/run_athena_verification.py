@@ -21,7 +21,7 @@ EXCEPTIONS = re.compile(
     r"\[(?:Error|Fatal)\s*:|\b(?:Crash!!!|StackOverflowError)\b",
     re.IGNORECASE,
 )
-OBSTACLES = {"BreakableObject", "BreakablePoleSimple"}
+OBSTACLES = {"Breakable", "BreakableObject", "BreakablePoleSimple"}
 SANDBOX_ROOT = Path(r"C:\Athena")
 EXPECTED_FIELDS = {
     "session": 2, "hero": 12, "obstacle": 8, "fixture": 1, "assert": 2,

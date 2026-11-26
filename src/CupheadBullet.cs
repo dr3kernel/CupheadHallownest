@@ -291,6 +291,22 @@ namespace CupheadHallownest
                 return false;
             }
 
+            if (count == 0 && step > 0f)
+            {
+                int overlapCount = Physics2D.OverlapCircleNonAlloc(start, radius, OverlapBuffer, BulletCollisionMask);
+                for (int j = 0; j < overlapCount; j++)
+                {
+                    var col = OverlapBuffer[j];
+                    if (InteractionBridge.BelongsToHero(col, owner)) continue;
+                    if (InteractionBridge.HitCupheadContact(owner, col, start, contact, impacts, hitPayload, !isEX, rapidProjectile: true) &&
+                        --pierceCount <= 0)
+                    {
+                        End();
+                        return false;
+                    }
+                }
+            }
+
             velocityVector.y += acceleration * dt;
             transform.position += (Vector3)(direction * step);
             remaining -= step;
@@ -370,7 +386,8 @@ namespace CupheadHallownest
 
         private void MoveToContact(RaycastHit2D hit)
         {
-            transform.position = new Vector3(hit.point.x, hit.point.y, transform.position.z);
+            if (hit.distance > 0.0001f && hit.point != Vector2.zero)
+                transform.position = new Vector3(hit.point.x, hit.point.y, transform.position.z);
         }
 
         private void SpawnEffect(Sprite[] sequence, float size, bool impact)
