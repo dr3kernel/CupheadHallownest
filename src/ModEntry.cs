@@ -641,6 +641,7 @@ namespace CupheadHallownest
         {
             Super?.CancelSuper(why);
             Super = null;
+            Charms?.ReleaseHealthBonus();
             Active = false;
             charging = false;
             AudioManager.StopFiringLoop();

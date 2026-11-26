@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using HarmonyLib;
 
 namespace CupheadHallownest
 {
@@ -21,7 +22,9 @@ namespace CupheadHallownest
         private readonly ModEntry mod;
         private CupheadCharm activeCharm = CupheadCharm.SmokeBomb; // Default to signature Smoke Bomb
         private int parryCounter = 0;
-        private int bonusHpApplied = 0;
+        private int bonusHpApplied;
+        private PlayerData bonusProfile;
+        private bool healthSuspended;
 
         internal CupheadCharm ActiveCharm => activeCharm;
 
@@ -69,33 +72,82 @@ namespace CupheadHallownest
                 mod.Super.AddMeter(0.40f * Time.deltaTime);
             }
 
-            // Heart & Twin Heart HP adjustments (safe: no full health cheat)
-            var pd = PlayerData.instance;
-            if (pd != null)
+            if (healthSuspended) return;
+            var profile = hero.playerData;
+            if (profile != bonusProfile)
             {
-                int targetBonusHp = HasTwinHeart ? 2 : (HasHeart ? 1 : 0);
-                if (targetBonusHp != bonusHpApplied)
+                ReleaseHealthBonus();
+                bonusProfile = profile;
+            }
+
+            if (profile == null) return;
+            int desired = HasTwinHeart ? 2 : HasHeart ? 1 : 0;
+            int delta = desired - bonusHpApplied;
+            if (delta == 0) return;
+            bonusHpApplied = desired;
+            ApplyHealthDelta(profile, delta);
+            if (GameManager.instance != null && GameManager.instance.ui != null)
+                PlayMakerFSM.BroadcastEvent("UPDATE BLUE HEALTH");
+        }
+
+        private static void ApplyHealthDelta(PlayerData profile, int delta)
+        {
+            profile.maxHealth = Math.Max(1, profile.maxHealth + delta);
+            if (profile.health > 0)
+                profile.health = Math.Min(profile.health + Math.Max(0, delta), profile.maxHealth);
+        }
+
+        internal void ReleaseHealthBonus()
+        {
+            if (bonusProfile != null && bonusHpApplied != 0)
+                ApplyHealthDelta(bonusProfile, -bonusHpApplied);
+            bonusProfile = null;
+            bonusHpApplied = 0;
+        }
+
+        internal struct HealthScope
+        {
+            private readonly CharmManager manager;
+            private readonly PlayerData profile;
+            private readonly int health, previousHealth, bonus;
+
+            internal HealthScope(CharmManager manager, PlayerData profile, int bonus)
+            {
+                this.manager = manager;
+                this.profile = profile;
+                this.bonus = bonus;
+                health = profile.health;
+                previousHealth = profile.prevHealth;
+                manager.healthSuspended = true;
+                manager.bonusHpApplied = 0;
+                ApplyHealthDelta(profile, -bonus);
+                profile.prevHealth = Math.Min(profile.prevHealth, profile.maxHealth);
+            }
+
+            internal void Restore(bool recomputed)
+            {
+                if (manager == null) return;
+                manager.healthSuspended = false;
+                if (manager.bonusProfile != profile) return;
+
+                manager.bonusHpApplied = bonus;
+                if (recomputed)
                 {
-                    int diff = targetBonusHp - bonusHpApplied;
-                    bonusHpApplied = targetBonusHp;
-
-                    pd.maxHealthBase += diff;
-                    pd.maxHealth += diff;
-                    if (diff > 0)
-                    {
-                        pd.health = Mathf.Min(pd.health + diff, pd.maxHealth);
-                    }
-                    else
-                    {
-                        pd.health = Mathf.Clamp(pd.health, 1, pd.maxHealth);
-                    }
-
-                    if (GameManager.instance != null && GameManager.instance.ui != null)
-                    {
-                        PlayMakerFSM.BroadcastEvent("UPDATE BLUE HEALTH");
-                    }
+                    ApplyHealthDelta(profile, bonus);
+                }
+                else
+                {
+                    profile.maxHealth += bonus;
+                    profile.health = health;
+                    profile.prevHealth = previousHealth;
                 }
             }
+        }
+
+        internal HealthScope SuspendHealthBonus(PlayerData profile)
+        {
+            if (healthSuspended || bonusHpApplied == 0 || profile == null || profile != bonusProfile) return default;
+            return new HealthScope(this, profile, bonusHpApplied);
         }
 
         internal int ParryDamage => 8 + (HasWhetstone ? Mathf.RoundToInt(16 * GetNailMultiplier()) : 0);
@@ -155,4 +207,33 @@ namespace CupheadHallownest
             }
         }
     }
+
+    [HarmonyPatch(typeof(GameManager), "SaveGame", typeof(int), typeof(Action<bool>))]
+    internal static class NativeSaveHealthPatch
+    {
+        private static void Prefix(GameManager __instance, out CharmManager.HealthScope __state)
+        {
+            __state = ModEntry.Instance?.Charms?.SuspendHealthBonus(__instance.playerData) ?? default;
+        }
+
+        private static void Finalizer(CharmManager.HealthScope __state)
+        {
+            __state.Restore(recomputed: false);
+        }
+    }
+
+    [HarmonyPatch(typeof(HeroController), "CharmUpdate")]
+    internal static class NativeCharmHealthPatch
+    {
+        private static void Prefix(HeroController __instance, out CharmManager.HealthScope __state)
+        {
+            __state = ModEntry.Instance?.Charms?.SuspendHealthBonus(__instance.playerData) ?? default;
+        }
+
+        private static void Finalizer(CharmManager.HealthScope __state)
+        {
+            __state.Restore(recomputed: true);
+        }
+    }
+
 }

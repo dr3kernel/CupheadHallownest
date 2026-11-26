@@ -66,7 +66,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | `ModEntry` | `BaseUnityPlugin` | Inicialização, injeção de patches Harmony, orquestração de ticks e controles para arma, Super Art, charm e modo Cuphead (F6 a F9). | BepInEx, HarmonyLib, Unity Engine |
 | `VisualBridge` | C# Helper (`IDisposable`) | Vincula o GameObject visual do Xicrinho à raiz do HeroController, suprime o MeshRenderer original e executa troca de sprites por frame. | UnityEngine, AnimationBank |
-| `MotionBridge` | C# Helper / Harmony | Implementa as velocidades autênticas de corrida (14.9 un/s) e dash (29.1 un/s) convertendo unidades físicas (1/55). | HeroController, Rigidbody2D |
+| `MotionBridge` | C# Helper / Harmony | Aplica o perfil do port de corrida (8,91 un/s) e dash (20 un/s) na escala física padrão (1/55). | HeroController, Rigidbody2D |
 | `OriginalAtlas` | C# Helper (`IDisposable`) | Carrega texturas e metadados de sprites descompactados do Cuphead, permitindo busca $O(1)$ por nome de sprite. | UnityEngine, System.IO |
 | `AnimationBank` | C# Helper | Mantém o catálogo de 38 animações com duração exata calculada a partir da contagem de frames e FPS original de Cuphead. | OriginalAtlas, UnityEngine.Sprite |
 | `AudioManager` | C# Helper (`IDisposable`) | Gerencia o pool de 14 canais de efeitos sonoros estéreo, canais dedicados para looping contínuo de armas e winding do Charge. | UnityEngine.AudioSource, AudioClip |
@@ -84,5 +84,5 @@ flowchart TD
 
 ## 3. LIMITES E ISOLAMENTO DE ACESSO
 
-1. **Persistência de Saves:** O mod não intercepta nem serializa dados no formato binário de savegame do Hollow Knight. Todas as estatísticas são ajustadas em runtime e restauradas ao desligar o mod, garantindo que saves reais (`user1.dat`, `user2.dat`) nunca sejam corrompidos.
+1. **Persistência de Saves:** O jogo continua responsável por serializar seus saves. O bônus transitório de Heart/Twin Heart fica associado ao perfil em memória. A rotina de save nativa serializa o estado de vida sem esse bônus. A homologação usa exclusivamente perfis descartáveis no Windows Sandbox.
 2. **Separação de Renderização:** O modelo do Cavaleiro tem sua renderização suprimida via `forceRenderingOff = true` no `MeshRenderer`, mantendo sua lógica interna de física e colisões perfeitamente ativa para compatibilidade total com o jogo.
