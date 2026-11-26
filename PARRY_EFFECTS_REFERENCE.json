@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Cuphead 1.3.4 DLC Verified Parry Audio & Visual Effects Specification",
+  "source_provenance": {
+    "game": "Cuphead 1.3.4 (The Delicious Last Course)",
+    "bundle": "Cuphead_Data/StreamingAssets/AssetBundles/atlas_player",
+    "shared_assets": "Cuphead_Data/sharedassets8.assets",
+    "assembly": "Cuphead_Data/Managed/Assembly-CSharp.dll"
+  },
+  "visual_effects": {
+    "pink_target_spark": {
+      "gameobject_name": "Player_Parry_Spark",
+      "path_id": 5426,
+      "animator_controller": "animator_effect_parry_spark",
+      "animation_clip": "anim_effect_parry_spark_a",
+      "sprites": [
+        "cuphead_slap_spark_0001",
+        "cuphead_slap_spark_0002",
+        "cuphead_slap_spark_0003",
+        "cuphead_slap_spark_0004",
+        "cuphead_slap_spark_0005",
+        "cuphead_slap_spark_0006",
+        "cuphead_slap_spark_0007",
+        "cuphead_slap_spark_0008",
+        "cuphead_slap_spark_0009"
+      ],
+      "frame_rate_fps": 24.0,
+      "duration_seconds": 0.375,
+      "emission_reference": "Target Transform Position (component.transform.position)",
+      "suppression_condition": "Suppressed when Heart Ring healing triggers (player.stats.NextParryActivatesHealerCharm() == true)"
+    },
+    "parry_body_aura": {
+      "gameobject_name": "Player_Parry_Effect",
+      "path_id": 5422,
+      "animator_controller": "animator_effect_parry",
+      "animation_clip": "anim_effect_player_parry_a",
+      "sprites": [
+        "Cuphead-ParryEffectA_0001",
+        "Cuphead-ParryEffectA_0002",
+        "Cuphead-ParryEffectB_0001",
+        "Cuphead-ParryEffectB_0002"
+      ],
+      "frame_rate_fps": 24.0,
+      "duration_seconds": 0.083333336,
+      "emission_reference": "Player Center (attached to player transform)"
+    },
+    "whetstone_impact_spark": {
+      "gameobject_name": "Player_Parry_Attack",
+      "path_id": 6133,
+      "animator_controller": "animator_effect_parry_attack",
+      "animation_clip": "anim_effect_parry_spark_ch",
+      "sprites": [
+        "ch_charm_parry_attack_spark_0001",
+        "ch_charm_parry_attack_spark_0002",
+        "ch_charm_parry_attack_spark_0003",
+        "ch_charm_parry_attack_spark_0004",
+        "ch_charm_parry_attack_spark_0005"
+      ],
+      "frame_rate_fps": 24.0,
+      "duration_seconds": 0.20833333,
+      "emission_reference": "Physics2D Raycast Point between player and enemy (contactsBuffer[0].point)"
+    }
+  },
+  "audio_effects": {
+    "parry_slap_impact": {
+      "sound_id": "player_parry",
+      "clips": [
+        {
+          "name": "sfx_player_parry_slap_01",
+          "path_id": 476,
+          "duration_seconds": 0.7784,
+          "sample_rate_hz": 48000,
+          "channels": 1
+        },
+        {
+          "name": "sfx_player_parry_slap_02",
+          "path_id": 596,
+          "duration_seconds": 1.1873,
+          "sample_rate_hz": 48000,
+          "channels": 1
+        }
+      ],
+      "playback_point": "AbstractParryEffect.hit_cr on entry"
+    },
+    "whetstone_axe_impact": {
+      "sound_id": "player_parry_axe",
+      "clips": [
+        {
+          "name": "sfx_player_parry_axe_01",
+          "path_id": 479,
+          "duration_seconds": 0.3371,
+          "sample_rate_hz": 48000,
+          "channels": 1
+        },
+        {
+          "name": "sfx_player_parry_axe_02",
+          "path_id": 508,
+          "duration_seconds": 0.2833,
+          "sample_rate_hz": 48000,
+          "channels": 1
+        },
+        {
+          "name": "sfx_player_parry_axe_03",
+          "path_id": 470,
+          "duration_seconds": 0.2725,
+          "sample_rate_hz": 48000,
+          "channels": 1
+        }
+      ],
+      "playback_point": "LevelPlayerAnimationController.SoundParryAxe"
+    },
+    "super_meter_increment": {
+      "sound_id": "player_parry_power_up",
+      "clips": [
+        {
+          "name": "sfx_player_parry_power_increment_p1",
+          "path_id": 594,
+          "duration_seconds": 0.7210,
+          "sample_rate_hz": 48000,
+          "channels": 1
+        },
+        {
+          "name": "sfx_player_parry_power_up_hit_01",
+          "path_id": 558,
+          "duration_seconds": 0.8175,
+          "sample_rate_hz": 48000,
+          "channels": 1
+        },
+        {
+          "name": "sfx_player_parry_power_up_hit_02",
+          "path_id": 490,
+          "duration_seconds": 0.7738,
+          "sample_rate_hz": 48000,
+          "channels": 1
+        }
+      ],
+      "playback_point": "PlayerStatsManager.OnParry when SuperMeter < SuperMeterMax"
+    },
+    "super_meter_full": {
+      "sound_id": "player_parry_power_up_full",
+      "clips": [
+        {
+          "name": "sfx_player_parry_power_up_full",
+          "path_id": 480,
+          "duration_seconds": 1.2058,
+          "sample_rate_hz": 48000,
+          "channels": 1
+        }
+      ],
+      "playback_point": "PlayerStatsManager.OnParry when SuperMeter == SuperMeterMax"
+    }
+  }
+}

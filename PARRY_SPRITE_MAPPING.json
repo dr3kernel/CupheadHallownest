@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Cuphead 1.3.4 DLC Verified Parry Sprite Mapping & Replacement Mechanism",
+  "source_provenance": {
+    "game": "Cuphead 1.3.4 (The Delicious Last Course)",
+    "bundle": "Cuphead_Data/StreamingAssets/AssetBundles/atlas_player",
+    "controller_class": "LevelPlayerParryAnimator",
+    "animation_controller_class": "LevelPlayerAnimationController"
+  },
+  "sprite_replacement_architecture": {
+    "mechanism": "Dynamic hand-drawn sprite frame replacement during OnParryPause, NOT color/shader tinting",
+    "component": "LevelPlayerParryAnimator",
+    "awake_initialization": "foreach (Sprite sprite in sprites) { sprite.name = sprite.name.Replace('_pink', string.Empty); }",
+    "runtime_swap_loop": "set_cr (Update) and setLate_cr (WaitForEndOfFrame): if (sprite.name.Contains(r.sprite.name)) r.sprite = sprite;",
+    "activation_trigger": "LevelPlayerAnimationController.OnParryPause(): animator.enabled = false; spriteRenderer.GetComponent<LevelPlayerParryAnimator>().StartSet();",
+    "resumption_trigger": "LevelPlayerAnimationController.ResumeNormanAnim(): spriteRenderer.GetComponent<LevelPlayerParryAnimator>().StopSet(); animator.enabled = true;"
+  },
+  "cuphead_parry_mapping": [
+    {
+      "frame_index": 1,
+      "base_sprite": "cuphead_parry_0001",
+      "pink_sprite": "cuphead_parry_pink_0001",
+      "dimensions": { "width": 512, "height": 512 },
+      "normalized_pivot": { "x": 0.50, "y": 0.380 },
+      "pixels_per_unit": 0.9142857,
+      "offset": { "x": 0.0, "y": -61.440 }
+    },
+    {
+      "frame_index": 2,
+      "base_sprite": "cuphead_parry_0002",
+      "pink_sprite": "cuphead_parry_pink_0002",
+      "dimensions": { "width": 512, "height": 512 },
+      "normalized_pivot": { "x": 0.50, "y": 0.380 },
+      "pixels_per_unit": 0.9142857,
+      "offset": { "x": 0.0, "y": -61.440 }
+    },
+    {
+      "frame_index": 3,
+      "base_sprite": "cuphead_parry_0003",
+      "pink_sprite": "cuphead_parry_pink_0003",
+      "dimensions": { "width": 512, "height": 512 },
+      "normalized_pivot": { "x": 0.50, "y": 0.380 },
+      "pixels_per_unit": 0.9142857,
+      "offset": { "x": 0.0, "y": -61.440 }
+    },
+    {
+      "frame_index": 4,
+      "base_sprite": "cuphead_parry_0004",
+      "pink_sprite": "cuphead_parry_pink_0004",
+      "dimensions": { "width": 512, "height": 512 },
+      "normalized_pivot": { "x": 0.50, "y": 0.380 },
+      "pixels_per_unit": 0.9142857,
+      "offset": { "x": 0.0, "y": -61.440 }
+    },
+    {
+      "frame_index": 5,
+      "base_sprite": "cuphead_parry_0005",
+      "pink_sprite": "cuphead_parry_pink_0005",
+      "dimensions": { "width": 512, "height": 512 },
+      "normalized_pivot": { "x": 0.50, "y": 0.380 },
+      "pixels_per_unit": 0.9142857,
+      "offset": { "x": 0.0, "y": -61.440 }
+    },
+    {
+      "frame_index": 6,
+      "base_sprite": "cuphead_parry_0006",
+      "pink_sprite": "cuphead_parry_pink_0006",
+      "dimensions": { "width": 512, "height": 512 },
+      "normalized_pivot": { "x": 0.50, "y": 0.380 },
+      "pixels_per_unit": 0.9142857,
+      "offset": { "x": 0.0, "y": -61.440 }
+    },
+    {
+      "frame_index": 7,
+      "base_sprite": "cuphead_parry_0007",
+      "pink_sprite": "cuphead_parry_pink_0007",
+      "dimensions": { "width": 512, "height": 512 },
+      "normalized_pivot": { "x": 0.50, "y": 0.380 },
+      "pixels_per_unit": 0.9142857,
+      "offset": { "x": 0.0, "y": -61.440 }
+    },
+    {
+      "frame_index": 8,
+      "base_sprite": "cuphead_parry_0008",
+      "pink_sprite": "cuphead_parry_pink_0008",
+      "dimensions": { "width": 512, "height": 512 },
+      "normalized_pivot": { "x": 0.50, "y": 0.380 },
+      "pixels_per_unit": 0.9142857,
+      "offset": { "x": 0.0, "y": -61.440 }
+    }
+  ],
+  "mugman_parry_mapping": [
+    { "frame_index": 1, "base_sprite": "mugman_parry_0001", "pink_sprite": "mugman_parry_pink_0001" },
+    { "frame_index": 2, "base_sprite": "mugman_parry_0002", "pink_sprite": "mugman_parry_pink_0002" },
+    { "frame_index": 3, "base_sprite": "mugman_parry_0003", "pink_sprite": "mugman_parry_pink_0003" },
+    { "frame_index": 4, "base_sprite": "mugman_parry_0004", "pink_sprite": "mugman_parry_pink_0004" },
+    { "frame_index": 5, "base_sprite": "mugman_parry_0005", "pink_sprite": "mugman_parry_pink_0005" },
+    { "frame_index": 6, "base_sprite": "mugman_parry_0006", "pink_sprite": "mugman_parry_pink_0006" },
+    { "frame_index": 7, "base_sprite": "mugman_parry_0007", "pink_sprite": "mugman_parry_pink_0007" },
+    { "frame_index": 8, "base_sprite": "mugman_parry_0008", "pink_sprite": "mugman_parry_pink_0008" }
+  ],
+  "whetstone_axe_sprites": [
+    "ch_charm_parry_attack_0001",
+    "ch_charm_parry_attack_0002",
+    "ch_charm_parry_attack_0003",
+    "ch_charm_parry_attack_0004",
+    "ch_charm_parry_attack_0005",
+    "ch_charm_parry_attack_0006",
+    "ch_charm_parry_attack_0007",
+    "ch_charm_parry_attack_0008"
+  ]
+}

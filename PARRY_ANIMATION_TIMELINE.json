@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Cuphead 1.3.4 DLC Verified Parry Animation & Hit-Stop Timeline",
+  "source_provenance": {
+    "game": "Cuphead 1.3.4 (The Delicious Last Course)",
+    "assembly": "Cuphead_Data/Managed/Assembly-CSharp.dll",
+    "classes": [
+      "AbstractParryEffect",
+      "LevelPlayerParryController",
+      "LevelPlayerAnimationController",
+      "LevelPlayerMotor"
+    ]
+  },
+  "animation_clips": {
+    "player_parry_action": {
+      "clip_name": "cuphead_parry",
+      "frame_count": 8,
+      "native_sample_rate": 24.0,
+      "frame_interval_seconds": 0.041666667,
+      "total_duration_seconds": 0.333333333,
+      "loop": false,
+      "interruptible_by_ground": true,
+      "active_parry_collider_window_seconds": 0.20
+    },
+    "player_parry_flash": {
+      "clip_name": "anim_effect_player_parry_a",
+      "path_id": 101,
+      "frame_count": 2,
+      "native_sample_rate": 24.0,
+      "total_duration_seconds": 0.083333336,
+      "events": [
+        {
+          "time_seconds": 0.083333336,
+          "function_name": "OnEffectComplete"
+        }
+      ]
+    },
+    "parry_target_spark": {
+      "clip_name": "anim_effect_parry_spark_a",
+      "path_id": 98,
+      "frame_count": 9,
+      "native_sample_rate": 24.0,
+      "frame_interval_seconds": 0.041666667,
+      "total_duration_seconds": 0.375,
+      "events": [
+        {
+          "time_seconds": 0.375,
+          "function_name": "OnEffectComplete"
+        }
+      ]
+    },
+    "whetstone_contact_spark": {
+      "clip_name": "anim_effect_parry_spark_ch",
+      "path_id": 99,
+      "frame_count": 5,
+      "native_sample_rate": 24.0,
+      "frame_interval_seconds": 0.041666667,
+      "total_duration_seconds": 0.208333333
+    }
+  },
+  "hitstop_timeline_standard": {
+    "total_pause_seconds": 0.185,
+    "stages": [
+      {
+        "start_seconds": 0.000,
+        "end_seconds": 0.000,
+        "event": "OnCollision(Enter)",
+        "actions": [
+          "didHitSomething = true",
+          "PauseManager.Pause()",
+          "AudioManager.Play('player_parry')",
+          "animator.enabled = false",
+          "LevelPlayerParryAnimator.StartSet() (Continuous pink sprite substitution)",
+          "LevelPlayerWeaponManager.ParrySuccess()"
+        ]
+      },
+      {
+        "start_seconds": 0.000,
+        "end_seconds": 0.051,
+        "event": "Hard Hit-Stop Window",
+        "description": "Remaining pause time > 0.134s. No buffered input is accepted."
+      },
+      {
+        "start_seconds": 0.051,
+        "end_seconds": 0.185,
+        "event": "Buffered Input Window",
+        "condition": "pauseTime - t < 0.134f",
+        "description": "Calls player.BufferInputs() each fixed update. Queues Jump, Dash, or Shoot."
+      },
+      {
+        "start_seconds": 0.185,
+        "end_seconds": 0.185,
+        "event": "Hit-Stop Exit & Impulse",
+        "actions": [
+          "OnSuccess() -> LevelPlayerWeaponManager.ParrySuccess(), animationController.OnParrySuccess()",
+          "PauseManager.Unpause()",
+          "OnUnpaused() -> animationController.ResumeNormanAnim() (stops pink replacement, re-enables animator)",
+          "motor.OnParryComplete() -> LeaveGround(), velocityManager.y = properties.parryPower (-1f -> +1620 px/s)",
+          "Reset air dash and double jump states",
+          "OnEnd() -> transform.parent = null, collider.enabled = false"
+        ]
+      }
+    ]
+  },
+  "hitstop_timeline_whetstone": {
+    "total_pause_seconds": 0.13875,
+    "ratio_of_standard": 0.75,
+    "buffered_input_window_seconds": 0.134,
+    "description": "When hitting an enemy with Whetstone (charm_parry_attack), pauseTime is reduced to 0.13875s (0.185f * 0.75f). Input buffering begins almost immediately at t = 0.00475s."
+  }
+}
