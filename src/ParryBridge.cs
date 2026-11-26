@@ -283,8 +283,9 @@ namespace CupheadHallownest
         {
             string targetName = target.Entity.name;
             bool whetstone = false;
-            Vector3 contactPoint = target.Collider != null ? (Vector3)target.Collider.ClosestPoint(body.bounds.center) :
-                                   (target.Entity != null ? target.Entity.transform.position : hero.transform.position);
+            Vector2 parryCenter = ParryCenter;
+            Vector3 contactPoint = target.Collider != null ? (Vector3)target.Collider.ClosestPoint(parryCenter) :
+                                   (target.Entity != null ? target.Entity.transform.position : (Vector3)parryCenter);
 
             if (target.Turret != null)
             {
@@ -328,6 +329,9 @@ namespace CupheadHallownest
             mod.ParryLog("SUCCESS_HIT target=" + targetName);
         }
 
+        private Vector2 ParryCenter =>
+            (Vector2)hero.transform.position + new Vector2(0f, 50f * mod.MotionScale);
+
         private void CompleteBounce()
         {
             if (!engine.CompleteRecovery()) return;
@@ -339,7 +343,12 @@ namespace CupheadHallownest
             sourceBounce = hero.cState.bouncing && shroom == null;
             // Keep the native mushroom trajectory for Hollow Knight's progression.
             if (motion != null && shroom == null)
+            {
+                // Prevent Hollow Knight's pogo clamp/cancellation from overriding Cuphead's 1620 px/s impulse
+                hero.cState.bouncing = false;
+                sourceBounce = false;
                 motion.velocity = new Vector2(motion.velocity.x, ParryRules.BounceVelocity(mod.MotionScale));
+            }
             hero.ResetAirMoves();
 #if ATHENA_VERIFICATION
             bounceFixedTime = Time.fixedTime;
@@ -350,7 +359,7 @@ namespace CupheadHallownest
 
         private Target FindParryTarget()
         {
-            Vector2 center = body.bounds.center;
+            Vector2 center = ParryCenter;
             float radius = ParryRadius;
             int count;
             while ((count = Physics2D.OverlapCircleNonAlloc(center, radius, ParryBuffer)) == ParryBuffer.Length)
