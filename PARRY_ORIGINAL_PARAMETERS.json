@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Cuphead 1.3.4 DLC Authentic Parry Subsystem Parameters & Reverse Engineering Proof",
+  "source_provenance": {
+    "game": "Cuphead 1.3.4 (The Delicious Last Course)",
+    "assembly": "Cuphead_Data/Managed/Assembly-CSharp.dll",
+    "assembly_sha256": "D0EAFB33FEDB0EEDCD5EDA6D2423CC7B9FCB2E60C40E92814A0FF785E2D9CBED",
+    "engine": "Unity 2017.4.9f1 Mono x64",
+    "decompiler": "ILSpy / ICSharpCode.Decompiler 11.2"
+  },
+  "temporal_and_hitstop": {
+    "collider_window_duration_seconds": 0.20,
+    "collider_window_source_token": "LevelPlayerParryController.DURATION = 0.2f",
+    "chalice_collider_lifetime_seconds": 0.30,
+    "hitstop_pause_normal_seconds": 0.185,
+    "hitstop_pause_normal_source_token": "AbstractParryEffect.PAUSE_TIME = 0.185f",
+    "hitstop_pause_whetstone_seconds": 0.13875,
+    "hitstop_pause_whetstone_source_token": "AbstractParryEffect.hit_cr(hitEnemy) pauseTime = 0.185f * 0.75f = 0.13875f",
+    "input_buffer_active_window_remaining_seconds": 0.134,
+    "input_buffer_source_token": "AbstractParryEffect.hit_cr: if (pauseTime - t < 0.134f) player.BufferInputs();",
+    "switch_rearm_cooldown_seconds": 0.40,
+    "switch_source_token": "ParrySwitch.parryCooldown_cr: yield return CupheadTime.WaitForSeconds(this, 0.4f);"
+  },
+  "kinematics_and_gravity_resolution": {
+    "parry_bounce_power_normalized": -1.0,
+    "parry_bounce_source_token": "LevelPlayerMotor.Properties.parryPower = -1f;",
+    "parry_attack_bounce_power_normalized": -1.0,
+    "parry_attack_bounce_source_token": "LevelPlayerMotor.Properties.parryAttackBounce = -1f;",
+    "max_speed_y_pixels_per_second": 1620.0,
+    "time_to_max_y_constant": 7.3,
+    "fixed_delta_time_standard_seconds": 0.016666667,
+    "gravity_inconsistency_resolution": {
+      "observed_code_formula": "float num = properties.timeToMaxY * 60f; float num2 = properties.maxSpeedY / num * CupheadTime.FixedDelta; velocityManager.y += num2;",
+      "velocity_mapping_formula": "Total.y = EaseUtils.Ease(linear, maxY, -maxY, y / 2f + 0.5f) = -maxY * y = -1620.0 * y",
+      "analytical_derivative": "d(Total.y)/dt = -maxY * (dy/dt) = -maxY * (maxSpeedY / (timeToMaxY * 60))",
+      "calculated_gravity_acceleration_px_s2": 5991.78082,
+      "hollow_knight_scale_factor": 0.018181818,
+      "hollow_knight_gravity_acceleration_un_s2": 108.94147,
+      "parry_initial_launch_velocity_px_s": 1620.0,
+      "parry_initial_launch_velocity_hk_un_s": 29.454545
+    }
+  },
+  "super_meter_and_scoring": {
+    "meter_capacity_cuphead": 50.0,
+    "meter_cards_total": 5,
+    "meter_units_per_card_cuphead": 10.0,
+    "meter_gain_per_parry_cuphead": 10.0,
+    "meter_capacity_hk_adaptation": 100.0,
+    "meter_gain_per_parry_hk_adaptation": 20.0,
+    "meter_cards_gained_per_parry": 1,
+    "meter_gain_source_token": "PlayerStatsManager.OnParry(multiplier, countScore): Super += 10f * multiplier;",
+    "audio_increment_sfx": "sfx_player_parry_power_increment_p1.wav",
+    "audio_full_meter_sfx": "sfx_player_parry_power_up_full.wav"
+  },
+  "hitbox_geometry": {
+    "cuphead_collider_type": "CircleCollider2D",
+    "cuphead_radius_pixels": 80.0,
+    "cuphead_center_offset": { "x": 0.0, "y": 0.0 },
+    "chalice_radius_pixels": 80.0,
+    "chalice_center_offset": { "x": 29.5, "y": 10.0 },
+    "hollow_knight_effective_radius_units": 1.60,
+    "line_of_sight_terrain_occlusion_check": true
+  },
+  "charms_parry_matrix": {
+    "p_sugar": {
+      "internal_id": "charm_parry_plus",
+      "auto_trigger_trigger_points": ["LeaveGround", "DashComplete"],
+      "stays_armed_until_contact": true,
+      "single_activation_per_airborne_sequence": true,
+      "source_token": "LevelPlayerMotor.OnParryComplete: if (player.stats.Loadout.charm == Charm.charm_parry_plus) hardExitParry = true;"
+    },
+    "whetstone": {
+      "internal_id": "charm_parry_attack",
+      "base_damage": 16.0,
+      "hk_damage_scaling": "8 + RoundToInt(16 * NailMultiplier)",
+      "hitstop_duration_seconds": 0.13875,
+      "impact_sfx": "sfx_player_parry_axe_01.wav",
+      "single_use_per_airborne_sequence": true,
+      "source_token": "AbstractParryEffect.OnCollision: component5.HasHitEnemy = true; DamageDealer damageDealer = new DamageDealer(WeaponProperties.CharmParryAttack.damage...); StartCoroutine(hit_cr(hitEnemy: true));"
+    },
+    "heart_ring": {
+      "internal_id": "charm_healer",
+      "healing_thresholds": [1, 3, 6],
+      "max_bonus_hp": 3,
+      "subsequent_parries_grant_cards": true,
+      "source_token": "PlayerStatsManager.OnParry: if (NextParryActivatesHealerCharm()) { AddHealth(); healerCharmParryCounter++; }"
+    },
+    "p_turret_crackshot": {
+      "internal_id": "weapon_crackshot_ex",
+      "entity_name": "P. Turret",
+      "is_pink_parryable": true,
+      "rebound_velocity_px_s": 2000.0,
+      "rebound_velocity_hk_un_s": 36.363636,
+      "impact_damage": 14.0,
+      "parry_sfx": "sfx_player_weapon_crackshot_turret_parry.wav"
+    }
+  },
+  "aerial_recovery_rules": {
+    "consecutive_parries_cap": null,
+    "unlimited_airborne_chains": true,
+    "ground_reset_on_miss": true,
+    "resets_air_dash": true,
+    "resets_native_double_jump": true,
+    "source_token": "LevelPlayerMotor.OnParryComplete: LeaveGround(); parryManager.state = ParryManager.State.Ready;"
+  }
+}

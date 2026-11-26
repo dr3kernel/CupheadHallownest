@@ -1,8 +1,28 @@
-# CupheadHallownest
+# CupheadHallownest — PROJECT ORIGIN
 
-Integração mecânica, balística, visual e audiovisual definitiva do Xicrinho (*Cuphead v1.3.4 + The Delicious Last Course*) dentro do Hollow Knight.
+**Portabilidade e Engenharia Reversa Nativa do Controlador de Cuphead 1.3.4 + DLC para Hollow Knight**
 
-O projeto usa a versão definida em `src/CupheadHallownest.csproj`. Para compilar e verificar a branch Athena III no Windows, consulte [o relatório de regressão](ATHENA_III_REGRESSION.md).
+Este repositório contém a reconstrução matemática, cinemática, balística e temporal do controlador de Cuphead baseada na descompilação de `Cuphead v1.3.4 (The Delicious Last Course)`, com prioridade absoluta no subsistema autêntico de **Parry** e sua orquestração com salto, dash, armas, cartas de Super, áudio e Charms.
+
+---
+
+## 🏛️ Governança e Especificações de Engenharia Reversa
+
+Todas as decisões de implementação são fundamentadas em evidências extraídas dos binários originais:
+
+| Documentação | Descrição |
+| :--- | :--- |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Arquitetura modular desacoplada de 11 subsistemas (`CupheadMotor`, `CupheadParryEngine`, `HollowKnightHostAdapter`, etc.) e garantia de autoridade única. |
+| [CUPHEAD_CHARACTER_SPEC.md](CUPHEAD_CHARACTER_SPEC.md) | Especificação técnica completa de Cuphead 1.3.4 (cinemática, 9 armas, 9 EX, 3 Supers, 6 Charms, constantes físicas). |
+| [PARRY_STATE_MACHINE.md](PARRY_STATE_MACHINE.md) | Máquina de estados cirúrgica do Parry (janela 0.20s, hit-stop 0.185s / 0.13875s, buffer 0.134s, impulso 1620 px/s = 29.45 un/s). |
+| [PARRY_ORIGINAL_PARAMETERS.json](PARRY_ORIGINAL_PARAMETERS.json) | Parâmetros canônicos extraídos de `Assembly-CSharp.dll` com tokens de código e resolução analítica de gravidade ($5991.78\text{ px/s}²$). |
+| [HOLLOW_KNIGHT_CONTRACTS.md](HOLLOW_KNIGHT_CONTRACTS.md) | Mapeamento detalhado dos contratos de `HeroController` (68 pontos de `rb2d.velocity`), `TakeDamage`, `PlayMakerFSM`, e saves. |
+| [ASSET_REFERENCE_MAP.json](ASSET_REFERENCE_MAP.json) | Vínculos diretos entre código e assets (`atlas_player`, `atlas_playerfx`, `atlas_weaponcharms_dlc`, 173 arquivos WAV). |
+| [FIDELITY_TEST_MATRIX.md](FIDELITY_TEST_MATRIX.md) | Matriz comparativa entre Cuphead e Hollow Knight modificado (8 ações obrigatórias e 56 casos de teste automatizados). |
+| [REBUILD_INSTRUCTIONS.md](REBUILD_INSTRUCTIONS.md) | Passo a passo reprodutível de compilação, testes, instalação no jogo e mecanismos de rollback. |
+| [REVERSE_ENGINEERING_MANIFEST.json](REVERSE_ENGINEERING_MANIFEST.json) | Inventário criptográfico de todos os executáveis, assemblies e bundles auditados. |
+| [PROGRESS.json](PROGRESS.json) | Ledger de progresso, marcos concluídos e orientações para o Codex. |
+| [AGENTS.md](AGENTS.md) | Guia operacional para desenvolvedores, Codex e agentes autônomos. |
 
 ---
 
@@ -11,7 +31,7 @@ O projeto usa a versão definida em `src/CupheadHallownest.csproj`. Para compila
 | Ação | Teclado | Gamepad / Controle | Descrição Técnica |
 | :--- | :--- | :--- | :--- |
 | **Movimento / Mira** | **Setas Direcionais** / **WASD** | **D-Pad** / **Analógico Esquerdo** | Mira direcional em 8 direções estritas (0°, ±45°, ±90°, ±135°, 180°). Sem interpolação ou mouse. |
-| **Pulo / Parry** | **Z** / **Espaço** | **Botão A** (Cross) | Salto de física autêntica Cuphead (`jumpPower = -0.755`, 22.24 un/s). Parry automático em contato. |
+| **Pulo / Parry** | **Z** / **Espaço** | **Botão A** (Cross) | Salto de física autêntica Cuphead (`jumpPower = -0.755`, 22.24 un/s). Parry automático em contato aéreo. |
 | **Disparo Contínuo** | **X** | **Botão X** (Square) | Fogo contínuo enquanto pressionado. Ativa looping sonoro autêntico de armas contínuas. |
 | **Dash (Esquiva)** | **C** | **Gatilho RT** / **Botão RB** | Dash autêntico Cuphead (`dashSpeed = 1100 px/s` = 20.0 un/s, duração 0.30s). Com Smoke Bomb concede invencibilidade total. |
 | **Ataque EX / Super Art** | **V** | Ação Cast | Consome 1 carta (20%) para Ataque EX da arma ativa; consome 5 cartas (100%) para Super Art equipada. |
@@ -20,22 +40,19 @@ O projeto usa a versão definida em `src/CupheadHallownest.csproj`. Para compila
 | **Ciclar Super Art** | **F7** | — | Alterna entre Super I (Energy Beam), Super II (Invincibility) e Super III (Giant Ghost). |
 | **Ciclar Charm** | **F9** | — | Alterna entre Smoke Bomb, Coffee, Heart, Twin Heart, P. Sugar, Whetstone, Heart Ring e Astral Cookie. |
 
-
-Após desbloquear o feitiço, Dream Nail ou Crystal Dash, a respectiva ação direta do controle executa a habilidade de Hollow Knight. Para usar a ação correspondente de Cuphead, segure o modificador configurável `Input.CupheadGamepadModifier` ao pressionar o botão. O padrão é `JoystickButton9` (R3 em controles XInput). **V**, **Tab** e **Shift/Ctrl** continuam disponíveis no teclado.
-
 ---
 
 ## 🔫 As 9 Armas Autênticas Reconstruídas
 
-1. **Peashooter:** Disparo padrão contínuo (cadência 0.15s, 4 de dano). EX: Mega Blast (fogo penetrante gigante, 32 de dano).
-2. **Spread:** Disparo cônico de curto alcance em leque (5 projéteis, 1.2 de dano cada). EX: Eight Way (explosão circular omnidirecional em 8 projéteis de 7.5 de dano).
-3. **Chaser:** Projéteis verdes teleguiados em arco de busca suave (2.8 de dano). EX: Chaos Orbit (escudo protetor orbital de 4 projéteis que orbitam o Xicrinho).
-4. **Roundabout:** Bumerangue balístico que desacelera no ar e retorna em alta velocidade e largura ampliada (8.5 de dano). EX: Jumbo Rebound (projétil rotativo que corta inimigos múltiplas vezes).
-5. **Lobber:** Projéteis de ricochete parabólico de alta densidade (11.6 de dano). EX: Kablooey (bomba de grande impacto em área, 35 de dano).
-6. **Charge:** Disparo acumulativo de 2 estágios (1.0s para carga total com toque de sino sonoro, 46 de dano). EX: Radical Charge (explosão radial instantânea de 28 de dano).
-7. **Crackshot (DLC):** Projétil cometa que se parte no ar caso perca o alvo, disparando um fragmento teleguiado veloz (11 de dano). EX: P-Cutter (planeta giratório que dispara contra alvos próximos).
-8. **Converge (DLC):** Feixe elétrico de três linhas paralelas que atravessa a tela inteira (8.5 de dano). EX: Electro-Bolt (raio massivo que vaporiza inimigos na linha).
-9. **Twist-Up (DLC):** Projéteis em trajetória espiral ascendente de vórtice ciclônico (9.5 de dano). EX: Cyclone (ciclone devastador que suga e atinge continuamente).
+1. **Peashooter:** Disparo padrão contínuo (cadência 0.11s, 4 de dano). EX: Mega Blast (fogo penetrante gigante, 25 de dano).
+2. **Spread:** Disparo cônico de curto alcance em leque (5 projéteis, 1.24 de dano cada). EX: Eight Way (explosão circular omnidirecional em 8 projéteis de 4.3 de dano).
+3. **Chaser:** Projéteis verdes teleguiados em arco de busca suave (2.85 de dano). EX: Chaos Orbit (escudo protetor orbital de 4 projéteis que orbitam o Xicrinho).
+4. **Roundabout:** Bumerangue balístico que desacelera no ar e retorna a $1.6\times$ (8.5 de dano). EX: Jumbo Rebound (projétil rotativo que corta inimigos múltiplas vezes).
+5. **Lobber:** Projéteis de ricochete parabólico de alta densidade (11.6 de dano). EX: Kablooey (bomba de grande impacto em área, 28 de dano).
+6. **Charge:** Disparo acumulativo de 2 estágios (1.0s para carga total com sino sonoro, 46 de dano). EX: Radical Charge (explosão radial instantânea de 26 de dano).
+7. **Crackshot (DLC):** Projétil cometa que se parte no ar em fragmento teleguiado veloz (10.56 / 6.70 de dano). EX: P. Turret (torreta rosa parryable que dispara e pode ser lançada a 2000 px/s).
+8. **Converge (DLC):** Feixe elétrico de três linhas paralelas que atravessa a tela inteira (2.67 de dano). EX: Electro-Bolt (raio massivo de 21 de dano).
+9. **Twist-Up (DLC):** Projéteis em trajetória espiral ascendente de vórtice ciclônico (2.33 de dano). EX: Cyclone (ciclone devastador de 8 lâminas).
 
 ---
 

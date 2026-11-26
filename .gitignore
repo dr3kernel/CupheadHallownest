@@ -11,6 +11,13 @@ obj/
 *.bundle
 *.assets
 *.sharedAssets*
+*.resS
+*.resource
+*.dat
+OriginalAssets/
+audio/
+decompile*/
+AssetRipper*/
 
 # Game saves & local user data
 user*.dat
@@ -45,4 +52,3 @@ evidence/video_v_audit/
 backup_user_saves/
 scripts_trash/
 scripts_old/
-

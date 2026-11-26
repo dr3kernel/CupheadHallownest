@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "project": "PROJECT ORIGIN — Cuphead 1.3.4 Character Portability & Reverse Engineering",
+  "version": "1.0.0",
+  "date": "2026-11-26",
+  "environment": {
+    "os": "Windows 10 / 11 x64",
+    "dotnet_sdk": "9.0.321",
+    "decompiler": "ILSpy / ICSharpCode.Decompiler 11.2.0.10050",
+    "security": "Norton 360 Active (Strict integrity, no security bypasses)"
+  },
+  "source_installations": {
+    "cuphead": {
+      "title": "Cuphead (including The Delicious Last Course)",
+      "game_version": "1.3.4",
+      "unity_version": "2017.4.9f1 (2017.4.9.7177439)",
+      "architecture": "x86_64",
+      "scripting_backend": "Mono",
+      "executable": {
+        "file": "Cuphead.exe",
+        "size_bytes": 650752,
+        "sha256": "C5FFFD221234EA520B9B5D545D9FFF65EBA497A0CE1B852334D293770D7EE02D"
+      },
+      "native_engine": {
+        "file": "UnityPlayer.dll",
+        "size_bytes": 22334920,
+        "sha256": "4EC566464166E844394EB643A7C1F3116FB66E0BEB32AB3FA5DC0FF976918CE0"
+      },
+      "primary_managed_assembly": {
+        "file": "Cuphead_Data/Managed/Assembly-CSharp.dll",
+        "size_bytes": 5606912,
+        "sha256": "D0EAFB33FEDB0EEDCD5EDA6D2423CC7B9FCB2E60C40E92814A0FF785E2D9CBED",
+        "decompiled_coverage": {
+          "total_types": 3140,
+          "audited_types": 184,
+          "decompiled_namespaces": [
+            "",
+            "GCFreeUtils",
+            "Rewired",
+            "UnityEngine"
+          ]
+        }
+      },
+      "firstpass_assembly": {
+        "file": "Cuphead_Data/Managed/Assembly-CSharp-firstpass.dll",
+        "size_bytes": 251392,
+        "sha256": "6154F8890EBFF8BC52FE16F2C8B3995393123E6013740B433B4BF7CDE0C8A6A4"
+      },
+      "asset_bundles": {
+        "atlas_player": {
+          "file": "Cuphead_Data/StreamingAssets/AssetBundles/atlas_player",
+          "size_bytes": 45250000,
+          "content": "SpriteAtlas for Cuphead & Mugman core animation clips and keyframes"
+        },
+        "atlas_weaponcharms_dlc": {
+          "file": "Cuphead_Data/StreamingAssets/AssetBundles/atlas_weaponcharms_dlc",
+          "size_bytes": 5219721,
+          "content": "DLC weapon, charms, and projectile visual assets"
+        },
+        "atlas_playerfx": {
+          "file": "Cuphead_Data/StreamingAssets/AssetBundles/atlas_playerfx",
+          "size_bytes": 1584301,
+          "content": "Player impact FX, parry sparks, dust, and smoke"
+        }
+      }
+    },
+    "hollow_knight_target": {
+      "title": "Hollow Knight (Modding Target Environment)",
+      "game_version": "1.5.78+ / BepInEx 5.4.x",
+      "unity_version": "2020.2.2f1 (2020.2.2.426360)",
+      "architecture": "x86_64",
+      "scripting_backend": "Mono",
+      "executable": {
+        "file": "Hollow Knight.exe",
+        "size_bytes": 653824,
+        "sha256": "4D3D0F55AFBB249170241D0DC6FAF9A5DCF3E1ED427A282AE990BB6E4E3A6913"
+      },
+      "native_engine": {
+        "file": "UnityPlayer.dll",
+        "size_bytes": 28188800,
+        "sha256": "5BF3B31C012E9AA0B87CD70B9948F19DA7C9E72C51810E2334BE81300317D037"
+      },
+      "primary_managed_assembly": {
+        "file": "Hollow Knight_Data/Managed/Assembly-CSharp.dll",
+        "size_bytes": 3365376,
+        "sha256": "5E3196585646FEEAF8E99289FC1A7C35BE27A9972595A9ACB2F3305F400CBAA5"
+      }
+    }
+  },
+  "installed_mod_artifact": {
+    "file": "BepInEx/plugins/CupheadHallownest/CupheadHallownest.dll",
+    "size_bytes": 125952,
+    "sha256": "8D55FDAE7DDE6B4BD1B22AD4746B8C5D9E3C0AD8B9D25FBECDC253BA7560B561",
+    "git_branch": "feat/project-origin",
+    "base_commit": "d6b4d61 feat(parry): reconstruct pure Cuphead 1.3.4 Parry subsystem with authentic state machine, visual slap sparks, and pink tint flash",
+    "baselines_preserved": {
+      "athena_absolute": {
+        "commit": "72d813f",
+        "tag": "backup/athena-absolute"
+      },
+      "athena_omega": {
+        "commit": "94c3820",
+        "branch": "fix/athena-omega-homologation"
+      },
+      "athena_genesis": {
+        "commit": "fc25d05",
+        "branch": "research/athena-genesis",
+        "tag": "v1.4-genesis-baseline"
+      },
+      "athena_x": {
+        "tag": "v1.5-athena-x-stable",
+        "sha256": "0406BDB3FAFC04E5EFE3A827B846F6379B2BE3F0D1519E75B34693C904D1FDAE"
+      }
+    }
+  },
+  "audited_subsystems": {
+    "parry": {
+      "status": "fully_audited",
+      "classes": [
+        "LevelPlayerParryController",
+        "LevelPlayerParryEffect",
+        "AbstractParryEffect",
+        "ParrySwitch",
+        "LevelPlayerParryAnimator"
+      ],
+      "inconsistency_resolved": {
+        "issue": "CupheadTime.FixedDelta and gravity formula relationship with timeToMaxY",
+        "resolution": "FixedUpdate calls HandleFalling() which adds (maxSpeedY / (timeToMaxY * 60)) * CupheadTime.FixedDelta to velocityManager.y. The velocityManager.Total calculates actual velocity via Ease(linear, maxY, -maxY, y/2 + 0.5) = -maxY * y. Therefore acceleration = (maxY^2) / (timeToMaxY * 60) = (1620^2) / (7.3 * 60) = 5991.78 px/s^2. In HK units (scale 1/55): 108.94 un/s^2.",
+        "verified_in_code": "LevelPlayerMotor.cs lines 1591-1593 and VelocityManager.cs lines 174-178"
+      }
+    },
+    "motor_kinematics": {
+      "status": "fully_audited",
+      "classes": [
+        "LevelPlayerMotor",
+        "LevelPlayerMotor.Properties",
+        "LevelPlayerMotor.VelocityManager",
+        "LevelPlayerMotor.JumpManager",
+        "LevelPlayerMotor.DashManager"
+      ]
+    },
+    "weapons_arsenal": {
+      "status": "fully_audited",
+      "classes": [
+        "LevelPlayerWeaponManager",
+        "WeaponProperties",
+        "AbstractLevelWeapon",
+        "LevelWeaponPeashot",
+        "LevelWeaponSpreadshot",
+        "LevelWeaponHoming",
+        "LevelWeaponBoomerang",
+        "LevelWeaponBouncer",
+        "LevelWeaponCharge",
+        "LevelWeaponCrackshot",
+        "LevelWeaponWideShot",
+        "LevelWeaponUpshot"
+      ]
+    },
+    "charms": {
+      "status": "fully_audited",
+      "classes": [
+        "PlayerStatsManager",
+        "WeaponProperties.CharmParryPlus",
+        "WeaponProperties.CharmParryAttack",
+        "WeaponProperties.CharmHealer",
+        "WeaponProperties.CharmSuperBuilder",
+        "WeaponProperties.CharmSmokeDash"
+      ]
+    }
+  }
+}
