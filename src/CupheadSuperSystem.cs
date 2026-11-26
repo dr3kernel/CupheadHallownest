@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace CupheadHallownest
 {
-    public sealed class SuperManager : MonoBehaviour
+    public sealed class CupheadSuperSystem : MonoBehaviour
     {
         public enum SuperType { SuperI_EnergyBeam, SuperII_Invincibility, SuperIII_GiantGhost }
 
@@ -19,8 +19,11 @@ namespace CupheadHallownest
         private SuperType currentSuper = SuperType.SuperI_EnergyBeam;
         private bool isExecutingSuper;
         private SuperType executingSuper;
-        private VisualBridge superVisual;
+        private CupheadAnimationSystem superVisual;
         private Vector2 beamDirection;
+        private Vector2 ghostPosition;
+        private const float BeamReach = 25f;
+        private const float GhostImpactRadius = 3.2f;
         private float elapsed;
         private int pulses;
 
@@ -30,6 +33,7 @@ namespace CupheadHallownest
         public bool IsInvincible => isExecutingSuper && executingSuper == SuperType.SuperII_Invincibility &&
                                     ModEntry.Applies(hero) && HasLiveHero();
         public bool IsExecuting => isExecutingSuper;
+        internal bool LocksHorizontalMovement => isExecutingSuper && executingSuper == SuperType.SuperI_EnergyBeam;
 
         internal void Init(ModEntry m, HeroController h)
         {
@@ -42,7 +46,7 @@ namespace CupheadHallownest
         public void CycleSuper()
         {
             currentSuper = (SuperType)(((int)currentSuper + 1) % 3);
-            AudioManager.Play("sfx_player_weapon_swap");
+            CupheadAudioSystem.Play("sfx_player_weapon_swap");
             if (mod != null && mod.UI != null)
             {
                 mod.UI.ShowNotification("SUPER: " + GetDisplayName().ToUpperInvariant());
@@ -94,6 +98,7 @@ namespace CupheadHallownest
                 hero.cState.focusing || hero.cState.superDashing) return false;
 
             superMeter = 0f;
+            mod.Parry?.InterruptByAction();
             executingSuper = currentSuper;
             isExecutingSuper = true;
             superVisual = mod.Visual;
@@ -105,18 +110,20 @@ namespace CupheadHallownest
                 {
                     case SuperType.SuperI_EnergyBeam:
                         beamDirection = hero.cState.facingRight ? Vector2.right : Vector2.left;
-                        AudioManager.PlaySuper(0, "sfx_player_super_beam_start_01");
-                        AudioManager.PlaySuper(1, "sfx_player_super_beam_firing_loop", true);
+                        CupheadAudioSystem.PlaySuper(0, "sfx_player_super_beam_start_01");
+                        CupheadAudioSystem.PlaySuper(1, "sfx_player_super_beam_firing_loop", true);
                         superVisual?.PlayCustomState("super_beam", false);
                         break;
                     case SuperType.SuperII_Invincibility:
-                        AudioManager.PlaySuper(0, "sfx_player_super_invincibility");
+                        CupheadAudioSystem.PlaySuper(0, "sfx_player_super_invincibility");
                         superVisual?.PlayCustomState("super_invincible", true);
                         break;
                     case SuperType.SuperIII_GiantGhost:
-                        AudioManager.PlaySuper(0, "sfx_player_super_ghost_base");
-                        AudioManager.PlaySuper(1, "sfx_player_super_ghost_voice_01");
-                        superVisual?.PlayCustomState("super_ghost", true);
+                        CupheadAudioSystem.PlaySuper(0, "sfx_player_super_ghost_base");
+                        CupheadAudioSystem.PlaySuper(1, "sfx_player_super_ghost_voice_01");
+                        ghostPosition = hero.transform.position;
+                        superVisual = null;
+                        mod.Effects.BeginGhost(ghostPosition);
                         break;
                 }
 #if ATHENA_VERIFICATION
@@ -177,7 +184,7 @@ namespace CupheadHallownest
                         if (isExecutingSuper && elapsed >= BallisticRules.BeamDuration)
                         {
                             CancelSuper("completed");
-                            AudioManager.Play("sfx_player_superbeam_milk_explosion_01");
+                            CupheadAudioSystem.Play("sfx_player_superbeam_milk_explosion_01");
                         }
                         break;
                     case SuperType.SuperII_Invincibility:
@@ -189,10 +196,11 @@ namespace CupheadHallownest
                         }
                         break;
                     case SuperType.SuperIII_GiantGhost:
+                        AdvanceGhost(Time.fixedDeltaTime);
                         while (BallisticRules.SuperPulseDue(isExecutingSuper, pulses, 16, elapsed, BallisticRules.GhostInterval))
                         {
                             int amount = BallisticRules.GhostPulseDamage(pulses++);
-                            FireGhostTick(hero, hero.transform.position, mod.SuperContact, pulseHits, this, amount);
+                            FireGhostTick(hero, ghostPosition, mod.SuperContact, pulseHits, this, amount);
                         }
                         if (isExecutingSuper && elapsed >= 3.5f) CancelSuper("completed");
                         break;
@@ -206,23 +214,49 @@ namespace CupheadHallownest
             }
         }
 
-        internal static bool FireBeamTick(HeroController hero, Vector2 start, Vector2 direction,
-                                          AttackContact contact, ImpactHistory impacts, SuperManager execution, int amount = 14)
+        private void AdvanceGhost(float step)
         {
             int count;
-            while ((count = Physics2D.RaycastNonAlloc(start, direction, BeamHits, 25f, CollisionMask)) == BeamHits.Length)
+            while ((count = Physics2D.OverlapCircleNonAlloc(ghostPosition, BeamReach, GhostHits, CollisionMask)) == GhostHits.Length)
+                Array.Resize(ref GhostHits, GhostHits.Length * 2);
+
+            float nearest = BeamReach * BeamReach;
+            Vector2 target = ghostPosition;
+            for (int i = 0; i < count; i++)
+            {
+                var collider = GhostHits[i];
+                if (CupheadCombatSystem.BelongsToHero(collider, hero) || !collider.isActiveAndEnabled) continue;
+                var enemy = collider.GetComponentInParent<HealthManager>();
+                if (enemy == null || enemy.isDead || enemy.IsInvincible) continue;
+                Vector2 point = collider.ClosestPoint(ghostPosition);
+                float distance = (point - ghostPosition).sqrMagnitude;
+                if (distance >= nearest || !CupheadCombatSystem.HasLineOfSight(ghostPosition, point)) continue;
+                target = point;
+                nearest = distance;
+            }
+
+            Vector2 next = Vector2.MoveTowards(ghostPosition, target, BallisticRules.GhostSpeed(elapsed, mod.MotionScale) * step);
+            mod.Effects.UpdateGhost(next, elapsed, next.x - ghostPosition.x);
+            ghostPosition = next;
+        }
+
+        internal static bool FireBeamTick(HeroController hero, Vector2 start, Vector2 direction,
+                                          AttackContact contact, ImpactHistory impacts, CupheadSuperSystem execution, int amount = 14)
+        {
+            int count;
+            while ((count = Physics2D.RaycastNonAlloc(start, direction, BeamHits, BeamReach, CollisionMask)) == BeamHits.Length)
                 Array.Resize(ref BeamHits, BeamHits.Length * 2);
-            InteractionBridge.SortHits(BeamHits, count);
+            CupheadCombatSystem.SortHits(BeamHits, count);
             impacts.Clear();
-            var damage = InteractionBridge.CreateHit(hero, amount, AttackTypes.Spell, direction);
+            var damage = CupheadCombatSystem.CreateHit(hero, amount, AttackTypes.Spell, direction);
 
             for (int i = 0; i < count && (execution == null || execution.isExecutingSuper); i++)
             {
                 var hit = BeamHits[i];
                 var col = hit.collider;
-                if (InteractionBridge.BelongsToHero(col, hero)) continue;
-                InteractionBridge.HitTarget(hero, col, hit.point, contact, impacts, damage, false);
-                if (InteractionBridge.IsSolid(col))
+                if (CupheadCombatSystem.BelongsToHero(col, hero)) continue;
+                CupheadCombatSystem.HitTarget(hero, col, hit.point, contact, impacts, damage, false);
+                if (CupheadCombatSystem.IsSolid(col))
                 {
 #if ATHENA_VERIFICATION
                     if (execution != null) AthenaProbe.ObserveSuper("terrain", execution.executingSuper, col.name);
@@ -234,19 +268,19 @@ namespace CupheadHallownest
         }
 
         internal static void FireGhostTick(HeroController hero, Vector2 start,
-                                           AttackContact contact, ImpactHistory impacts, SuperManager execution, int amount = 6)
+                                           AttackContact contact, ImpactHistory impacts, CupheadSuperSystem execution, int amount = 6)
         {
             int count;
-            while ((count = Physics2D.OverlapCircleNonAlloc(start, 3.2f, GhostHits, CollisionMask)) == GhostHits.Length)
+            while ((count = Physics2D.OverlapCircleNonAlloc(start, GhostImpactRadius, GhostHits, CollisionMask)) == GhostHits.Length)
                 Array.Resize(ref GhostHits, GhostHits.Length * 2);
             impacts.Clear();
-            var damage = InteractionBridge.CreateHit(hero, amount, AttackTypes.Spell, Vector2.up);
+            var damage = CupheadCombatSystem.CreateHit(hero, amount, AttackTypes.Spell, Vector2.up);
             for (int i = 0; i < count && (execution == null || execution.isExecutingSuper); i++)
             {
                 var col = GhostHits[i];
-                if (InteractionBridge.BelongsToHero(col, hero) || !col.isActiveAndEnabled ||
-                    !InteractionBridge.HasLineOfSight(start, col)) continue;
-                InteractionBridge.HitTarget(hero, col, col.ClosestPoint(start), contact, impacts, damage, false);
+                if (CupheadCombatSystem.BelongsToHero(col, hero) || !col.isActiveAndEnabled ||
+                    !CupheadCombatSystem.HasLineOfSight(start, col)) continue;
+                CupheadCombatSystem.HitTarget(hero, col, col.ClosestPoint(start), contact, impacts, damage, false);
             }
         }
 
@@ -263,13 +297,14 @@ namespace CupheadHallownest
         {
             if (!isExecutingSuper) return;
             isExecutingSuper = false;
-            AudioManager.StopSuper();
+            CupheadAudioSystem.StopSuper();
+            mod?.Effects?.EndGhost();
             superVisual?.RestoreDefaultState();
             superVisual = null;
             pulseHits.Clear();
 #if ATHENA_VERIFICATION
             AthenaProbe.ObserveSuper("stop", executingSuper, reason,
-                !IsInvincible && (mod?.Visual == null || !mod.Visual.HasCustomState) && AudioManager.SuperAudioStopped);
+                !IsInvincible && (mod?.Visual == null || !mod.Visual.HasCustomState) && CupheadAudioSystem.SuperAudioStopped);
 #endif
         }
 
@@ -284,8 +319,7 @@ namespace CupheadHallownest
         {
             if (!ModEntry.Applies(__instance)) return true;
             var mod = ModEntry.Instance;
-            bool smokeBomb = mod.Charms != null && mod.Charms.HasSmokeBomb && __instance.cState != null &&
-                             __instance.cState.dashing;
+            bool smokeBomb = mod.Charms?.ProtectsDash(__instance) == true;
             if (!smokeBomb && (mod.Super == null || !mod.Super.IsInvincible)) return true;
             __result = false;
             return false;

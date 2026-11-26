@@ -22,13 +22,14 @@ namespace CupheadHallownest
                 Loop = loop;
             }
 
-            internal Sprite Sample(float t)
+            internal int SampleIndex(float t)
             {
-                if (Frames.Length == 1) return Frames[0];
+                if (Frames.Length == 1) return 0;
                 int i = Array.BinarySearch(Times, t);
-                if (i < 0) i = ~i - 1;
-                return Frames[Mathf.Clamp(i, 0, Frames.Length - 1)];
+                return Mathf.Clamp(i < 0 ? ~i - 1 : i, 0, Frames.Length - 1);
             }
+
+            internal Sprite Sample(float t) => Frames[SampleIndex(t)];
         }
 
         private readonly Dictionary<string, Clip> clips = new Dictionary<string, Clip>(StringComparer.Ordinal);

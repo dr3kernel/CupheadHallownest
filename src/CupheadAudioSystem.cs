@@ -11,10 +11,10 @@ namespace CupheadHallownest
     /// Handles firing loops, charge start/ready/fire stages, sound variations,
     /// impact effects, EX shots, and Super Arts without machine-gun spam.
     /// </summary>
-    internal sealed class AudioManager : IDisposable
+    internal sealed class CupheadAudioSystem : IDisposable
     {
-        private static AudioManager instance;
-        internal static AudioManager Instance => instance;
+        private static CupheadAudioSystem instance;
+        internal static CupheadAudioSystem Instance => instance;
 
         private readonly string audioDir;
         private readonly Dictionary<string, AudioClip> loadedClips = new Dictionary<string, AudioClip>(StringComparer.OrdinalIgnoreCase);
@@ -30,7 +30,7 @@ namespace CupheadHallownest
         private string currentFiringWeapon = null;
         private bool isChargeReadyPlayed = false;
 
-        internal AudioManager(string rootDir)
+        internal CupheadAudioSystem(string rootDir)
         {
             instance = this;
             audioDir = Path.Combine(rootDir, "audio");
@@ -163,6 +163,9 @@ namespace CupheadHallownest
             {
                 instance.firingLoopSource.clip = loopClip;
                 instance.firingLoopSource.Play();
+#if ATHENA_VERIFICATION
+                AthenaProbe.ObserveOriginAudio("fire-loop", loopClip, instance.firingLoopSource.pitch);
+#endif
             }
         }
 
@@ -219,7 +222,8 @@ namespace CupheadHallownest
                     PlayVariation("sfx_player_weapon_boomerang");
                     break;
                 case "Lobber":
-                    PlayVariation("sfx_player_weapon_bouncer");
+                    if (!TryPlayVariation("sfx_player_weapon_bouncer"))
+                        PlayVariation("sfx_player_weapon_exploder_fire");
                     break;
                 case "Crackshot":
                     PlayVariation("sfx_player_weapon_crackshot_shoot");
@@ -242,7 +246,7 @@ namespace CupheadHallownest
                     PlayVariation("sfx_player_weapon_peashoot_ex_fire");
                     break;
                 case "Spread":
-                    PlayVariation("sfx_player_weapon_exploder_fire");
+                    if (!TryPlayVariation("sfx_player_weapon_spread")) PlayVariation("sfx_player_weapon_exploder_fire");
                     break;
                 case "Chaser":
                     Play("sfx_player_weapon_homing_fire_start_001");
@@ -305,6 +309,9 @@ namespace CupheadHallownest
             source.clip = clip;
             source.loop = loop;
             source.Play();
+#if ATHENA_VERIFICATION
+            AthenaProbe.ObserveOriginAudio(loop ? "super-loop" : "super", clip, source.pitch);
+#endif
         }
 
 #if ATHENA_VERIFICATION
@@ -321,6 +328,19 @@ namespace CupheadHallownest
                 source.clip = null;
                 source.loop = false;
             }
+        }
+
+        private static readonly string[] DamageClips =
+        {
+            "sfx_player_damage_crack_level1",
+            "sfx_player_damage_crack_level2",
+            "sfx_player_damage_crack_level3",
+            "sfx_player_damage_crack_level4"
+        };
+
+        internal static void PlayDamage(int remainingMasks)
+        {
+            Play(DamageClips[Mathf.Clamp(remainingMasks, 1, DamageClips.Length) - 1]);
         }
 
         internal static void PlayParryMeter(bool full)
@@ -342,6 +362,9 @@ namespace CupheadHallownest
                 instance.sourceIndex = (instance.sourceIndex + 1) % PoolSize;
                 src.pitch = UnityEngine.Random.Range(0.96f, 1.04f); // Subtle organic pitch variation
                 src.PlayOneShot(clip, src.volume * volumeMultiplier);
+#if ATHENA_VERIFICATION
+                AthenaProbe.ObserveOriginAudio("one-shot", clip, src.pitch);
+#endif
             }
         }
 
@@ -373,6 +396,9 @@ namespace CupheadHallownest
                 instance.sourceIndex = (instance.sourceIndex + 1) % PoolSize;
                 src.pitch = UnityEngine.Random.Range(0.95f, 1.05f);
                 src.PlayOneShot(clip, src.volume * volumeMultiplier);
+#if ATHENA_VERIFICATION
+                AthenaProbe.ObserveOriginAudio("one-shot", clip, src.pitch);
+#endif
                 return true;
             }
             return false;

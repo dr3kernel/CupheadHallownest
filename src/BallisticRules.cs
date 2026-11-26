@@ -49,6 +49,12 @@ namespace CupheadHallownest
             return minimumDistance + Math.Max(0f, ChaserExOrbitPixels * scale - minimumDistance) * progress;
         }
 
+        internal static float MeterForWeaponDamage(int before, int after) =>
+            Math.Max(0, before - Math.Max(0, after)) * (0.0625f * 2f);
+
+        internal static float GhostSpeed(float age, float scale) =>
+            (700f + (1250f - 700f) * Math.Max(0f, Math.Min(1f, age))) * scale;
+
         internal static int DiscountWeaponDamage(int damage, int percent, int carry, out int remainder)
         {
             int scaled = damage * percent + carry;
@@ -124,6 +130,44 @@ namespace CupheadHallownest
             contacts[count++] = new Contact { Id = id, Pulses = 1, NextDistance = distance + minimumSpacing };
             damage = 8;
             first = true;
+            return true;
+        }
+    }
+
+
+    internal sealed class CycloneHits
+    {
+        private struct Target
+        {
+            internal int Id;
+            internal int Damage;
+            internal float NextHit;
+        }
+
+        private Target[] targets = new Target[4];
+        private int count;
+
+        internal void Clear() { count = 0; }
+
+        internal bool TryTake(int id, float time, out int damage)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                if (targets[i].Id != id) continue;
+                if (time < targets[i].NextHit || targets[i].Damage >= 37)
+                {
+                    damage = 0;
+                    return false;
+                }
+                damage = Math.Min(8, 37 - targets[i].Damage);
+                targets[i].Damage += damage;
+                targets[i].NextHit = time + 0.30f;
+                return true;
+            }
+
+            if (count == targets.Length) Array.Resize(ref targets, targets.Length * 2);
+            damage = 8;
+            targets[count++] = new Target { Id = id, Damage = damage, NextHit = time + 0.30f };
             return true;
         }
     }

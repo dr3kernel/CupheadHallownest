@@ -39,16 +39,9 @@ namespace CupheadHallownest
 
             __state = new Saved { Active = true, Speed = __instance.RUN_SPEED };
 
-            // If player is holding Aim Lock (Shift), immobilize movement to allow pure 8-direction aiming
-            if (ModEntry.Instance != null && ModEntry.Instance.IsAimLocked)
-            {
-                __instance.RUN_SPEED = 0f;
-                return;
-            }
-
-            // Original Cuphead moveSpeed = 490 px/s (LevelPlayerMotor.cs, line 23)
-            // With StandardMotionScale = 1/55 (0.01818182): 490 * (1/55) = 8.909091 un/s (vs HK Knight 8.3 un/s)
-            __instance.RUN_SPEED = 490f * MotionBridge.Scale;
+            var mod = ModEntry.Instance;
+            __instance.RUN_SPEED = CupheadMotor.RunSpeed(MotionBridge.Scale,
+                mod.IsAimLocked || mod.Super?.LocksHorizontalMovement == true);
             if (!logged)
             {
                 logged = true;
@@ -66,12 +59,28 @@ namespace CupheadHallownest
     [HarmonyPatch(typeof(HeroController), "HeroDash")]
     internal static class SourceHeroDashPatch
     {
-        private static void Prefix(HeroController __instance)
+        private static void Postfix(HeroController __instance)
         {
-            if (!MotionBridge.Eligible(__instance) || (__instance.cState != null && __instance.cState.shadowDashing)) return;
+            if (!MotionBridge.Eligible(__instance) || !__instance.cState.dashing || __instance.cState.shadowDashing) return;
+            var mod = ModEntry.Instance;
+            mod.Parry?.InterruptByAction(cancelPassive: false);
+            CupheadAudioSystem.PlayVariation("sfx_player_dash");
+            if (__instance.cState.onGround) mod.Effects.GroundDash(mod.Host.Feet);
+        }
+    }
 
-            // Authentic Cuphead dash sound (triggered once at dash start)
-            AudioManager.Play("sfx_player_dash_01");
+    [HarmonyPatch(typeof(HeroController), "HeroJump")]
+    internal static class SourceHeroJumpEffectsPatch
+    {
+        private static void Prefix(HeroController __instance, out bool __state)
+        {
+            __state = MotionBridge.Eligible(__instance) && __instance.cState.onGround;
+        }
+
+        private static void Postfix(HeroController __instance, bool __state)
+        {
+            if (__state && ModEntry.Applies(__instance) && __instance.cState.jumping)
+                ModEntry.Instance.Effects.GroundJump(ModEntry.Instance.Host.Feet);
         }
     }
 
@@ -79,18 +88,22 @@ namespace CupheadHallownest
     internal static class SourceDashPatch
     {
         private struct Saved { internal float Speed, Duration; internal bool Active; }
+        private static readonly AccessTools.FieldRef<HeroController, float> DashTimer =
+            AccessTools.FieldRefAccess<HeroController, float>("dash_timer");
+        private static readonly AccessTools.FieldRef<HeroController, bool> DashingDown =
+            AccessTools.FieldRefAccess<HeroController, bool>("dashingDown");
         private static bool logged;
 
         private static void Prefix(HeroController __instance, out Saved __state)
         {
             __state = default;
-            if (!MotionBridge.Eligible(__instance) || __instance.cState.shadowDashing) return;
+            if (!MotionBridge.Eligible(__instance) || __instance.cState.shadowDashing || DashingDown(__instance)) return;
 
             __state = new Saved { Active = true, Speed = __instance.DASH_SPEED, Duration = __instance.DASH_TIME };
             // Original Cuphead dashSpeed = 1100 px/s, dashTime = 0.30s (LevelPlayerMotor.cs, lines 42 & 46)
             // With StandardMotionScale = 1/55 (0.01818182): 1100 * (1/55) = 20.00 un/s (vs HK Knight 20.0 un/s, 0.25s)
-            __instance.DASH_SPEED = 1100f * MotionBridge.Scale;
-            __instance.DASH_TIME = 0.30f;
+            __instance.DASH_SPEED = CupheadMotor.DashSpeed(DashTimer(__instance), MotionBridge.Scale);
+            __instance.DASH_TIME = CupheadMotor.DashSeconds;
 
             if (!logged)
             {
@@ -123,11 +136,11 @@ namespace CupheadHallownest
             if (!MotionBridge.Eligible(__instance)) return;
 
             __state = new Saved { Active = true, Speed = __instance.JUMP_SPEED, Steps = __instance.JUMP_STEPS };
-            __instance.JUMP_SPEED = 0.755f * 1620f * MotionBridge.Scale;
+            __instance.JUMP_SPEED = CupheadMotor.JumpSpeed(MotionBridge.Scale);
 
             if (ModEntry.Instance.SourceJumpHold.Value)
             {
-                __instance.JUMP_STEPS = Mathf.Max(0, Mathf.CeilToInt(0.16f / Mathf.Max(0.001f, Time.fixedDeltaTime)) - 1);
+                __instance.JUMP_STEPS = CupheadMotor.JumpHoldSteps(Time.fixedDeltaTime);
             }
 
             if (!logged)
@@ -155,7 +168,7 @@ namespace CupheadHallownest
             if (__0 != GlobalEnums.HeroSounds.JUMP && __0 != GlobalEnums.HeroSounds.WALLJUMP) return true;
             var hero = HeroController.SilentInstance;
             if (!ModEntry.Applies(hero) || !__instance.transform.IsChildOf(hero.transform)) return true;
-            return !AudioManager.TryPlayVariation("sfx_player_jump");
+            return !CupheadAudioSystem.TryPlayVariation("sfx_player_jump");
         }
     }
 }

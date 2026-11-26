@@ -1,0 +1,422 @@
+a35eda20835fc669d3310aec235d027045f6088c Integrate the Project Origin character engine with Hollow Knight
+44124becfae7ea4600c150f295ea1ab50b28eecc Document Origin runtime qualification and local evidence requirements
+
+## project-origin-baseline / python
+test_missing_sandbox_never_launches_or_mutates_profile (test_athena_isolation.IsolationTests.test_missing_sandbox_never_launches_or_mutates_profile) ... ok
+test_only_fresh_disposable_profile_passes (test_athena_isolation.IsolationTests.test_only_fresh_disposable_profile_passes) ... ok
+test_wrong_user_fails_before_resolving_profile (test_athena_isolation.IsolationTests.test_wrong_user_fails_before_resolving_profile) ... ok
+test_already_destroyed_contact_does_not_pass (test_athena_verification.VerificationTests.test_already_destroyed_contact_does_not_pass) ... ok
+test_complete_parser_fixture (test_athena_verification.VerificationTests.test_complete_parser_fixture) ... ok
+test_contact_without_state_transition_does_not_prove_destruction (test_athena_verification.VerificationTests.test_contact_without_state_transition_does_not_prove_destruction) ... ok
+test_legacy_contact_is_insufficient (test_athena_verification.VerificationTests.test_legacy_contact_is_insufficient) ... ok
+test_matches_both_logs_to_run (test_athena_verification.VerificationTests.test_matches_both_logs_to_run) ... ok
+test_native_breakable_transition_is_accepted (test_athena_verification.VerificationTests.test_native_breakable_transition_is_accepted) ... ok
+test_old_hero_binding_marker_is_insufficient (test_athena_verification.VerificationTests.test_old_hero_binding_marker_is_insufficient) ... ok
+test_proof_must_match_native_receiver (test_athena_verification.VerificationTests.test_proof_must_match_native_receiver) ... ok
+test_rejects_assertion_failure (test_athena_verification.VerificationTests.test_rejects_assertion_failure) ... ok
+test_rejects_exception_in_player_despite_clean_bepinex (test_athena_verification.VerificationTests.test_rejects_exception_in_player_despite_clean_bepinex) ... ok
+test_rejects_malformed_run_record (test_athena_verification.VerificationTests.test_rejects_malformed_run_record) ... ok
+test_rejects_missing_fsm_contract (test_athena_verification.VerificationTests.test_rejects_missing_fsm_contract) ... ok
+test_rejects_other_profile (test_athena_verification.VerificationTests.test_rejects_other_profile) ... ok
+test_rejects_oversized_animation (test_athena_verification.VerificationTests.test_rejects_oversized_animation) ... ok
+test_rejects_runtime_failure_even_without_exception_type (test_athena_verification.VerificationTests.test_rejects_runtime_failure_even_without_exception_type) ... ok
+test_requires_exact_obstacle (test_athena_verification.VerificationTests.test_requires_exact_obstacle) ... ok
+test_requires_live_renderer (test_athena_verification.VerificationTests.test_requires_live_renderer) ... ok
+test_requires_town_after_crossing (test_athena_verification.VerificationTests.test_requires_town_after_crossing) ... ok
+test_smoke_scope_is_not_extended (test_athena_verification.VerificationTests.test_smoke_scope_is_not_extended) ... ok
+test_town_does_not_prove_crossing (test_athena_verification.VerificationTests.test_town_does_not_prove_crossing) ... ok
+
+----------------------------------------------------------------------
+Ran 23 tests in 0.009s
+
+OK
+test_crawlid_requires_two_distinct_hits_and_exact_hp (__main__.AthenaEvidenceTests.test_crawlid_requires_two_distinct_hits_and_exact_hp) ... ok
+test_damaging_an_invincible_enemy_is_rejected (__main__.AthenaEvidenceTests.test_damaging_an_invincible_enemy_is_rejected) ... ok
+test_hit_stop_needs_matching_start_and_end_and_correct_elapsed_time (__main__.AthenaEvidenceTests.test_hit_stop_needs_matching_start_and_end_and_correct_elapsed_time) ... ok
+test_parry_cannot_mix_an_unrelated_bounce_or_out_of_order_events (__main__.AthenaEvidenceTests.test_parry_cannot_mix_an_unrelated_bounce_or_out_of_order_events) ... ok
+test_parry_requires_a_contact_bounce_and_card_for_each_phase (__main__.AthenaEvidenceTests.test_parry_requires_a_contact_bounce_and_card_for_each_phase) ... ok
+test_reports_configuration_separately_from_measured_cadence (__main__.AthenaEvidenceTests.test_reports_configuration_separately_from_measured_cadence) ... ok
+test_roundabout_must_actually_return_faster_and_change_frames (__main__.AthenaEvidenceTests.test_roundabout_must_actually_return_faster_and_change_frames) ... ok
+test_same_crackshot_changes_projectile_art_damage_and_speed (__main__.AthenaEvidenceTests.test_same_crackshot_changes_projectile_art_damage_and_speed) ... ok
+test_too_fast_or_missing_measurements_do_not_pass (__main__.AthenaEvidenceTests.test_too_fast_or_missing_measurements_do_not_pass) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.001s
+
+OK
+
+## project-origin-baseline / net8
+PASS Lobber position at 50 and 120 Hz
+PASS Twist-Up position at 50 and 120 Hz
+PASS Twist-Up respects distinct ramps
+PASS stage boundary splits a fixed tick
+PASS Roundabout return speed
+PASS standing muzzle offset repeats
+PASS initial shallow flat contact qualifies
+PASS ramp does not qualify
+PASS descending projectile still strikes floor
+PASS new terrain obstruction blocks
+PASS Parry while rising
+PASS Parry while falling
+PASS accepted Parry wins overlapping cinematic pose
+PASS cinematic fall has a pose without a drop velocity
+PASS Crystal Dash wins overlapping cinematic pose
+PASS air dash wins overlapping cinematic pose
+PASS Crystal Dash beats fall
+PASS air dash beats fall
+PASS eligible contact and one card
+PASS no target preserves native Double Jump
+PASS native ground, coyote and Wall Jump take priority
+PASS manual attempt opens a window without a target
+PASS one eligible target consumes one active attempt
+PASS six hits rearm while airborne without a chain cap or wall-clock cooldown
+PASS failed contact locks only the Parry after the collision window
+PASS ending a dash cannot bypass a missed manual attempt
+PASS landing or scene resets a failed attempt
+PASS nearby target alone does not arm P. Sugar
+PASS P. Sugar stays armed across the trajectory
+PASS dash does not spend a second Sugar activation in the same jump
+PASS unspent P. Sugar arms at airborne dash completion
+PASS removing P. Sugar disarms it
+PASS Parry bounce converts px/s into world units
+PASS projectiles, platforms and refused hits leave Whetstone charged
+PASS Whetstone spends one accepted enemy hit before landing
+PASS landing rearms Whetstone
+PASS 185 ms hit-stop accepts the final 134 ms without replaying early presses
+PASS buffer is taken at most once
+PASS Whetstone uses 138.75 ms with the same final 134 ms window
+PASS interrupting a hit-stop discards all buffered actions
+PASS releases an owned factor once with the original slow-motion value
+PASS a different owner's time factor survives cleanup
+PASS orbit phase follows elapsed time
+PASS Chaser EX reaches the configured orbit radius after its entry phase
+PASS P. Turret projectiles have an integer 3.5 damage approximation and independent launch damage
+PASS Lobber and Lobber EX use distinct px/s² values converted once
+PASS Crackshot splits at 290 px even when the boundary is inside a physics step
+PASS Peashooter EX deduplicates overlap and spaces up to three pulses per entity with a cap of 25
+PASS Peashooter EX damage caps are scoped to each enemy
+PASS recycled EX starts with an empty history
+PASS Beam catches up within its cap and integer damage budget and stops on cancellation
+PASS Heart and Twin Heart preserve their cumulative five and ten percent penalties
+PASS WAV supports padded metadata and returns the actual PCM payload
+PASS truncated WAV rejected
+PASS negative WAV chunk cannot loop
+PASS non-PCM format rejected
+
+## project-origin-baseline / net9
+PASS Lobber position at 50 and 120 Hz
+PASS Twist-Up position at 50 and 120 Hz
+PASS Twist-Up respects distinct ramps
+PASS stage boundary splits a fixed tick
+PASS Roundabout return speed
+PASS standing muzzle offset repeats
+PASS initial shallow flat contact qualifies
+PASS ramp does not qualify
+PASS descending projectile still strikes floor
+PASS new terrain obstruction blocks
+PASS Parry while rising
+PASS Parry while falling
+PASS accepted Parry wins overlapping cinematic pose
+PASS cinematic fall has a pose without a drop velocity
+PASS Crystal Dash wins overlapping cinematic pose
+PASS air dash wins overlapping cinematic pose
+PASS Crystal Dash beats fall
+PASS air dash beats fall
+PASS eligible contact and one card
+PASS no target preserves native Double Jump
+PASS native ground, coyote and Wall Jump take priority
+PASS manual attempt opens a window without a target
+PASS one eligible target consumes one active attempt
+PASS six hits rearm while airborne without a chain cap or wall-clock cooldown
+PASS failed contact locks only the Parry after the collision window
+PASS ending a dash cannot bypass a missed manual attempt
+PASS landing or scene resets a failed attempt
+PASS nearby target alone does not arm P. Sugar
+PASS P. Sugar stays armed across the trajectory
+PASS dash does not spend a second Sugar activation in the same jump
+PASS unspent P. Sugar arms at airborne dash completion
+PASS removing P. Sugar disarms it
+PASS Parry bounce converts px/s into world units
+PASS projectiles, platforms and refused hits leave Whetstone charged
+PASS Whetstone spends one accepted enemy hit before landing
+PASS landing rearms Whetstone
+PASS 185 ms hit-stop accepts the final 134 ms without replaying early presses
+PASS buffer is taken at most once
+PASS Whetstone uses 138.75 ms with the same final 134 ms window
+PASS interrupting a hit-stop discards all buffered actions
+PASS releases an owned factor once with the original slow-motion value
+PASS a different owner's time factor survives cleanup
+PASS orbit phase follows elapsed time
+PASS Chaser EX reaches the configured orbit radius after its entry phase
+PASS P. Turret projectiles have an integer 3.5 damage approximation and independent launch damage
+PASS Lobber and Lobber EX use distinct px/s² values converted once
+PASS Crackshot splits at 290 px even when the boundary is inside a physics step
+PASS Peashooter EX deduplicates overlap and spaces up to three pulses per entity with a cap of 25
+PASS Peashooter EX damage caps are scoped to each enemy
+PASS recycled EX starts with an empty history
+PASS Beam catches up within its cap and integer damage budget and stops on cancellation
+PASS Heart and Twin Heart preserve their cumulative five and ten percent penalties
+PASS WAV supports padded metadata and returns the actual PCM payload
+PASS truncated WAV rejected
+PASS negative WAV chunk cannot loop
+PASS non-PCM format rejected
+
+## project-origin-baseline / deployment
+PASS Build.ps1 stops if its local helper is absent
+PASS Install.ps1 stops if its local helper is absent
+PASS source hash mismatch leaves live DLL untouched
+PASS concurrent install is excluded
+PASS failed build cannot publish a partial DLL
+PASS failed atomic install rolls back configuration and DLL
+PASS subprocess reached atomic publication
+PASS hard interruption leaves a complete DLL at the live path
+PASS next invocation recovers original live DLL
+Installed DLL SHA-256: F3B3F8CE062B30501823750CED1180ABBD1DCB6DED3A7E7CC6FA2144C98C866A
+PASS complete install matches the declared source hash
+
+## project-origin-validation / python
+test_missing_sandbox_never_launches_or_mutates_profile (test_athena_isolation.IsolationTests.test_missing_sandbox_never_launches_or_mutates_profile) ... ok
+test_only_fresh_disposable_profile_passes (test_athena_isolation.IsolationTests.test_only_fresh_disposable_profile_passes) ... ok
+test_wrong_user_fails_before_resolving_profile (test_athena_isolation.IsolationTests.test_wrong_user_fails_before_resolving_profile) ... ok
+test_already_destroyed_contact_does_not_pass (test_athena_verification.VerificationTests.test_already_destroyed_contact_does_not_pass) ... ok
+test_complete_parser_fixture (test_athena_verification.VerificationTests.test_complete_parser_fixture) ... ok
+test_contact_without_state_transition_does_not_prove_destruction (test_athena_verification.VerificationTests.test_contact_without_state_transition_does_not_prove_destruction) ... ok
+test_legacy_contact_is_insufficient (test_athena_verification.VerificationTests.test_legacy_contact_is_insufficient) ... ok
+test_matches_both_logs_to_run (test_athena_verification.VerificationTests.test_matches_both_logs_to_run) ... ok
+test_native_breakable_transition_is_accepted (test_athena_verification.VerificationTests.test_native_breakable_transition_is_accepted) ... ok
+test_old_hero_binding_marker_is_insufficient (test_athena_verification.VerificationTests.test_old_hero_binding_marker_is_insufficient) ... ok
+test_proof_must_match_native_receiver (test_athena_verification.VerificationTests.test_proof_must_match_native_receiver) ... ok
+test_rejects_assertion_failure (test_athena_verification.VerificationTests.test_rejects_assertion_failure) ... ok
+test_rejects_exception_in_player_despite_clean_bepinex (test_athena_verification.VerificationTests.test_rejects_exception_in_player_despite_clean_bepinex) ... ok
+test_rejects_malformed_run_record (test_athena_verification.VerificationTests.test_rejects_malformed_run_record) ... ok
+test_rejects_missing_fsm_contract (test_athena_verification.VerificationTests.test_rejects_missing_fsm_contract) ... ok
+test_rejects_other_profile (test_athena_verification.VerificationTests.test_rejects_other_profile) ... ok
+test_rejects_oversized_animation (test_athena_verification.VerificationTests.test_rejects_oversized_animation) ... ok
+test_rejects_runtime_failure_even_without_exception_type (test_athena_verification.VerificationTests.test_rejects_runtime_failure_even_without_exception_type) ... ok
+test_requires_exact_obstacle (test_athena_verification.VerificationTests.test_requires_exact_obstacle) ... ok
+test_requires_live_renderer (test_athena_verification.VerificationTests.test_requires_live_renderer) ... ok
+test_requires_town_after_crossing (test_athena_verification.VerificationTests.test_requires_town_after_crossing) ... ok
+test_smoke_scope_is_not_extended (test_athena_verification.VerificationTests.test_smoke_scope_is_not_extended) ... ok
+test_town_does_not_prove_crossing (test_athena_verification.VerificationTests.test_town_does_not_prove_crossing) ... ok
+test_only_matching_well_formed_rows_are_exported (test_origin_trace.OriginTraceTests.test_only_matching_well_formed_rows_are_exported) ... ok
+
+----------------------------------------------------------------------
+Ran 24 tests in 0.007s
+
+OK
+test_crawlid_requires_two_distinct_hits_and_exact_hp (__main__.AthenaEvidenceTests.test_crawlid_requires_two_distinct_hits_and_exact_hp) ... ok
+test_damaging_an_invincible_enemy_is_rejected (__main__.AthenaEvidenceTests.test_damaging_an_invincible_enemy_is_rejected) ... ok
+test_hit_stop_needs_matching_start_and_end_and_correct_elapsed_time (__main__.AthenaEvidenceTests.test_hit_stop_needs_matching_start_and_end_and_correct_elapsed_time) ... ok
+test_parry_cannot_mix_an_unrelated_bounce_or_out_of_order_events (__main__.AthenaEvidenceTests.test_parry_cannot_mix_an_unrelated_bounce_or_out_of_order_events) ... ok
+test_parry_requires_a_contact_bounce_and_card_for_each_phase (__main__.AthenaEvidenceTests.test_parry_requires_a_contact_bounce_and_card_for_each_phase) ... ok
+test_reports_configuration_separately_from_measured_cadence (__main__.AthenaEvidenceTests.test_reports_configuration_separately_from_measured_cadence) ... ok
+test_roundabout_must_actually_return_faster_and_change_frames (__main__.AthenaEvidenceTests.test_roundabout_must_actually_return_faster_and_change_frames) ... ok
+test_same_crackshot_changes_projectile_art_damage_and_speed (__main__.AthenaEvidenceTests.test_same_crackshot_changes_projectile_art_damage_and_speed) ... ok
+test_too_fast_or_missing_measurements_do_not_pass (__main__.AthenaEvidenceTests.test_too_fast_or_missing_measurements_do_not_pass) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.001s
+
+OK
+
+## project-origin-validation / net8
+PASS Lobber position at 50 and 120 Hz
+PASS Twist-Up position at 50 and 120 Hz
+PASS Twist-Up respects distinct ramps
+PASS stage boundary splits a fixed tick
+PASS Roundabout return speed
+PASS standing muzzle offset repeats
+PASS initial shallow flat contact qualifies
+PASS ramp does not qualify
+PASS descending projectile still strikes floor
+PASS new terrain obstruction blocks
+PASS Parry while rising
+PASS Parry while falling
+PASS accepted Parry wins overlapping cinematic pose
+PASS cinematic fall has a pose without a drop velocity
+PASS Crystal Dash wins overlapping cinematic pose
+PASS air dash wins overlapping cinematic pose
+PASS Crystal Dash beats fall
+PASS air dash beats fall
+PASS eligible contact and one card
+PASS no target preserves native Double Jump
+PASS native ground, coyote and Wall Jump take priority
+PASS manual attempt opens a window without a target
+PASS one eligible target consumes one active attempt
+PASS six hits rearm while airborne without a chain cap or wall-clock cooldown
+PASS failed contact locks only the Parry after the collision window
+PASS ending a dash cannot bypass a missed manual attempt
+PASS landing or scene resets a failed attempt
+PASS nearby target alone does not arm P. Sugar
+PASS P. Sugar stays armed across the trajectory
+PASS dash does not spend a second Sugar activation in the same jump
+PASS unspent P. Sugar arms at airborne dash completion
+PASS removing P. Sugar disarms it
+PASS Parry bounce converts px/s into world units
+PASS projectiles, platforms and refused hits leave Whetstone charged
+PASS Whetstone spends one accepted enemy hit before landing
+PASS landing rearms Whetstone
+PASS 185 ms hit-stop accepts the final 134 ms without replaying early presses
+PASS buffer is taken at most once
+PASS Whetstone uses 138.75 ms with the same final 134 ms window
+PASS interrupting a hit-stop discards all buffered actions
+PASS releases an owned factor once with the original slow-motion value
+PASS a different owner's time factor survives cleanup
+PASS orbit phase follows elapsed time
+PASS Chaser EX reaches the configured orbit radius after its entry phase
+PASS P. Turret projectiles have an integer 3.5 damage approximation and independent launch damage
+PASS Lobber and Lobber EX use distinct px/s² values converted once
+PASS Crackshot splits at 290 px even when the boundary is inside a physics step
+PASS Peashooter EX deduplicates overlap and spaces up to three pulses per entity with a cap of 25
+PASS Peashooter EX damage caps are scoped to each enemy
+PASS recycled EX starts with an empty history
+PASS Beam catches up within its cap and integer damage budget and stops on cancellation
+PASS Heart and Twin Heart preserve their cumulative five and ten percent penalties
+PASS WAV supports padded metadata and returns the actual PCM payload
+PASS truncated WAV rejected
+PASS negative WAV chunk cannot loop
+PASS non-PCM format rejected
+PASS live Parry engine preserves a native ground/wall jump and a targetless double jump
+PASS only one live Parry can own recovery
+PASS Parry hit-stop replays each edge once, with the native jump and dash before shooting
+PASS new airborne contact is available immediately after recovery
+PASS interrupting the live attack window locks until landing
+PASS P. Sugar can recover from a dash edge after landing reset
+PASS cancellation discards the impulse and buffered edges
+PASS alternating two simultaneous contact identities cannot farm parries
+PASS a collider belonging to a remembered contact remains blocked
+PASS a contact can be reacquired only after an absent scan
+PASS one motor controls normal and aim-locked horizontal speed
+PASS jump impulse is independent from the native hold budget
+PASS dash brakes monotonically after the documented break point
+PASS experimental gravity rate is independent of step size and caps descending speed
+PASS meter follows accepted HP damage and excludes overkill and blocks
+PASS independent ghost acceleration respects the documented speed range
+PASS Heart Ring uses only the three documented heals
+PASS Cyclone caps repeated damage independently for each target
+
+## project-origin-validation / net9
+PASS Lobber position at 50 and 120 Hz
+PASS Twist-Up position at 50 and 120 Hz
+PASS Twist-Up respects distinct ramps
+PASS stage boundary splits a fixed tick
+PASS Roundabout return speed
+PASS standing muzzle offset repeats
+PASS initial shallow flat contact qualifies
+PASS ramp does not qualify
+PASS descending projectile still strikes floor
+PASS new terrain obstruction blocks
+PASS Parry while rising
+PASS Parry while falling
+PASS accepted Parry wins overlapping cinematic pose
+PASS cinematic fall has a pose without a drop velocity
+PASS Crystal Dash wins overlapping cinematic pose
+PASS air dash wins overlapping cinematic pose
+PASS Crystal Dash beats fall
+PASS air dash beats fall
+PASS eligible contact and one card
+PASS no target preserves native Double Jump
+PASS native ground, coyote and Wall Jump take priority
+PASS manual attempt opens a window without a target
+PASS one eligible target consumes one active attempt
+PASS six hits rearm while airborne without a chain cap or wall-clock cooldown
+PASS failed contact locks only the Parry after the collision window
+PASS ending a dash cannot bypass a missed manual attempt
+PASS landing or scene resets a failed attempt
+PASS nearby target alone does not arm P. Sugar
+PASS P. Sugar stays armed across the trajectory
+PASS dash does not spend a second Sugar activation in the same jump
+PASS unspent P. Sugar arms at airborne dash completion
+PASS removing P. Sugar disarms it
+PASS Parry bounce converts px/s into world units
+PASS projectiles, platforms and refused hits leave Whetstone charged
+PASS Whetstone spends one accepted enemy hit before landing
+PASS landing rearms Whetstone
+PASS 185 ms hit-stop accepts the final 134 ms without replaying early presses
+PASS buffer is taken at most once
+PASS Whetstone uses 138.75 ms with the same final 134 ms window
+PASS interrupting a hit-stop discards all buffered actions
+PASS releases an owned factor once with the original slow-motion value
+PASS a different owner's time factor survives cleanup
+PASS orbit phase follows elapsed time
+PASS Chaser EX reaches the configured orbit radius after its entry phase
+PASS P. Turret projectiles have an integer 3.5 damage approximation and independent launch damage
+PASS Lobber and Lobber EX use distinct px/s² values converted once
+PASS Crackshot splits at 290 px even when the boundary is inside a physics step
+PASS Peashooter EX deduplicates overlap and spaces up to three pulses per entity with a cap of 25
+PASS Peashooter EX damage caps are scoped to each enemy
+PASS recycled EX starts with an empty history
+PASS Beam catches up within its cap and integer damage budget and stops on cancellation
+PASS Heart and Twin Heart preserve their cumulative five and ten percent penalties
+PASS WAV supports padded metadata and returns the actual PCM payload
+PASS truncated WAV rejected
+PASS negative WAV chunk cannot loop
+PASS non-PCM format rejected
+PASS live Parry engine preserves a native ground/wall jump and a targetless double jump
+PASS only one live Parry can own recovery
+PASS Parry hit-stop replays each edge once, with the native jump and dash before shooting
+PASS new airborne contact is available immediately after recovery
+PASS interrupting the live attack window locks until landing
+PASS P. Sugar can recover from a dash edge after landing reset
+PASS cancellation discards the impulse and buffered edges
+PASS alternating two simultaneous contact identities cannot farm parries
+PASS a collider belonging to a remembered contact remains blocked
+PASS a contact can be reacquired only after an absent scan
+PASS one motor controls normal and aim-locked horizontal speed
+PASS jump impulse is independent from the native hold budget
+PASS dash brakes monotonically after the documented break point
+PASS experimental gravity rate is independent of step size and caps descending speed
+PASS meter follows accepted HP damage and excludes overkill and blocks
+PASS independent ghost acceleration respects the documented speed range
+PASS Heart Ring uses only the three documented heals
+PASS Cyclone caps repeated damage independently for each target
+
+## project-origin-validation / deployment
+PASS Build.ps1 stops if its local helper is absent
+PASS Install.ps1 stops if its local helper is absent
+PASS source hash mismatch leaves live DLL untouched
+PASS concurrent install is excluded
+PASS failed build cannot publish a partial DLL
+PASS failed atomic install rolls back configuration and DLL
+PASS subprocess reached atomic publication
+PASS hard interruption leaves a complete DLL at the live path
+PASS next invocation recovers original live DLL
+Installed DLL SHA-256: F3B3F8CE062B30501823750CED1180ABBD1DCB6DED3A7E7CC6FA2144C98C866A
+PASS complete install matches the declared source hash
+
+## syntax
+27 arquivos C# analisados sintaticamente, sem erro
+
+## contract-metadata
+HeroActions jump public True 06129b28
+HeroActions dash public True 06129b28
+HeroActions attack public True 06129b28
+HeroController BOUNCE_VELOCITY public True 060c
+HeroController dash_timer public False 060c
+HeroController inputHandler public False 06128a94
+HeroController attackQueuing public False 0602
+HeroController dashingDown public True 0602
+HeroController FixedUpdate 200001
+HeroController TakeDamage 2004011280c91199840808
+HeroController AffectedByGravity 20010102
+HeroController LookForQueueInput 200001
+HeroController HeroJump 200001
+HeroController HeroDash 200001
+HeroControllerStates jumping public True 0602
+HeroControllerStates doubleJumping public True 0602
+HeroControllerStates shadowDashing public True 0602
+HeroControllerStates dashing public True 0602
+TimeController get_GenericTimeScale 00000c
+TimeController set_GenericTimeScale 0001010c
+PlayerData health public True 0608
+PlayerData healthBlue public True 0608
+
+## replay
+Cloning into '/workspace/work/project-origin-replay.hIUGytkO'...
+done.
+HEAD is now at d56454b feat(origin): establish Project Origin reverse engineering manifest, architecture, parry state machine, and codex handoff
+Applying: Integrate the Project Origin character engine with Hollow Knight
+Applying: Document Origin runtime qualification and local evidence requirements
+Árvore Git reaplicada: ea82c88e0510d84f8676cc9131d1fca306ae15d7
+
+Build do plugin e gameplay Windows pendentes por ausência dos assemblies e executáveis da instalação alvo.

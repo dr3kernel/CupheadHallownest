@@ -30,7 +30,12 @@ namespace CupheadHallownest
         }
 
         internal void Reset() { this = default; }
-        internal void CancelManual() { Active = false; }
+        internal void Interrupt()
+        {
+            if (!Active && !SugarArmed) return;
+            Active = SugarArmed = false;
+            Locked = true;
+        }
 
         internal ParryOutcome Poll(float now, bool contact)
         {
@@ -121,7 +126,9 @@ namespace CupheadHallownest
         internal const double InputBufferSeconds = 0.134;
         internal const int MeterPerContact = 20;
 
-        internal static float BounceVelocity(float scale) => 1620f * scale;
+        internal static bool HeartRingHeals(int acceptedHits) => acceptedHits == 1 || acceptedHits == 3 || acceptedHits == 6;
+
+        internal static float BounceVelocity(float scale) => CupheadMotor.ParrySpeed(scale);
 
         internal static bool ShouldStart(bool pressed, bool target, bool nativeJump, bool doubleJump) =>
             pressed && !nativeJump && (!doubleJump || target);

@@ -17,7 +17,7 @@ namespace CupheadHallownest
         AstralCookie = 8
     }
 
-    internal sealed class CharmManager
+    internal sealed class CupheadCharmSystem
     {
         private readonly ModEntry mod;
         private CupheadCharm activeCharm = CupheadCharm.SmokeBomb; // Default to signature Smoke Bomb
@@ -37,9 +37,11 @@ namespace CupheadHallownest
         internal bool HasPSugar => activeCharm == CupheadCharm.PSugar;
         internal bool HasWhetstone => activeCharm == CupheadCharm.Whetstone;
         internal bool HasHeartRing => activeCharm == CupheadCharm.HeartRing;
+        internal bool ProtectsDash(HeroController hero) =>
+            HasSmokeBomb && hero != null && hero.cState != null && hero.cState.dashing;
         internal bool HasAstralCookie => activeCharm == CupheadCharm.AstralCookie;
 
-        internal CharmManager(ModEntry m)
+        internal CupheadCharmSystem(ModEntry m)
         {
             mod = m;
         }
@@ -60,7 +62,7 @@ namespace CupheadHallownest
             int next = ((int)activeCharm + 1) % 9;
             activeCharm = (CupheadCharm)next;
             weaponDamageCarry = 50;
-            AudioManager.Play("sfx_player_weapon_swap");
+            CupheadAudioSystem.Play("sfx_player_weapon_swap");
             if (mod != null && mod.UI != null)
             {
                 mod.UI.ShowNotification("CHARM: " + GetDisplayName().ToUpperInvariant());
@@ -116,11 +118,11 @@ namespace CupheadHallownest
 
         internal struct HealthScope
         {
-            private readonly CharmManager manager;
+            private readonly CupheadCharmSystem manager;
             private readonly PlayerData profile;
             private readonly int health, previousHealth, bonus;
 
-            internal HealthScope(CharmManager manager, PlayerData profile, int bonus)
+            internal HealthScope(CupheadCharmSystem manager, PlayerData profile, int bonus)
             {
                 this.manager = manager;
                 this.profile = profile;
@@ -170,10 +172,10 @@ namespace CupheadHallownest
             if (HasHeartRing && parryCounter < 6)
             {
                 parryCounter++;
-                if (parryCounter == 1 || parryCounter == 3 || parryCounter == 6)
+                if (ParryRules.HeartRingHeals(parryCounter))
                 {
                     hero.AddHealth(1);
-                    AudioManager.Play("sfx_player_health_up");
+                    CupheadAudioSystem.Play("sfx_player_health_up");
                     if (mod.EnableDiagnostics.Value) mod.Log("CH_HEART_RING_HEAL parry=" + parryCounter);
                 }
             }
@@ -216,12 +218,12 @@ namespace CupheadHallownest
     [HarmonyPatch(typeof(GameManager), "SaveGame", typeof(int), typeof(Action<bool>))]
     internal static class NativeSaveHealthPatch
     {
-        private static void Prefix(GameManager __instance, out CharmManager.HealthScope __state)
+        private static void Prefix(GameManager __instance, out CupheadCharmSystem.HealthScope __state)
         {
             __state = ModEntry.Instance?.Charms?.SuspendHealthBonus(__instance.playerData) ?? default;
         }
 
-        private static void Finalizer(CharmManager.HealthScope __state)
+        private static void Finalizer(CupheadCharmSystem.HealthScope __state)
         {
             __state.Restore(recomputed: false);
         }
@@ -230,12 +232,12 @@ namespace CupheadHallownest
     [HarmonyPatch(typeof(HeroController), "CharmUpdate")]
     internal static class NativeCharmHealthPatch
     {
-        private static void Prefix(HeroController __instance, out CharmManager.HealthScope __state)
+        private static void Prefix(HeroController __instance, out CupheadCharmSystem.HealthScope __state)
         {
             __state = ModEntry.Instance?.Charms?.SuspendHealthBonus(__instance.playerData) ?? default;
         }
 
-        private static void Finalizer(CharmManager.HealthScope __state)
+        private static void Finalizer(CupheadCharmSystem.HealthScope __state)
         {
             __state.Restore(recomputed: true);
         }

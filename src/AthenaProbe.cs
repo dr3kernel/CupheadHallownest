@@ -17,13 +17,16 @@ namespace CupheadHallownest
         private static ModEntry mod;
         private static string session;
         private static float nextSample;
-        private static bool fixtureRan;
+        private static bool fixtureRan, traceRequested, comparisonGravity;
         private static Component bossReceiver;
         private static readonly HashSet<Sprite[]> ScaledSequences = new HashSet<Sprite[]>();
 
         internal static void Initialize(ModEntry entry)
         {
-            foreach (string argument in Environment.GetCommandLineArgs())
+            string[] arguments = Environment.GetCommandLineArgs();
+            traceRequested = Array.IndexOf(arguments, "--origin-trace") >= 0;
+            comparisonGravity = Array.IndexOf(arguments, "--origin-gravity") >= 0;
+            foreach (string argument in arguments)
             {
                 if (!argument.StartsWith(SessionOption, StringComparison.Ordinal)) continue;
                 if (!Guid.TryParseExact(argument.Substring(SessionOption.Length), "N", out var id))
@@ -47,7 +50,48 @@ namespace CupheadHallownest
             }
         }
 
-        internal static void ObserveHero(HeroController hero, VisualBridge visual)
+        internal static bool ComparisonGravity => session != null && comparisonGravity;
+
+        private static bool Trace => session != null && (traceRequested || mod.TraceOriginFrames.Value);
+
+        internal static void ObserveOriginMotion(HeroController hero, Rigidbody2D body, bool ownsGravity)
+        {
+            if (!Trace) return;
+            Vector2 position = body.position;
+            Vector2 velocity = body.velocity;
+            var s = hero.cState;
+            Write("origin-physics", UnitySceneManager.GetActiveScene().name, Frame(), Number(Time.fixedTime),
+                Number(Time.fixedDeltaTime), Number(position.x), Number(position.y), Number(velocity.x), Number(velocity.y),
+                Number(body.gravityScale), ownsGravity ? "origin" : "native", s.onGround ? "1" : "0",
+                s.jumping ? "1" : "0", s.dashing ? "1" : "0", mod.Parry.IsFrozen ? "1" : "0");
+        }
+
+        internal static void ObserveOriginVisual(string pose, int index, SpriteRenderer renderer)
+        {
+            if (!Trace || renderer.sprite == null) return;
+            var sprite = renderer.sprite;
+            var tint = renderer.color;
+            Write("origin-visual", UnitySceneManager.GetActiveScene().name, Frame(), Number(Time.unscaledTime),
+                pose, index.ToString(CultureInfo.InvariantCulture), sprite.name, Number(sprite.pivot.x), Number(sprite.pivot.y),
+                renderer.flipX ? "1" : "0", Number(tint.r), Number(tint.g), Number(tint.b));
+        }
+
+        internal static void ObserveOriginEffect(string action, Sprite firstFrame, Vector3 position, float extent)
+        {
+            if (!Trace || firstFrame == null) return;
+            Write("origin-effect", Frame(), Number(Time.unscaledTime), action, firstFrame.name, Number(position.x),
+                Number(position.y), Number(extent));
+        }
+
+        internal static void ObserveOriginAudio(string action, AudioClip clip, float pitch)
+        {
+            if (!Trace) return;
+            Write("origin-audio", Frame(), Number(Time.unscaledTime), action, clip.name, Number(pitch));
+        }
+
+        private static string Frame() => Time.frameCount.ToString(CultureInfo.InvariantCulture);
+
+        internal static void ObserveHero(HeroController hero, CupheadAnimationSystem visual)
         {
             if (session == null || hero == null || hero.cState == null || hero.playerData == null || GameManager.instance == null) return;
             string scene = UnitySceneManager.GetActiveScene().name;
@@ -143,12 +187,17 @@ namespace CupheadHallownest
         internal static void ObserveParry(int attemptId, string status, string phase, string target, float value)
         {
             if (session != null) Write("parry", attemptId.ToString(CultureInfo.InvariantCulture), status, phase, target, Number(value));
+            if (Trace) Write("origin-parry", Frame(), Number(Time.unscaledTime), attemptId.ToString(CultureInfo.InvariantCulture),
+                status, phase, target, Number(value), Number(TimeController.GenericTimeScale));
         }
 
         internal static void ObserveParryFreeze(int attemptId, string status, string phase, float seconds, ParryInput inputs)
         {
             if (session != null) Write("parry-freeze", attemptId.ToString(CultureInfo.InvariantCulture), status, phase, Number(seconds),
                 ((int)inputs).ToString(CultureInfo.InvariantCulture));
+            if (Trace) Write("origin-parry", Frame(), Number(Time.unscaledTime), attemptId.ToString(CultureInfo.InvariantCulture),
+                "freeze-" + status, phase, ((int)inputs).ToString(CultureInfo.InvariantCulture), Number(seconds),
+                Number(TimeController.GenericTimeScale));
         }
 
         internal static void ObservePose(string state, int frames)
@@ -156,7 +205,7 @@ namespace CupheadHallownest
             if (session != null) Write("pose", state, frames.ToString(CultureInfo.InvariantCulture));
         }
 
-        internal static void ObserveSuper(string action, SuperManager.SuperType art, string detail, bool restored = true)
+        internal static void ObserveSuper(string action, CupheadSuperSystem.SuperType art, string detail, bool restored = true)
         {
             if (session != null) Write("super", action, art.ToString(), detail, restored ? "1" : "0");
         }
@@ -208,21 +257,21 @@ namespace CupheadHallownest
                 Physics2D.SyncTransforms();
 
                 var history = new ImpactHistory(8);
-                var hit = InteractionBridge.CreateHit(hero, 25, AttackTypes.Spell, Vector2.right);
-                Require(!InteractionBridge.HitTarget(hero, unrelated, origin, mod.SuperContact, history, hit, false),
+                var hit = CupheadCombatSystem.CreateHit(hero, 25, AttackTypes.Spell, Vector2.right);
+                Require(!CupheadCombatSystem.HitTarget(hero, unrelated, origin, mod.SuperContact, history, hit, false),
                         "unrelated tag rejected");
-                Require(SuperManager.FireBeamTick(hero, origin, Vector2.right, mod.SuperContact, history, null) &&
+                Require(CupheadSuperSystem.FireBeamTick(hero, origin, Vector2.right, mod.SuperContact, history, null) &&
                         front.Hits == 1 && second.Hits == 1 && hidden.Hits == 0, "beam terrain and entity deduplication");
-                SuperManager.FireBeamTick(hero, origin, Vector2.right, mod.SuperContact, history, null);
+                CupheadSuperSystem.FireBeamTick(hero, origin, Vector2.right, mod.SuperContact, history, null);
                 Require(front.Hits == 2 && second.Hits == 2 && hidden.Hits == 0 &&
                         front.Damage == 28, "beam reaches distinct entities on successive pulses");
-                SuperManager.FireGhostTick(hero, origin, mod.SuperContact, history, null);
+                CupheadSuperSystem.FireGhostTick(hero, origin, mod.SuperContact, history, null);
                 Require(front.Hits == 3 && second.Hits == 3 && hidden.Hits == 0 &&
                         front.Damage == 34, "ghost terrain and entity deduplication");
 
                 wall.enabled = false;
                 Physics2D.SyncTransforms();
-                SuperManager.FireGhostTick(hero, origin, mod.SuperContact, history, null);
+                CupheadSuperSystem.FireGhostTick(hero, origin, mod.SuperContact, history, null);
                 Require(hidden.Hits == 1 && hidden.Damage == 6, "ghost reaches exposed target");
 
                 var previousArt = mod.Super.ActiveSuper;
@@ -230,12 +279,12 @@ namespace CupheadHallownest
                 bool nativeInvulnerability = hero.cState.invulnerable;
                 try
                 {
-                    mod.Super.SetVerificationSuper(SuperManager.SuperType.SuperII_Invincibility, 100f);
+                    mod.Super.SetVerificationSuper(CupheadSuperSystem.SuperType.SuperII_Invincibility, 100f);
                     bool started = mod.Super.TriggerSuper();
                     Require(started && mod.Super.IsInvincible && mod.Visual.HasCustomState, "super II starts");
                     mod.Super.CancelSuper("fixture");
                     Require(!mod.Super.IsExecuting && !mod.Super.IsInvincible && !mod.Visual.HasCustomState &&
-                            AudioManager.SuperAudioStopped && hero.cState.invulnerable == nativeInvulnerability,
+                            CupheadAudioSystem.SuperAudioStopped && hero.cState.invulnerable == nativeInvulnerability,
                             "super II restores only its own state");
                 }
                 finally

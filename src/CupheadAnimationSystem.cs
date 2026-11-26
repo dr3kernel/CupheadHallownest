@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace CupheadHallownest
 {
-    internal sealed class VisualBridge : IDisposable
+    internal sealed class CupheadAnimationSystem : IDisposable
     {
         private readonly HeroController hero;
         private readonly ModEntry mod;
@@ -35,7 +35,7 @@ namespace CupheadHallownest
         internal bool HasCustomState => customStateActive;
 #endif
 
-        internal VisualBridge(HeroController h, ModEntry m)
+        internal CupheadAnimationSystem(HeroController h, ModEntry m)
         {
             hero = h;
             mod = m;
@@ -103,7 +103,7 @@ namespace CupheadHallownest
                 child.transform.localPosition = baseOffset;
 
                 // Hide the Knight mesh renderer
-                original.forceRenderingOff = true;
+                SuppressHostRenderer();
 
                 Tick();
                 mod.LogVisual("VISUAL_READY scale=" + scale + " offset=" + baseOffset + " idle=" + idle.name);
@@ -160,8 +160,8 @@ namespace CupheadHallownest
             state = name;
             if (name == "death_legacy")
             {
-                AudioManager.StopFiringLoop();
-                AudioManager.PlayVariation("sfx_player_death");
+                CupheadAudioSystem.StopFiringLoop();
+                CupheadAudioSystem.PlayVariation("sfx_player_death");
             }
 #if ATHENA_VERIFICATION
             AthenaProbe.ObservePose(name, clip.Frames?.Length ?? 0);
@@ -369,13 +369,21 @@ namespace CupheadHallownest
             // Cuphead is visible during all active states, alive or ghost
             bool visible = true;
             replacement.enabled = visible;
-            original.forceRenderingOff = true;
+            SuppressHostRenderer();
+#if ATHENA_VERIFICATION
+            AthenaProbe.ObserveOriginVisual(state, clip.SampleIndex(elapsed), replacement);
+#endif
 
             if (lastVisible != visible)
             {
                 lastVisible = visible;
                 mod.LogVisual("VISIBILITY " + visible);
             }
+        }
+
+        internal void SuppressHostRenderer()
+        {
+            if (original != null) original.forceRenderingOff = true;
         }
 
         public void Dispose()

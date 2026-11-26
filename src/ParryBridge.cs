@@ -12,16 +12,12 @@ namespace CupheadHallownest
         private readonly Collider2D body;
         private readonly Rigidbody2D motion;
         private readonly ImpactHistory slapHits = new ImpactHistory(4);
-        private readonly CupheadParryController controller = new CupheadParryController();
-        private ParryAttempt attempt;
-        private ParryHitStop hitStop;
-        private ParryInput replay;
+        private readonly CupheadParryEngine engine = new CupheadParryEngine();
+        private BounceShroom pendingShroom;
         private float poseUntil = -1f;
-        private ParryTimeScope timeScope;
-        private bool writingTimeFactor;
         private int hitStopScene;
         private bool wasGrounded, wasDashing;
-        private int previousContact;
+        private readonly ParryContactHistory contacts = new ParryContactHistory();
         private bool sourceBounce;
         private int lastEdgeFrame = -1;
         private string phase;
@@ -40,11 +36,12 @@ namespace CupheadHallownest
         private static readonly AccessTools.FieldRef<HeroController, bool> DoubleQueue =
             AccessTools.FieldRefAccess<HeroController, bool>("doubleJumpQueuing");
 
-        private const float ParryRadius = 1.6f;
+        private float ParryRadius => Mathf.Clamp(mod.ParryRadiusWorld.Value, 0.05f, 5f);
         private static Collider2D[] ParryBuffer = new Collider2D[16];
 
         internal bool PoseActive => Time.time < poseUntil;
-        internal bool IsFrozen => hitStop.Active;
+        internal bool IsFrozen => engine.IsFrozen;
+        internal bool NativeReplayPending => engine.NativeReplayPending;
         internal bool DispatchingParryDamage { get; private set; }
 
         internal bool TryReadBounceVelocity(out float velocity)
@@ -72,8 +69,8 @@ namespace CupheadHallownest
         {
             hero = h;
             mod = m;
-            body = h.GetComponent<Collider2D>();
-            motion = h.GetComponent<Rigidbody2D>();
+            body = mod.Host.BodyCollider;
+            motion = mod.Host.Body;
             // An attached, already airborne hero has no synthetic takeoff edge.
             wasGrounded = h.cState != null && h.cState.onGround;
         }
@@ -99,9 +96,8 @@ namespace CupheadHallownest
         internal void ResetScene()
         {
             CancelHitStop();
-            controller.Initialize();
-            attempt.Reset();
-            previousContact = 0;
+            engine.Reset();
+            contacts.Clear();
             poseUntil = -1f;
             lastEdgeFrame = -1;
             sourceBounce = false;
@@ -122,73 +118,58 @@ namespace CupheadHallownest
             return !state.dead && !state.hazardDeath && !state.hazardRespawning && !state.transitioning;
         }
 
-        private void SetTimeFactor(float value)
-        {
-            writingTimeFactor = true;
-            try { TimeController.GenericTimeScale = value; }
-            finally { writingTimeFactor = false; }
-        }
-
-        private void RestoreTimeFactor()
-        {
-            if (timeScope.TryRelease(TimeController.GenericTimeScale, out float restoredFactor))
-                SetTimeFactor(restoredFactor);
-        }
-
         internal void CancelHitStop()
         {
-            hitStop.Cancel();
-            replay = ParryInput.None;
+            engine.CancelRecovery();
+            pendingShroom = null;
             mod.Visual?.SetParryPinkFlash(false);
-            RestoreTimeFactor();
+            mod.Host?.RestoreClock();
         }
 
         internal void OnExternalTimeFactorWrite()
         {
-            if (timeScope.Active && !writingTimeFactor) CancelHitStop();
+            if (mod.Host?.ExternalClockWrite == true) CancelHitStop();
         }
 
         internal void AdvanceHitStop()
         {
-            if (!hitStop.Active && replay == ParryInput.None) return;
+            if (!engine.IsFrozen && !engine.HasReplay) return;
             if (!CanKeepHitStop() || UnitySceneManager.GetActiveScene().handle != hitStopScene)
             {
                 CancelHitStop();
                 return;
             }
-            if (!hitStop.Active) return;
-
+            if (!engine.IsFrozen) return;
             double now = Time.realtimeSinceStartupAsDouble;
-            hitStop.Capture(now, mod.Inputs?.ReadParryInput() ?? ParryInput.None);
-            if (!hitStop.TryFinish(now, out ParryInput commands)) return;
+            if (!engine.AdvanceFreeze(now, mod.Inputs?.ReadParryInput() ?? ParryInput.None)) return;
+
             mod.Visual?.SetParryPinkFlash(false);
-            RestoreTimeFactor();
-            replay |= commands;
+            mod.Host?.RestoreClock();
+            CompleteBounce();
 #if ATHENA_VERIFICATION
-            AthenaProbe.ObserveParryFreeze(attemptId, "end", phase, (float)(now - hitStopStarted), replay);
+            AthenaProbe.ObserveParryFreeze(attemptId, "end", phase, (float)(now - hitStopStarted), engine.ReplayMask);
 #endif
         }
 
-        internal bool TakeBufferedInput(ParryInput input)
-        {
-            bool captured = (replay & input) != 0;
-            replay &= ~input;
-            return captured;
-        }
+        internal bool TakeBufferedInput(ParryInput input) => engine.TakeInput(input);
 
 #if ATHENA_VERIFICATION
         private double hitStopStarted;
 #endif
         private void BeginHitStop(bool whetstone)
         {
-            // The native controller composes this factor with pause, background and slow motion.
-            if (Time.timeScale <= 0f || !CanKeepHitStop()) return;
-            timeScope.Acquire(TimeController.GenericTimeScale);
-            hitStopScene = UnitySceneManager.GetActiveScene().handle;
+            // Host/native pause and scene ownership outrank a Cuphead hit-stop.
             double now = Time.realtimeSinceStartupAsDouble;
-            hitStop.Begin(now, whetstone);
+            if (!mod.Host.CanFreeze || !CanKeepHitStop() || !engine.TryBeginFreeze(now, whetstone))
+            {
+                if (CanKeepHitStop()) CompleteBounce();
+                else CancelHitStop();
+                return;
+            }
+
+            hitStopScene = UnitySceneManager.GetActiveScene().handle;
             mod.Visual?.SetParryPinkFlash(true);
-            SetTimeFactor(0f);
+            mod.Host.Freeze();
 #if ATHENA_VERIFICATION
             hitStopStarted = now;
             AthenaProbe.ObserveParryFreeze(attemptId, "start", phase,
@@ -196,20 +177,24 @@ namespace CupheadHallownest
 #endif
         }
 
+        internal void InterruptByAction(bool cancelPassive = true)
+        {
+            if (cancelPassive || engine.ManualWindow) engine.InterruptWindow();
+            poseUntil = -1f;
+        }
+
         internal bool FilterJumpEdge(bool pressed)
         {
             if (!pressed) return false;
             if (lastEdgeFrame == Time.frameCount) return false;
             lastEdgeFrame = Time.frameCount;
-            if (!Eligible() || attempt.Active || attempt.Locked || CanWallJump == null || CanJump == null || CanDoubleJump == null)
+            if (!Eligible() || CanWallJump == null || CanJump == null || CanDoubleJump == null)
                 return true;
 
             bool nativeJump = CanWallJump(hero) || CanJump(hero);
             bool doubleJump = !nativeJump && CanDoubleJump(hero);
             bool target = doubleJump && FindParryTarget().Found;
-            if (!ParryRules.ShouldStart(true, target, nativeJump, doubleJump)) return true;
-
-            attempt.Open(Time.time);
+            if (!engine.TryStart(Time.time, nativeJump, doubleJump, target)) return true;
             BeginPose();
             JumpQueue(hero) = false;
             DoubleQueue(hero) = false;
@@ -218,7 +203,6 @@ namespace CupheadHallownest
 
         private void BeginPose()
         {
-            controller.StartParry();
             poseUntil = Time.time + mod.Animations.Get("parry").Duration;
             mod.Visual?.RestartParryPose();
             phase = motion != null && motion.velocity.y > 0f ? "rising" : "falling";
@@ -238,7 +222,7 @@ namespace CupheadHallownest
                     hero.cState.hazardRespawning || hero.cState.transitioning) ResetScene();
                 return;
             }
-            if (hitStop.Active) return;
+            if (engine.IsFrozen) return;
             var state = hero.cState;
 #if ATHENA_VERIFICATION
             if (sampleBounce)
@@ -262,31 +246,27 @@ namespace CupheadHallownest
 
             if (grounded)
             {
-                controller.OnGround();
-                attempt.Reset();
-                previousContact = 0;
+                if (!engine.HasReplay) engine.Reset();
+                contacts.Clear();
                 poseUntil = -1f;
                 mod.Charms?.ResetAirborneParryState();
                 return;
             }
 
-            controller.Tick(Time.deltaTime);
-            attempt.ObserveSugarBoundary(mod.Charms != null && mod.Charms.HasPSugar, leftGround, endedDash);
             if (!Eligible())
             {
-                attempt.CancelManual();
-                controller.Cancel();
-                poseUntil = -1f;
+                if (state.recoiling || state.recoilFrozen || state.casting || state.focusing || engine.ManualWindow)
+                    InterruptByAction();
                 return;
             }
-            if (!attempt.Active && !attempt.SugarArmed && previousContact == 0) return;
 
+            engine.ObserveSugarBoundary(mod.Charms != null && mod.Charms.HasPSugar, leftGround, endedDash);
+            if (!engine.CanCheckContact && !contacts.Any) return;
             var target = FindParryTarget();
-            bool manual = attempt.Active;
-            var outcome = attempt.Poll(Time.time, target.Found);
+            bool manual = engine.ManualWindow;
+            var outcome = engine.ObserveContact(Time.time, target.Found);
             if (outcome == ParryOutcome.Miss)
             {
-                controller.Cancel();
                 mod.ParryLog("MISS");
 #if ATHENA_VERIFICATION
                 AthenaProbe.ObserveParry(attemptId, "miss", phase, "", 0f);
@@ -295,7 +275,7 @@ namespace CupheadHallownest
             }
             if (outcome != ParryOutcome.Hit) return;
             if (!manual) BeginPose();
-            previousContact = target.Entity.GetInstanceID();
+            if (target.Turret == null) contacts.Remember(target.Entity.GetInstanceID());
             ApplyParry(target);
         }
 
@@ -308,7 +288,7 @@ namespace CupheadHallownest
 
             if (target.Turret != null)
             {
-                AudioManager.Play("sfx_player_weapon_crackshot_turret_parry");
+                CupheadAudioSystem.Play("sfx_player_weapon_crackshot_turret_parry");
                 target.Turret.LaunchTurret(ModEntry.Aim(hero));
             }
             else if (target.Shroom == null)
@@ -316,14 +296,14 @@ namespace CupheadHallownest
                 bool axe = mod.Charms != null && mod.Charms.CanUseWhetstone(target.Enemy != null);
                 slapHits.Clear();
                 int damage = axe ? mod.Charms.WhetstoneDamage : 8;
-                var hit = InteractionBridge.CreateHit(hero, damage, AttackTypes.Nail, Vector2.up);
+                var hit = CupheadCombatSystem.CreateHit(hero, damage, AttackTypes.Nail, Vector2.up);
                 hit.MagnitudeMultiplier = 1f;
                 int previousHp = axe ? target.Enemy.hp : 0;
                 bool dispatched;
                 DispatchingParryDamage = true;
                 try
                 {
-                    dispatched = InteractionBridge.HitCupheadContact(hero, target.Collider,
+                    dispatched = CupheadCombatSystem.HitCupheadContact(hero, target.Collider,
                         contactPoint, mod.SuperContact, slapHits, hit, false);
                 }
                 finally { DispatchingParryDamage = false; }
@@ -332,60 +312,61 @@ namespace CupheadHallownest
                 if (target.ConsumableProjectile && target.Entity != null) target.Entity.SetActive(false);
             }
 
-            hero.CancelHeroJump();
-            if (target.Shroom != null) target.Shroom.BounceLarge(false);
-            else hero.Bounce();
-            sourceBounce = hero.cState.bouncing && target.Shroom == null;
-
-            if (motion != null)
-                motion.velocity = new Vector2(motion.velocity.x, ParryRules.BounceVelocity(mod.MotionScale));
-            hero.ResetAirMoves();
-
-            if (whetstone)
-            {
-                CupheadParrySpark.SpawnWhetstoneSpark(contactPoint, mod.Atlas, mod.MotionScale);
-            }
-            else
-            {
-                CupheadParrySpark.SpawnSlapSpark(contactPoint, mod.Atlas, mod.MotionScale);
-            }
-
-            controller.CompleteWindow();
-            AudioManager.Play("sfx_player_parry_slap_01");
-            if (whetstone) AudioManager.Play("sfx_player_parry_axe_01");
+            pendingShroom = target.Shroom;
+            mod.Effects.Parry(contactPoint, whetstone);
+            CupheadAudioSystem.PlayVariation("sfx_player_parry_slap");
+            if (whetstone) CupheadAudioSystem.PlayVariation("sfx_player_parry_axe");
             float before = mod.Super != null ? mod.Super.Meter : 0f;
             mod.Super?.AddMeter(ParryRules.MeterPerContact);
             float after = mod.Super != null ? mod.Super.Meter : 0f;
-            if (after > before) AudioManager.PlayParryMeter(after >= 100f);
+            if (after > before) CupheadAudioSystem.PlayParryMeter(after >= 100f);
             mod.Charms?.OnParrySuccess(hero);
 #if ATHENA_VERIFICATION
             AthenaProbe.ObserveParry(attemptId, "hit", phase, targetName, after - before);
-            bounceFixedTime = Time.fixedTime;
-            bounceDeadline = Time.time + ParryRules.WindowSeconds;
-            sampleBounce = true;
 #endif
             BeginHitStop(whetstone);
             mod.ParryLog("SUCCESS_HIT target=" + targetName);
         }
 
+        private void CompleteBounce()
+        {
+            if (!engine.CompleteRecovery()) return;
+            var shroom = pendingShroom;
+            pendingShroom = null;
+            hero.CancelHeroJump();
+            if (shroom != null) shroom.BounceLarge(false);
+            else hero.Bounce();
+            sourceBounce = hero.cState.bouncing && shroom == null;
+            // Keep the native mushroom trajectory for Hollow Knight's progression.
+            if (motion != null && shroom == null)
+                motion.velocity = new Vector2(motion.velocity.x, ParryRules.BounceVelocity(mod.MotionScale));
+            hero.ResetAirMoves();
+#if ATHENA_VERIFICATION
+            bounceFixedTime = Time.fixedTime;
+            bounceDeadline = Time.time + ParryRules.WindowSeconds;
+            sampleBounce = true;
+#endif
+        }
+
         private Target FindParryTarget()
         {
             Vector2 center = body.bounds.center;
+            float radius = ParryRadius;
             int count;
-            while ((count = Physics2D.OverlapCircleNonAlloc(center, ParryRadius, ParryBuffer)) == ParryBuffer.Length)
+            while ((count = Physics2D.OverlapCircleNonAlloc(center, radius, ParryBuffer)) == ParryBuffer.Length)
                 Array.Resize(ref ParryBuffer, ParryBuffer.Length * 2);
             Target best = default;
-            float bestDist = ParryRadius * ParryRadius;
-            bool previousStillTouching = false;
+            float limit = radius * radius;
+            float bestDist = limit;
+            contacts.BeginScan();
             for (int i = 0; i < count; i++)
             {
                 var col = ParryBuffer[i];
-                if (InteractionBridge.BelongsToHero(col, hero) || !col.isActiveAndEnabled) continue;
+                if (CupheadCombatSystem.BelongsToHero(col, hero) || !col.isActiveAndEnabled) continue;
                 var nonBouncer = col.GetComponentInParent<NonBouncer>();
                 if (nonBouncer != null && nonBouncer.active) continue;
 
                 var health = col.GetComponentInParent<HealthManager>();
-                if (health != null && (health.isDead || health.IsInvincible || !health.isActiveAndEnabled)) continue;
                 var shroom = col.GetComponentInParent<BounceShroom>();
                 if (shroom != null && (!shroom.active || !shroom.isActiveAndEnabled)) continue;
                 var hazard = col.GetComponentInParent<DamageHero>();
@@ -398,12 +379,9 @@ namespace CupheadHallownest
                 GameObject entity = health != null ? health.gameObject : shroom != null ? shroom.gameObject :
                     hazard != null ? hazard.gameObject : col.gameObject;
                 float distance = (col.ClosestPoint(center) - center).sqrMagnitude;
-                if (entity.GetInstanceID() == previousContact && distance < ParryRadius * ParryRadius)
-                {
-                    previousStillTouching = true;
-                    continue;
-                }
-                if (distance >= bestDist || !InteractionBridge.HasLineOfSight(center, col)) continue;
+                if (distance >= limit || contacts.See(entity.GetInstanceID())) continue;
+                if (health != null && (health.isDead || health.IsInvincible || !health.isActiveAndEnabled)) continue;
+                if (distance >= bestDist || !CupheadCombatSystem.HasLineOfSight(center, col)) continue;
                 bestDist = distance;
                 best = new Target
                 {
@@ -415,7 +393,7 @@ namespace CupheadHallownest
                                            hazard.hazardType == (int)GlobalEnums.HazardType.NON_HAZARD
                 };
             }
-            if (!previousStillTouching) previousContact = 0;
+            contacts.EndScan();
             var turret = mod.Pool?.FindParryTurret(hero, center, bestDist);
             return turret == null ? best : new Target { Entity = turret.gameObject, Turret = turret };
         }

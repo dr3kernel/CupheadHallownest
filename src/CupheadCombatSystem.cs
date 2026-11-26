@@ -84,7 +84,7 @@ namespace CupheadHallownest
         }
     }
 
-    internal static class InteractionBridge
+    internal static class CupheadCombatSystem
     {
         private static readonly AccessTools.FieldRef<Breakable, bool> BreakableIsBroken =
             AccessTools.FieldRefAccess<Breakable, bool>("isBroken");
@@ -157,7 +157,7 @@ namespace CupheadHallownest
         internal static bool HitCupheadContact(HeroController hero, Collider2D col, Vector2 position,
                                                 AttackContact contact, ImpactHistory history, HitInstance hit, bool buildMeter,
                                                 bool rapidProjectile = false, PeashooterExPulses pulses = null,
-                                                float distance = 0f, float spacing = 0f, bool weaponDamage = false)
+                                                float distance = 0f, float spacing = 0f, bool weaponDamage = false, CycloneHits cyclone = null)
         {
             bool previousPresentation = ProjectileHitPresentation.Active;
             var previousRapid = ProjectileHitPresentation.RapidReceiver;
@@ -165,7 +165,7 @@ namespace CupheadHallownest
             {
                 ProjectileHitPresentation.Active = true;
                 ProjectileHitPresentation.RapidReceiver = null;
-                return HitTarget(hero, col, position, contact, history, hit, buildMeter, rapidProjectile, pulses, distance, spacing, weaponDamage);
+                return HitTarget(hero, col, position, contact, history, hit, buildMeter, rapidProjectile, pulses, distance, spacing, weaponDamage, cyclone);
             }
             catch (Exception ex)
             {
@@ -182,7 +182,7 @@ namespace CupheadHallownest
         internal static bool HitTarget(HeroController hero, Collider2D col, Vector2 contactPosition,
                                        AttackContact contact, ImpactHistory history, HitInstance hit, bool buildMeter,
                                        bool rapidProjectile = false, PeashooterExPulses pulses = null,
-                                       float distance = 0f, float spacing = 0f, bool weaponDamage = false)
+                                       float distance = 0f, float spacing = 0f, bool weaponDamage = false, CycloneHits cyclone = null)
         {
             if (BelongsToHero(col, hero) || !col.isActiveAndEnabled) return false;
 
@@ -207,6 +207,11 @@ namespace CupheadHallownest
                 {
                     if (!pulses.TryTake(identity, distance, spacing, out int pulseDamage, out firstContact)) return false;
                     hit.DamageDealt = pulseDamage;
+                }
+                else if (cyclone != null && health != null)
+                {
+                    if (!cyclone.TryTake(identity, Time.time, out int cycloneDamage)) return false;
+                    hit.DamageDealt = cycloneDamage;
                 }
                 else
                 {
@@ -236,7 +241,7 @@ namespace CupheadHallownest
                 if (health != null && health.hp < before)
                 {
                     if (charms?.HasWeaponPenalty == true) charms.CommitWeaponDamage(remainder);
-                    if (buildMeter) ModEntry.Instance?.Super?.AddMeter(1.5f);
+                    if (buildMeter) ModEntry.Instance?.Super?.AddMeter(BallisticRules.MeterForWeaponDamage(before, health.hp));
                 }
 #if ATHENA_VERIFICATION
                 AthenaProbe.ObserveResponder(targetComp, hit.AttackType, before, health != null ? health.hp : before);

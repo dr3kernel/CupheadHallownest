@@ -65,7 +65,7 @@ namespace CupheadHallownest
                 if (bullet == null || !bullet.CanParryTurret(hero)) continue;
                 Vector2 point = bullet.transform.position;
                 float distanceSquared = (point - center).sqrMagnitude;
-                if (distanceSquared >= maxDistanceSquared || !InteractionBridge.HasLineOfSight(center, point)) continue;
+                if (distanceSquared >= maxDistanceSquared || !CupheadCombatSystem.HasLineOfSight(center, point)) continue;
                 closest = bullet;
                 maxDistanceSquared = distanceSquared;
             }
@@ -175,7 +175,7 @@ namespace CupheadHallownest
             return fx;
         }
 
-        internal void Spawn(Vector3 pos, Sprite[] fxFrames, float angle, float scale, float worldSize, bool impact)
+        internal void Spawn(Vector3 pos, Sprite[] fxFrames, float angle, float scale, float worldSize, bool impact, bool unscaled, string origin)
         {
             if (fxFrames == null || fxFrames.Length == 0) return;
 
@@ -197,7 +197,10 @@ namespace CupheadHallownest
             fx.transform.position = pos;
             fx.transform.rotation = Quaternion.Euler(0, 0, angle);
             fx.gameObject.SetActive(true);
-            fx.Activate(fxFrames, scale, worldSize, impact);
+            fx.Activate(fxFrames, scale, worldSize, impact, unscaled, origin == "projectile");
+#if ATHENA_VERIFICATION
+            AthenaProbe.ObserveOriginEffect(origin, fxFrames[0], pos, worldSize);
+#endif
         }
 
         internal void Despawn(VisualFX fx)

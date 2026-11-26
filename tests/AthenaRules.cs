@@ -194,5 +194,72 @@ static class AthenaRules
         wav = Wave();
         wav[30] = 3;
         Require(!WavPcm16.TryRead(wav, out _, out _, out _, out _), "non-PCM format rejected");
+
+        var engine = new CupheadParryEngine();
+        Require(!engine.TryStart(1f, true, false, true) && !engine.TryStart(1f, false, true, false),
+            "live Parry engine preserves a native ground/wall jump and a targetless double jump");
+        Require(engine.TryStart(1f, false, false, false) && engine.ObserveContact(1.10f, true) == ParryOutcome.Hit &&
+            engine.TryBeginFreeze(10d, true) && !engine.TryStart(1.11f, false, false, true),
+            "only one live Parry can own recovery");
+        Require(!engine.AdvanceFreeze(10.01d, ParryInput.Shoot | ParryInput.Dash | ParryInput.Jump) &&
+            engine.AdvanceFreeze(10.13875d, ParryInput.None) && engine.CompleteRecovery() &&
+            !engine.TakeInput(ParryInput.Shoot) && engine.TakeInput(ParryInput.Jump) &&
+            engine.TakeInput(ParryInput.Dash) && engine.TakeInput(ParryInput.Shoot) && !engine.HasReplay,
+            "Parry hit-stop replays each edge once, with the native jump and dash before shooting");
+        Require(engine.TryStart(1.12f, false, false, false), "new airborne contact is available immediately after recovery");
+        engine.InterruptWindow();
+        Require(!engine.TryStart(1.13f, false, false, true), "interrupting the live attack window locks until landing");
+        engine.Reset();
+        engine.ObserveSugarBoundary(true, false, true);
+        Require(engine.ObserveContact(10f, true) == ParryOutcome.Hit && engine.TryBeginFreeze(20d, false),
+            "P. Sugar can recover from a dash edge after landing reset");
+        engine.CancelRecovery();
+        Require(!engine.IsFrozen && !engine.CompleteRecovery() && !engine.HasReplay,
+            "cancellation discards the impulse and buffered edges");
+
+        var history = new ParryContactHistory();
+        history.Remember(11);
+        history.Remember(12);
+        history.BeginScan();
+        Require(history.See(12) && history.See(11), "alternating two simultaneous contact identities cannot farm parries");
+        history.EndScan();
+        history.BeginScan();
+        Require(history.See(11), "a collider belonging to a remembered contact remains blocked");
+        history.EndScan();
+        history.BeginScan();
+        Require(!history.See(12) && history.See(11), "a contact can be reacquired only after an absent scan");
+        history.EndScan();
+
+        Require(Near(CupheadMotor.RunSpeed(Scale, false), 490f * Scale) && Near(CupheadMotor.RunSpeed(Scale, true), 0f),
+            "one motor controls normal and aim-locked horizontal speed");
+        Require(Near(CupheadMotor.JumpSpeed(Scale), 0.755f * 1620f * Scale) &&
+            CupheadMotor.JumpHoldSteps(0.02f) == 7, "jump impulse is independent from the native hold budget");
+        Require(Near(CupheadMotor.DashSpeed(0.21f, Scale), 1100f * Scale) &&
+            CupheadMotor.DashSpeed(0.27f, Scale) < CupheadMotor.DashSpeed(0.24f, Scale) &&
+            Near(CupheadMotor.DashSpeed(0.30f, Scale), 0f), "dash brakes monotonically after the documented break point");
+        float air50 = 0f, air120 = 0f;
+        for (int i = 0; i < 10; i++) air50 = CupheadMotor.StepFreeAir(air50, Scale, 1f / 50f);
+        for (int i = 0; i < 24; i++) air120 = CupheadMotor.StepFreeAir(air120, Scale, 1f / 120f);
+        Require(Near(air50, air120) && Near(CupheadMotor.StepFreeAir(-200f, Scale, 0.02f), -1620f * Scale),
+            "experimental gravity rate is independent of step size and caps descending speed");
+        Require(Near(BallisticRules.MeterForWeaponDamage(8, 4), 0.50f) &&
+            Near(BallisticRules.MeterForWeaponDamage(2, -10), 0.25f) &&
+            Near(BallisticRules.MeterForWeaponDamage(8, 8), 0f), "meter follows accepted HP damage and excludes overkill and blocks");
+        Require(Near(BallisticRules.GhostSpeed(0f, Scale), 700f * Scale) &&
+            Near(BallisticRules.GhostSpeed(1.5f, Scale), 1250f * Scale), "independent ghost acceleration respects the documented speed range");
+        Require(ParryRules.HeartRingHeals(1) && ParryRules.HeartRingHeals(3) && ParryRules.HeartRingHeals(6) &&
+            !ParryRules.HeartRingHeals(7), "Heart Ring uses only the three documented heals");
+
+        var cyclone = new CycloneHits();
+        int cycloneTotal = 0;
+        for (int i = 0; i < 5; i++)
+        {
+            float t = i * 0.31f;
+            if (!cyclone.TryTake(7, t, out int amount) || cyclone.TryTake(7, t + 0.03f, out _))
+                throw new InvalidOperationException("Cyclone must only apply once within an interval");
+            cycloneTotal += amount;
+        }
+        Require(cycloneTotal == 37 && !cyclone.TryTake(7, 2f, out _) && cyclone.TryTake(8, 2f, out _),
+            "Cyclone caps repeated damage independently for each target");
     }
 }

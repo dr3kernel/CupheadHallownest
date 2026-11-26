@@ -1,5 +1,7 @@
 """Run the Athena DLL in a disposable Windows Sandbox or validate its saved logs."""
 import argparse
+import csv
+from contextlib import ExitStack
 import hashlib
 import json
 import math
@@ -23,7 +25,18 @@ EXCEPTIONS = re.compile(
 )
 OBSTACLES = {"Breakable", "BreakableObject", "BreakablePoleSimple"}
 SANDBOX_ROOT = Path(r"C:\Athena")
+ORIGIN_TRACE_FIELDS = {
+    "origin-physics": ("scene", "frame", "fixed_time_s", "fixed_dt_s", "x", "y", "vx", "vy",
+                       "gravity_scale", "vertical_owner", "grounded", "jumping", "dashing", "parry_frozen"),
+    "origin-visual": ("scene", "frame", "unscaled_s", "pose", "keyframe", "sprite", "pivot_x_px",
+                      "pivot_y_px", "flip_x", "red", "green", "blue"),
+    "origin-effect": ("frame", "unscaled_s", "action", "first_sprite", "x", "y", "extent"),
+    "origin-audio": ("frame", "unscaled_s", "action", "clip", "pitch"),
+    "origin-parry": ("frame", "unscaled_s", "attempt", "event", "phase", "target_or_input_mask",
+                     "value", "host_time_factor"),
+}
 EXPECTED_FIELDS = {
+    **{kind: len(fields) for kind, fields in ORIGIN_TRACE_FIELDS.items()},
     "session": 2, "hero": 12, "obstacle": 11, "fixture": 1, "assert": 2,
     "rendered": 4, "sequence": 4, "super": 4, "dreamnail": 2, "damage": 6, "bossfsm": 4,
     "shot": 5, "projectile": 17, "projectile-hit": 9, "parry": 5, "parry-freeze": 5, "pose": 2,
@@ -33,6 +46,28 @@ EXPECTED_FIELDS = {
 def sha256(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+
+def export_origin_trace(log, run_id, output):
+    """Write comparable CSVs from one verification session."""
+    prefix = f"CH_ATHENA {run_id}|"
+    paths = {kind: output / f"{kind}.csv" for kind in ORIGIN_TRACE_FIELDS}
+    counts = dict.fromkeys(paths, 0)
+    with ExitStack() as stack:
+        writers = {}
+        for kind, path in paths.items():
+            stream = stack.enter_context(path.open("x", encoding="utf-8", newline=""))
+            writers[kind] = csv.writer(stream)
+            writers[kind].writerow(ORIGIN_TRACE_FIELDS[kind])
+        for line in log.splitlines():
+            if prefix not in line:
+                continue
+            kind, *row = line.split(prefix, 1)[1].split("|")
+            if kind in writers and len(row) == len(ORIGIN_TRACE_FIELDS[kind]):
+                writers[kind].writerow(row)
+                counts[kind] += 1
+    return [{"name": path.name, "rows": counts[kind], "sha256": sha256(path)} for kind, path in paths.items()]
 
 
 def read_log(path):
@@ -318,6 +353,8 @@ def start_sandbox(args):
         SANDBOX_ROOT / "python/python.exe", SANDBOX_ROOT / "scripts/run_athena_verification.py",
         "worker", "--run-id", run_id, "--sha256", dll_hash, "--barrier", args.barrier,
         "--timeout", args.timeout, *(["--extended"] if args.extended else []),
+        *(["--origin-trace"] if args.origin_trace else []),
+        *(["--origin-gravity"] if args.origin_gravity else []),
     ])
     # EncodedCommand preserves spaces and Unicode without shell re-parsing user arguments.
     import base64
@@ -397,7 +434,8 @@ def worker(args, expected_path):
         bepinex = output / "BepInEx.log"
         process = subprocess.Popen(
             [str(game / "Hollow Knight.exe"), "-screen-fullscreen", "0", "-logFile", str(player),
-             f"--athena-run={args.run_id}"],
+             f"--athena-run={args.run_id}", *(["--origin-trace"] if args.origin_trace else []),
+             *(["--origin-gravity"] if args.origin_gravity else [])],
             cwd=game,
         )
         try:
@@ -416,8 +454,12 @@ def worker(args, expected_path):
 
         if "error" not in result:
             try:
-                result.update(verify_logs(read_log(bepinex), read_log(player), args.run_id, args.barrier, args.extended))
+                runtime_log = read_log(bepinex)
+                result.update(verify_logs(runtime_log, read_log(player), args.run_id, args.barrier, args.extended))
+                if args.origin_trace:
+                    result["origin_trace"] = export_origin_trace(runtime_log, args.run_id, output)
             except (OSError, ValueError) as error:
+                result["status"] = "failed"
                 result["error"] = str(error)
         result["sandbox_save_path"] = str(expected_path)
         result["logs"] = {path.name: sha256(path) for path in (bepinex, player) if path.is_file()}
@@ -433,6 +475,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     launch = commands.add_parser("launch")
+    launch.add_argument("--origin-trace", action="store_true", help="Grava quadros de física, visual, FX e áudio")
+    launch.add_argument("--origin-gravity", action="store_true", help="Habilita o perfil experimental apenas no sandbox")
     for option in ("game", "assets", "python", "dll", "output"):
         launch.add_argument(f"--{option}", required=True, type=Path)
     launch.add_argument("--timeout", type=int, default=900)
@@ -443,6 +487,8 @@ def main():
     validate.add_argument("--run-id", required=True, type=lambda value: UUID(value).hex)
     add_scope(validate)
     run_worker = commands.add_parser("worker", help=argparse.SUPPRESS)
+    run_worker.add_argument("--origin-trace", action="store_true")
+    run_worker.add_argument("--origin-gravity", action="store_true")
     run_worker.add_argument("--run-id", required=True, type=lambda value: UUID(value).hex)
     run_worker.add_argument("--sha256", required=True)
     run_worker.add_argument("--timeout", type=int, required=True)

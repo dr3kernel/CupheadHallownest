@@ -8,7 +8,7 @@ namespace CupheadHallownest
     /// Strictly adheres to authentic Cuphead 8-way directional aiming,
     /// completely eliminating any mouse aiming, clicks, or scrollwheel.
     /// </summary>
-    internal sealed class InputManager
+    internal sealed class CupheadInputController
     {
         private readonly ModEntry mod;
         private readonly HeroController hero;
@@ -30,11 +30,11 @@ namespace CupheadHallownest
         private bool GamepadModifierHeld => mod.CupheadGamepadModifier.Value != KeyCode.None &&
                                             Input.GetKey(mod.CupheadGamepadModifier.Value);
 
-        internal InputManager(ModEntry m, HeroController h)
+        internal CupheadInputController(ModEntry m, HeroController h)
         {
             mod = m;
             hero = h;
-            handler = ModEntry.InputHandlerField?.GetValue(h) as InputHandler;
+            handler = HollowKnightHostAdapter.InputHandlerField?.GetValue(h) as InputHandler;
         }
 
         internal bool IsInputAllowed()
@@ -51,7 +51,7 @@ namespace CupheadHallownest
 
         internal ParryInput ReadParryInput()
         {
-            if (handler == null) handler = ModEntry.InputHandlerField?.GetValue(hero) as InputHandler;
+            if (handler == null) handler = HollowKnightHostAdapter.InputHandlerField?.GetValue(hero) as InputHandler;
             var actions = handler != null ? handler.inputActions : null;
             ParryInput pressed = ParryInput.None;
             if (Input.GetKeyDown(KeyJump) || Input.GetKeyDown(KeyCode.Space) || actions?.jump?.WasPressed == true)
@@ -65,11 +65,11 @@ namespace CupheadHallownest
 
         internal void PollInput()
         {
-            if (mod.Parry?.IsFrozen == true) return;
+            if (mod.Parry?.IsFrozen == true || mod.Parry?.NativeReplayPending == true) return;
             if (!IsInputAllowed())
             {
                 IsAimLocked = false;
-                mod.HandleAttackInput(hero, false);
+                mod.Weapons.HandleAttackInput(hero, false);
                 return;
             }
 
@@ -80,7 +80,7 @@ namespace CupheadHallownest
             bool specialDownGamepad = false;
             bool switchWeaponGamepad = false;
 
-            if (handler == null) handler = ModEntry.InputHandlerField?.GetValue(hero) as InputHandler;
+            if (handler == null) handler = HollowKnightHostAdapter.InputHandlerField?.GetValue(hero) as InputHandler;
             var actions = handler != null ? handler.inputActions : null;
             bool modifier = GamepadModifierHeld;
             var player = hero.playerData;
@@ -88,7 +88,7 @@ namespace CupheadHallownest
             {
                 lockAimGamepad = actions.superDash != null && actions.superDash.IsPressed &&
                                  (modifier || player == null || !player.hasSuperDash);
-                shootGamepad = actions.attack != null && actions.attack.IsPressed;
+                shootGamepad = actions.attack != null && (actions.attack.IsPressed || actions.attack.WasPressed);
 
                 // Keep the native actions for the abilities once the respective upgrades are acquired.
                 specialDownGamepad = actions.cast != null && actions.cast.WasPressed &&
@@ -104,7 +104,7 @@ namespace CupheadHallownest
             bool shootActive = shootKeyboard || shootGamepad;
 
             bool bufferedShot = mod.Parry?.TakeBufferedInput(ParryInput.Shoot) == true;
-            mod.HandleAttackInput(hero, shootActive || bufferedShot);
+            mod.Weapons.HandleAttackInput(hero, shootActive || bufferedShot);
 
             // 3. EX Attack / Super Art (V key or Gamepad Cast button)
             bool specialDownKeyboard = Input.GetKeyDown(KeySpecial);
@@ -119,7 +119,7 @@ namespace CupheadHallownest
                     }
                     else if (mod.Super.CanUseEX())
                     {
-                        mod.TriggerEXShot(hero);
+                        mod.Weapons.TriggerEXShot(hero);
                     }
                 }
             }

@@ -13,16 +13,8 @@ namespace CupheadHallownest
         private static bool Prefix(HeroController __instance)
         {
             if (!ModEntry.Applies(__instance)) return true;
-            try
-            {
-                ModEntry.Instance.TryShoot(__instance);
-                return false;
-            }
-            catch (Exception e)
-            {
-                ModEntry.Instance.Fail(e);
-                return true;
-            }
+            ModEntry.Instance.Host.ClearAttackQueue(__instance);
+            return false;
         }
     }
 

@@ -6,7 +6,9 @@ param (
     [Parameter(Mandatory = $true)][string]$EvidenceDir,
     [Parameter(Mandatory = $true)][string]$Barrier,
     [int]$Timeout = 900,
-    [switch]$Extended
+    [switch]$Extended,
+    [switch]$OriginTrace,
+    [switch]$OriginGravity
 )
 
 $ErrorActionPreference = "Stop"
@@ -16,5 +18,7 @@ $Arguments = @(
     "--dll", $VerificationDll, "--output", $EvidenceDir, "--barrier", $Barrier, "--timeout", $Timeout
 )
 if ($Extended) { $Arguments += "--extended" }
+if ($OriginTrace) { $Arguments += "--origin-trace" }
+if ($OriginGravity) { $Arguments += "--origin-gravity" }
 & (Join-Path $PortablePython "python.exe") $Runner @Arguments
 exit $LASTEXITCODE
