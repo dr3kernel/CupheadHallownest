@@ -41,7 +41,10 @@ static class AthenaRules
         Require(!BallisticRules.IsFlatStartContact(0, 0.12f, 0, 0.33f, 0.35f), "new terrain obstruction blocks");
         Require(ParryRules.AirPose(false, true, false, false, false, false, false) == "parry", "Parry while rising");
         Require(ParryRules.AirPose(false, true, false, false, false, false, true) == "parry", "Parry while falling");
-        Require(ParryRules.AirPose(true, true, false, false, false, false, true) == "jump_descend", "cinematic entry pose");
+        Require(ParryRules.AirPose(true, true, false, false, false, false, true) == "parry", "accepted Parry wins overlapping cinematic pose");
+        Require(ParryRules.AirPose(true, false, false, false, false, false, false) == "jump_descend", "cinematic fall has a pose without a drop velocity");
+        Require(ParryRules.AirPose(true, false, true, false, false, false, true) == "dash_air", "Crystal Dash wins overlapping cinematic pose");
+        Require(ParryRules.AirPose(true, false, false, true, false, false, true) == "dash_air", "air dash wins overlapping cinematic pose");
         Require(ParryRules.AirPose(false, false, true, false, false, false, true) == "dash_air", "Crystal Dash beats fall");
         Require(ParryRules.AirPose(false, false, false, true, false, false, true) == "dash_air", "air dash beats fall");
         Require(ParryRules.ShouldStart(true, false, true, false, true) && ParryRules.MeterPerContact == 20, "eligible contact and one card");

@@ -44,11 +44,10 @@ namespace CupheadHallownest
         internal static string AirPose(bool cinematic, bool parry, bool crystal, bool dash, bool grounded,
                                       bool wallSlide, bool falling)
         {
-            if (cinematic && !grounded) return "jump_descend";
             if (parry && !grounded) return "parry";
             if (crystal) return "dash_air";
             if (dash) return grounded ? "dash_ground" : "dash_air";
-            if (wallSlide || (!grounded && falling)) return "jump_descend";
+            if (wallSlide || (!grounded && (falling || cinematic))) return "jump_descend";
             return null;
         }
     }

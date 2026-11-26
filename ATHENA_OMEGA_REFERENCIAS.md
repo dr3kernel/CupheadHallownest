@@ -1,0 +1,18 @@
+# Athena Omega — referências de fidelidade
+
+## Evidência externa
+
+- Studio MDHR identifica a animação quadro a quadro e as gravações originais como parte do jogo. Os patches publicados registram que a carga pode ser mantida durante o Parry. A apresentação oficial do DLC atribui salto duplo e Parry no dash à personagem Ms. Chalice. A disponibilidade de Wall Jump, Double Jump e Crystal Dash no port vem da progressão de Hollow Knight. [Press kit](https://studiomdhr.com/press-kits/) · [Notas oficiais na Steam](https://store.steampowered.com/news/posts/?appids=268910&enddate=1512229225) · [Apresentação oficial do DLC](https://studiomdhr.com/the-delicious-last-course-is-served-out-now-on-all-platforms/)
+- A página do autor do Hollowcup descreve salto/Parry na mesma tecla, impulso para cima, janela de hit-stop, mira direcional, trava de mira, áudio local e sessão de saves separada. A edição citada se limita ao início de Hollow Knight e relata que equipar Charms e usar Super Arts ficam fora daquela demo. Ela fornece comparação qualitativa; suas medidas físicas e a compatibilidade da campanha inteira não estão documentadas ali. [Página do autor do Hollowcup](https://melty.gg/m/hollowcup)
+- A captura do jogo original mostra a forma de Chaos Orbit, Radial Barrage e P. Turret. Use os trechos 0:47, 1:24 e a entrada de Crackshot no capítulo do DLC para observar posições e fases. A captura serve como registro do comportamento visível. Dano, duração, raio e frequência exigem medição própria e identificação da versão de jogo. [Captura das armas e EX no jogo](https://www.youtube.com/watch?v=fYCnwnjWUlM)
+
+## Medidas e adaptações do projeto
+
+| Domínio | Implementado na Athena X | Evidência e limite |
+| --- | --- | --- |
+| Movimento | Corrida `490 × UnitsPerPixel`, dash `1100 × UnitsPerPixel` por `0,30 s`. Em `1/55`, os valores configurados são 8,91 e 20 un/s. | `MotionBridge.cs`. Aceleração, atrito, gravidade base e contatos continuam nos componentes de Hollow Knight. A origem numérica dos coeficientes citados em comentários não está demonstrada no bundle. |
+| Salto | Impulso inicial `0,755 × 1620 × UnitsPerPixel`, com retenção opcional de 0,16 s desligada por padrão. | `MotionBridge.cs`. A trajetória precisa de medidas em partida, inclusive perto de tetos, na borda da plataforma e após adquirir Wall Jump e Double Jump. |
+| Parry | Segundo toque aéreo abre janela de 0,20 s, consome o acerto uma vez e concede 20 pontos de medidor. As regras dão preferência a pulos nativos habilitados quando não há alvo elegível. | `NailSuppressionPatch.cs`, `ParryBridge.cs`, `ParryRules.cs`. O impulso usa parâmetros do herói no port. O valor exato do jogo original e o hit-stop ficam sem equivalência comprovada. |
+| Visibilidade e som | Atlas e WAV da instalação local, bounds de sequência para escalar efeitos, controlador nativo ainda ativo por baixo da representação de Cuphead. | `OriginalAtlas.cs`, `VisualBridge.cs`, `AudioManager.cs`. Pivôs, encaixe do pé, diferenças de frames, eventos de disparo/salto/dash/morte e mistura sonora exigem inspeção da execução. |
+| Hitboxes e progressão | Raios de consultas circulares em unidades do mundo, conversão de arte independente e dano pelo contrato de formas nativas. | `CupheadBullet.cs`, `InteractionBridge.cs`. O tamanho da arte não define sozinho o colisor. As animações e os contratos de cada cena entram na homologação. |
+| Controle | Mira direcional em oito direções e comandos nativos de campanha, com modificador de gamepad para separar ações concorrentes após desbloqueio. | `InputManager.cs`. A comparação com Hollowcup confirma a família de controles; teclas e reservas de entradas são escolhas deste projeto. |

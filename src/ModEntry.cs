@@ -92,7 +92,7 @@ namespace CupheadHallownest
             {
                 SpatialScale = Config.Bind("OriginalCombat", "UnitsPerPixel", ScaleSystem.StandardMotionScale, "Spatial conversion scale from Cuphead pixels to Hollow Knight units (1/55 = 0.01818182).");
                 AutoActivate = Config.Bind("General", "AutoActivate", true, "Automatically replace the Knight with Cuphead when entering gameplay.");
-                SourceMovement = Config.Bind("Movement", "SourceProfile", true, "Use authentic Cuphead run (14.9 un/s) and dash (29.1 un/s).");
+                SourceMovement = Config.Bind("Movement", "SourceProfile", true, "Use the Athena motion profile (at 1/55 scale: run 8.91 un/s and dash 20.0 un/s).");
                 SourceJumpHold = Config.Bind("Movement", "SourceJumpHold", false, "Experimental jump hold.");
                 VisualSize = Config.Bind("OriginalVisual", "SizeMultiplier", 1f, "Scale multiplier for Cuphead sprite visual.");
                 VisualY = Config.Bind("OriginalVisual", "VerticalOffset", 0f, "Vertical offset in world units.");

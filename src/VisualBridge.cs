@@ -249,7 +249,7 @@ namespace CupheadHallownest
                 cinematicDropSeen = false;
                 SetState("hard_land", false);
             }
-            else if (state == "hard_land" && elapsed < clip.Duration)
+            else if (s.onGround && state == "hard_land" && elapsed < clip.Duration)
             {
                 // Play intro / landing animation through to completion
             }

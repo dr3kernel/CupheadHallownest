@@ -22,7 +22,7 @@ Base `bca8e4361dfe3741adcc3081858ef439df529717`, resolvida também pela tag anot
 | Grupo | Quantidade | Cobertura |
 | --- | ---: | --- |
 | Raiz | 20 | `.gitignore`; AGENTS, arquitetura, handoff e README; três matrizes (armas, animação, áudio); cinco relatórios Athena (III, V balística, V P0, VI, X); changelog, limitações, problemas conhecidos, runtime e regressão; dois CSVs de performance. CSVs e relatórios são registros históricos com condições diferentes das desta branch. |
-| `evidence/` | 36 | Os 31 PNGs foram identificados e passaram pela verificação estrutural do Pillow. Os outros cinco caminhos são telemetria, build, log e testes anteriores. Capturas são instantes da execução reportada. |
+| `evidence/` | 31 | Os 26 PNGs foram identificados e passaram pela verificação estrutural do Pillow. Os outros cinco caminhos são telemetria, build, log e testes anteriores. Capturas são instantes da execução reportada. |
 | `scripts/` | 10 | Build, instalação, rollback, coleta, restauração, runner e quatro arquivos Python. A automação de jogo exige Windows Sandbox; as suítes locais exercitam regras e fixtures. |
 | `src/` | 21 | Lógica C# de entrada, movimento, animação, áudio, atlas e escala, Parry, combate, interação, Supers, Charms, HUD, integração Harmony, sonda e o projeto de compilação. |
 | `tests/` | 3 | Regras C# em executável de teste e suíte PowerShell de publicação em sandbox de arquivos. |
