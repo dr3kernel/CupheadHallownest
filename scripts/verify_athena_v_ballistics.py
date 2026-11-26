@@ -86,5 +86,18 @@ class AthenaEvidenceTests(unittest.TestCase):
         self.assertTrue(self.checks(start, hit, bounce)["parry_falling_contato_e_impulso"])
 
 
+    def test_hit_stop_needs_matching_start_and_end_and_correct_elapsed_time(self):
+        normal = ("parry-freeze", ["61", "start", "rising", "0.185", "0"])
+        ended = ("parry-freeze", ["61", "end", "rising", "0.201", "7"])
+        too_short = ("parry-freeze", ["61", "end", "rising", "0.140", "7"])
+        other = ("parry-freeze", ["62", "end", "rising", "0.201", "7"])
+        self.assertTrue(self.checks(normal, ended)["parry_hit_stop_normal"])
+        self.assertFalse(self.checks(normal, too_short)["parry_hit_stop_normal"])
+        self.assertFalse(self.checks(normal, other)["parry_hit_stop_normal"])
+        axe = ("parry-freeze", ["63", "start", "falling", "0.13875", "0"])
+        axe_ended = ("parry-freeze", ["63", "end", "falling", "0.145", "4"])
+        self.assertTrue(self.checks(axe, axe_ended)["parry_hit_stop_whetstone"])
+
+
 if __name__ == "__main__":
     unittest.main()

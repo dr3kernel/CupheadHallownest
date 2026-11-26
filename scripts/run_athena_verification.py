@@ -26,7 +26,7 @@ SANDBOX_ROOT = Path(r"C:\Athena")
 EXPECTED_FIELDS = {
     "session": 2, "hero": 12, "obstacle": 11, "fixture": 1, "assert": 2,
     "rendered": 4, "sequence": 4, "super": 4, "dreamnail": 2, "damage": 6, "bossfsm": 4,
-    "shot": 5, "projectile": 17, "projectile-hit": 9, "parry": 5, "pose": 2,
+    "shot": 5, "projectile": 17, "projectile-hit": 9, "parry": 5, "parry-freeze": 5, "pose": 2,
 }
 
 
@@ -119,6 +119,18 @@ def verify_ballistics(records):
         and attempt[1][2:] == ["", "0"] for attempt in parries.values()
     )
     checks["parry_pose_original"] = any(kind == "pose" and row[0] == "parry" and int(row[1]) > 1 for kind, row in records)
+    freezes = {}
+    for kind, row in records:
+        if kind == "parry-freeze":
+            freezes.setdefault(row[0], []).append(row[1:])
+    for label, requested in (("normal", 0.185), ("whetstone", 0.13875)):
+        checks[f"parry_hit_stop_{label}"] = any(
+            len(samples) == 2 and [row[0] for row in samples] == ["start", "end"]
+            and samples[0][1] == samples[1][1]
+            and abs(float(samples[0][2]) - requested) < 0.00001
+            and requested - 0.0001 <= float(samples[1][2]) <= requested + 0.05
+            for samples in freezes.values()
+        )
     return {
         "checks": checks,
         "configured": {"peashooter_cadence_seconds": sorted(configured)},
@@ -162,6 +174,7 @@ def verify_logs(bepinex, player, run_id, barrier, extended):
         "ghost reaches exposed target", "super II starts", "super II restores only its own state",
         *(f"peashooter EX target {i}" for i in range(1, 6)), "peashooter EX piercing cap",
         "charge EX single radial hit", "charge EX respects terrain and reach",
+        "converge EX beam blocks on terrain and hits one time per entity",
     ):
         checks[check] = ("assert", [check, "1"]) in records
 

@@ -25,7 +25,8 @@ namespace CupheadHallownest
         private int bonusHpApplied;
         private PlayerData bonusProfile;
         private bool healthSuspended;
-        private bool whetstoneUsedThisAirborne;
+        private WhetstoneUse whetstone;
+        private int weaponDamageCarry = 50;
 
         internal CupheadCharm ActiveCharm => activeCharm;
 
@@ -46,18 +47,19 @@ namespace CupheadHallownest
         internal void ResetScene()
         {
             parryCounter = 0;
-            whetstoneUsedThisAirborne = false;
+            whetstone.Reset();
         }
 
         internal void ResetAirborneParryState()
         {
-            whetstoneUsedThisAirborne = false;
+            whetstone.Reset();
         }
 
         internal void CycleCharm()
         {
             int next = ((int)activeCharm + 1) % 9;
             activeCharm = (CupheadCharm)next;
+            weaponDamageCarry = 50;
             AudioManager.Play("sfx_player_weapon_swap");
             if (mod != null && mod.UI != null)
             {
@@ -157,28 +159,17 @@ namespace CupheadHallownest
             return new HealthScope(this, profile, bonusHpApplied);
         }
 
-        internal int ParryDamage
-        {
-            get
-            {
-                int baseDmg = 8;
-                if (HasWhetstone && !whetstoneUsedThisAirborne)
-                {
-                    whetstoneUsedThisAirborne = true;
-                    return baseDmg + Mathf.RoundToInt(16 * GetNailMultiplier());
-                }
-                return baseDmg;
-            }
-        }
+        internal int WhetstoneDamage => Mathf.RoundToInt(16f * GetNailMultiplier());
+        internal bool CanUseWhetstone(bool enemy) => whetstone.CanStrike(HasWhetstone, enemy);
+        internal bool ConsumeWhetstone(bool acceptedEnemyHit) => whetstone.Consume(HasWhetstone, acceptedEnemyHit);
 
         internal void OnParrySuccess(HeroController hero)
         {
             if (hero == null) return;
-            parryCounter++;
-
-            // Heart Ring: 1st, 3rd, and 6th parry restores 1 HP
-            if (HasHeartRing)
+            // Count only successful parries with Heart Ring equipped.
+            if (HasHeartRing && parryCounter < 6)
             {
+                parryCounter++;
                 if (parryCounter == 1 || parryCounter == 3 || parryCounter == 6)
                 {
                     hero.AddHealth(1);
@@ -187,19 +178,14 @@ namespace CupheadHallownest
                 }
             }
 
-            if (HasWhetstone) AudioManager.Play("sfx_player_parry_axe_01");
         }
 
-        internal float GetDamageMultiplier()
-        {
-            float mult = 1.0f;
-            if (HasHeart) mult *= 0.95f;      // -5% damage debuff
-            if (HasTwinHeart) mult *= 0.90f;  // -10% damage debuff
+        internal bool HasWeaponPenalty => HasHeart || HasTwinHeart;
 
-            // Multiply by nail level progression
-            mult *= GetNailMultiplier();
-            return mult;
-        }
+        internal int WeaponDamage(int damage, out int remainder) =>
+            BallisticRules.DiscountWeaponDamage(damage, HasTwinHeart ? 90 : 95, weaponDamageCarry, out remainder);
+
+        internal void CommitWeaponDamage(int remainder) { weaponDamageCarry = remainder; }
 
         internal float GetNailMultiplier()
         {

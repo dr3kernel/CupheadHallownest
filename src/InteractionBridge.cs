@@ -156,7 +156,8 @@ namespace CupheadHallownest
 
         internal static bool HitCupheadContact(HeroController hero, Collider2D col, Vector2 position,
                                                 AttackContact contact, ImpactHistory history, HitInstance hit, bool buildMeter,
-                                                bool rapidProjectile = false)
+                                                bool rapidProjectile = false, PeashooterExPulses pulses = null,
+                                                float distance = 0f, float spacing = 0f, bool weaponDamage = false)
         {
             bool previousPresentation = ProjectileHitPresentation.Active;
             var previousRapid = ProjectileHitPresentation.RapidReceiver;
@@ -164,7 +165,7 @@ namespace CupheadHallownest
             {
                 ProjectileHitPresentation.Active = true;
                 ProjectileHitPresentation.RapidReceiver = null;
-                return HitTarget(hero, col, position, contact, history, hit, buildMeter, rapidProjectile);
+                return HitTarget(hero, col, position, contact, history, hit, buildMeter, rapidProjectile, pulses, distance, spacing, weaponDamage);
             }
             catch (Exception ex)
             {
@@ -180,7 +181,8 @@ namespace CupheadHallownest
 
         internal static bool HitTarget(HeroController hero, Collider2D col, Vector2 contactPosition,
                                        AttackContact contact, ImpactHistory history, HitInstance hit, bool buildMeter,
-                                       bool rapidProjectile = false)
+                                       bool rapidProjectile = false, PeashooterExPulses pulses = null,
+                                       float distance = 0f, float spacing = 0f, bool weaponDamage = false)
         {
             if (BelongsToHero(col, hero) || !col.isActiveAndEnabled) return false;
 
@@ -200,9 +202,22 @@ namespace CupheadHallownest
                 if (wasBroken) return false;
 
                 int identity = health != null ? health.GetInstanceID() : targetComp.GetInstanceID();
-                if (history.Contains(identity)) return false;
-                history.Add(identity);
+                bool firstContact = true;
+                if (pulses != null && health != null)
+                {
+                    if (!pulses.TryTake(identity, distance, spacing, out int pulseDamage, out firstContact)) return false;
+                    hit.DamageDealt = pulseDamage;
+                }
+                else
+                {
+                    if (history.Contains(identity)) return false;
+                    history.Add(identity);
+                }
                 int before = health != null ? health.hp : 0;
+                var charms = health != null && weaponDamage ? ModEntry.Instance?.Charms : null;
+                int remainder = 0;
+                if (charms?.HasWeaponPenalty == true)
+                    hit.DamageDealt = charms.WeaponDamage(hit.DamageDealt, out remainder);
 #if ATHENA_VERIFICATION
                 bool recordProjectile = health != null && contact.ProjectileWeapon != null;
                 bool wasInvincible = recordProjectile && health.IsInvincible;
@@ -218,8 +233,11 @@ namespace CupheadHallownest
                 if (responder != null) responder.Hit(hit);
                 else health.Hit(hit);
 
-                if (buildMeter && health != null && health.hp < before && ModEntry.Instance != null)
-                    ModEntry.Instance.Super?.AddMeter(1.5f);
+                if (health != null && health.hp < before)
+                {
+                    if (charms?.HasWeaponPenalty == true) charms.CommitWeaponDamage(remainder);
+                    if (buildMeter) ModEntry.Instance?.Super?.AddMeter(1.5f);
+                }
 #if ATHENA_VERIFICATION
                 AthenaProbe.ObserveResponder(targetComp, hit.AttackType, before, health != null ? health.hp : before);
                 if (observeBreakable)
@@ -234,7 +252,7 @@ namespace CupheadHallownest
                     AthenaProbe.ObserveProjectileHit(contact.ProjectileWeapon, contact.ProjectileId, hitName, identity,
                         hit.AttackType, before, health.hp, wasInvincible);
 #endif
-                return true;
+                return firstContact;
             }
 
             if (Trigger(col.GetComponentInParent<BreakableObject>(), col, contactPosition, contact, history, hit) ||

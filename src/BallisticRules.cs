@@ -10,27 +10,63 @@ namespace CupheadHallownest
         internal const float PeashooterRange = 30f;
         internal const int PeashooterDamage = 4;
         internal const float RoundaboutReturnMultiplier = 1.6f;
-        internal const float CrackshotSplitPixels = 350f;
-        internal const float CrackshotCometPixelsPerSecond = 1600f;
+        internal const float CrackshotSplitPixels = 290f;
+        internal const float CrackshotCometPixelsPerSecond = 2500f;
         internal const int CrackshotCometDamage = 3;
 
-        // Reuse the port's existing EX budgets and Crackshot cadence for the new behaviors.
-        internal const float ChargeExRadius = 0.75f;
+        internal const float PeashooterExSpeedPixels = 1500f;
+        internal const float PeashooterExPulseDistancePixels = 80f;
+        internal const int PeashooterExMaxDamage = 25;
+        internal const float SpreadCadence = 0.13f;
+        internal const float SpreadExSpeedPixels = 500f;
+        internal const float ChaserExSpeedPixels = 1500f;
+        internal const float ChaserExOrbitPixels = 100f;
+        internal const float ChaserExOrbitEnterSeconds = 0.75f;
+        internal const float ChargeExRadiusPixels = 300f;
         internal const float ChargeExExtent = 1.40f;
-        internal const float CrackshotCadence = 0.28f;
-        internal const int TurretShots = 6;
+        internal const float CrackshotCadence = 0.32f;
+        internal const float TurretCadenceSeconds = 0.28f; // Existing port cadence.
+        internal const int TurretShots = 5;
+        internal const int TurretParryDamage = 14;
+        internal const float TurretProjectileSpeedPixels = 2000f;
+        internal const float ConvergeExHeightPixels = 86.5f;
+        internal const float ConvergeExDuration = 0.30f;
+        internal const int ConvergeExDamage = 21;
+        internal const float BeamDuration = 1.25f;
+        internal const float BeamInterval = 0.25f;
+        internal const int BeamPulseCount = 5;
+        internal const float InvincibilityDuration = 4.85f;
+        internal const float InvincibilityFxDuration = 4.55f;
+        internal const float GhostInterval = 0.22f;
 
         internal static float OrbitAngle(float initialAngle, float age, float speed, float range) =>
             initialAngle + age * speed / range * (float)(2 * Math.PI);
 
-        internal static int TurretDamageRemaining(int budget, int shotsRemaining) =>
-            budget * shotsRemaining / TurretShots;
+        internal static float OrbitDistance(float minimumDistance, float scale, float age)
+        {
+            // Ease from the host collider's clearance to the scaled orbit radius.
+            float progress = Math.Max(0f, Math.Min(1f, age / ChaserExOrbitEnterSeconds));
+            return minimumDistance + Math.Max(0f, ChaserExOrbitPixels * scale - minimumDistance) * progress;
+        }
+
+        internal static int DiscountWeaponDamage(int damage, int percent, int carry, out int remainder)
+        {
+            int scaled = damage * percent + carry;
+            remainder = scaled % 100;
+            return Math.Max(1, scaled / 100);
+        }
+
+        internal static int GhostPulseDamage(int index) => 5 + (index + 1) / 10 - index / 10;
+        internal static int TurretShotDamage(int index) => index % 2 == 0 ? 4 : 3;
+        internal static int BeamPulseDamage(int index) => index % 2 == 0 ? 15 : 14;
 
         internal static bool SuperPulseDue(bool executing, int pulses, int limit, float elapsed, float interval) =>
             executing && pulses < limit && elapsed >= pulses * interval;
 
-        // Preserve the acceleration implicit in the old 50 Hz coefficients.
-        internal static float LobberAcceleration(float scale) => -38f * 50f * scale;
+        internal static float LobberAcceleration(float scale, bool ex = false) =>
+            -(ex ? 2750f : 3600f) * scale;
+
+        // Twist-Up has no recovered acceleration in the supplied evidence.
         internal static float TwistUpAcceleration(float scale, float ramp) => 28f * 50f * scale * (ramp > 0f ? ramp : 1f);
 
         internal static float Displacement(float velocity, float acceleration, float dt) =>
@@ -53,4 +89,43 @@ namespace CupheadHallownest
             }
         }
     }
+
+    // Distance-based recurring hits apply only to enemy bodies. Keep data with the pooled projectile.
+    internal sealed class PeashooterExPulses
+    {
+        private struct Contact
+        {
+            internal int Id;
+            internal int Pulses;
+            internal float NextDistance;
+        }
+
+        private readonly Contact[] contacts = new Contact[5];
+        private int count;
+
+        internal void Clear() { count = 0; }
+
+        internal bool TryTake(int id, float distance, float minimumSpacing, out int damage, out bool first)
+        {
+            damage = 0;
+            first = false;
+            for (int i = 0; i < count; i++)
+            {
+                if (contacts[i].Id != id) continue;
+                int pulses = contacts[i].Pulses;
+                if (pulses >= 3 || distance < contacts[i].NextDistance) return false;
+                damage = pulses == 2 ? BallisticRules.PeashooterExMaxDamage - 16 : 8;
+                contacts[i].Pulses++;
+                contacts[i].NextDistance = distance + minimumSpacing;
+                return true;
+            }
+
+            if (count == contacts.Length) return false;
+            contacts[count++] = new Contact { Id = id, Pulses = 1, NextDistance = distance + minimumSpacing };
+            damage = 8;
+            first = true;
+            return true;
+        }
+    }
+
 }

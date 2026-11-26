@@ -323,6 +323,12 @@ namespace CupheadHallownest
             }
         }
 
+        internal static void PlayParryMeter(bool full)
+        {
+            if (full && TryPlayVariation("sfx_player_parry_power_up_full")) return;
+            Play("sfx_player_parry_power_increment_p1");
+        }
+
         internal static void Play(string clipName, float volumeMultiplier = 1f)
         {
             if (instance == null || instance.sfxSources == null) return;

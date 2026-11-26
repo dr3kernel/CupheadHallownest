@@ -136,6 +136,11 @@ namespace CupheadHallownest
             return name != null && name.StartsWith("run", StringComparison.Ordinal);
         }
 
+        internal void RestartParryPose()
+        {
+            if (state == "parry") SetState("parry", false, true);
+        }
+
         private void SetState(string name, bool repeats, bool restart = false)
         {
             if (name == state && loop == repeats && !restart) return;

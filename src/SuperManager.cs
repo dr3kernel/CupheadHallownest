@@ -168,26 +168,31 @@ namespace CupheadHallownest
                 switch (executingSuper)
                 {
                     case SuperType.SuperI_EnergyBeam:
-                        while (BallisticRules.SuperPulseDue(isExecutingSuper, pulses, 12, elapsed, 0.10f))
+                        while (BallisticRules.SuperPulseDue(isExecutingSuper, pulses, BallisticRules.BeamPulseCount, elapsed, BallisticRules.BeamInterval))
                         {
-                            pulses++;
+                            int amount = BallisticRules.BeamPulseDamage(pulses++);
                             Vector2 origin = hero.transform.position + new Vector3(beamDirection.x * 0.5f, 0.2f, 0f);
-                            FireBeamTick(hero, origin, beamDirection, mod.SuperContact, pulseHits, this);
+                            FireBeamTick(hero, origin, beamDirection, mod.SuperContact, pulseHits, this, amount);
                         }
-                        if (isExecutingSuper && elapsed >= 1.2f)
+                        if (isExecutingSuper && elapsed >= BallisticRules.BeamDuration)
                         {
                             CancelSuper("completed");
                             AudioManager.Play("sfx_player_superbeam_milk_explosion_01");
                         }
                         break;
                     case SuperType.SuperII_Invincibility:
-                        if (elapsed >= 4.8f) CancelSuper("completed");
+                        if (elapsed >= BallisticRules.InvincibilityDuration) CancelSuper("completed");
+                        else if (elapsed >= BallisticRules.InvincibilityFxDuration && superVisual != null)
+                        {
+                            superVisual.RestoreDefaultState();
+                            superVisual = null;
+                        }
                         break;
                     case SuperType.SuperIII_GiantGhost:
-                        while (BallisticRules.SuperPulseDue(isExecutingSuper, pulses, 14, elapsed, 0.25f))
+                        while (BallisticRules.SuperPulseDue(isExecutingSuper, pulses, 16, elapsed, BallisticRules.GhostInterval))
                         {
-                            pulses++;
-                            FireGhostTick(hero, hero.transform.position, mod.SuperContact, pulseHits, this);
+                            int amount = BallisticRules.GhostPulseDamage(pulses++);
+                            FireGhostTick(hero, hero.transform.position, mod.SuperContact, pulseHits, this, amount);
                         }
                         if (isExecutingSuper && elapsed >= 3.5f) CancelSuper("completed");
                         break;
@@ -202,14 +207,14 @@ namespace CupheadHallownest
         }
 
         internal static bool FireBeamTick(HeroController hero, Vector2 start, Vector2 direction,
-                                          AttackContact contact, ImpactHistory impacts, SuperManager execution)
+                                          AttackContact contact, ImpactHistory impacts, SuperManager execution, int amount = 14)
         {
             int count;
             while ((count = Physics2D.RaycastNonAlloc(start, direction, BeamHits, 25f, CollisionMask)) == BeamHits.Length)
                 Array.Resize(ref BeamHits, BeamHits.Length * 2);
             InteractionBridge.SortHits(BeamHits, count);
             impacts.Clear();
-            var damage = InteractionBridge.CreateHit(hero, 14, AttackTypes.Spell, direction);
+            var damage = InteractionBridge.CreateHit(hero, amount, AttackTypes.Spell, direction);
 
             for (int i = 0; i < count && (execution == null || execution.isExecutingSuper); i++)
             {
@@ -229,13 +234,13 @@ namespace CupheadHallownest
         }
 
         internal static void FireGhostTick(HeroController hero, Vector2 start,
-                                           AttackContact contact, ImpactHistory impacts, SuperManager execution)
+                                           AttackContact contact, ImpactHistory impacts, SuperManager execution, int amount = 6)
         {
             int count;
             while ((count = Physics2D.OverlapCircleNonAlloc(start, 3.2f, GhostHits, CollisionMask)) == GhostHits.Length)
                 Array.Resize(ref GhostHits, GhostHits.Length * 2);
             impacts.Clear();
-            var damage = InteractionBridge.CreateHit(hero, 6, AttackTypes.Spell, Vector2.up);
+            var damage = InteractionBridge.CreateHit(hero, amount, AttackTypes.Spell, Vector2.up);
             for (int i = 0; i < count && (execution == null || execution.isExecutingSuper); i++)
             {
                 var col = GhostHits[i];

@@ -49,8 +49,23 @@ namespace CupheadHallownest
             return true;
         }
 
+        internal ParryInput ReadParryInput()
+        {
+            if (handler == null) handler = ModEntry.InputHandlerField?.GetValue(hero) as InputHandler;
+            var actions = handler != null ? handler.inputActions : null;
+            ParryInput pressed = ParryInput.None;
+            if (Input.GetKeyDown(KeyJump) || Input.GetKeyDown(KeyCode.Space) || actions?.jump?.WasPressed == true)
+                pressed |= ParryInput.Jump;
+            if (Input.GetKeyDown(KeyShoot) || actions?.attack?.WasPressed == true)
+                pressed |= ParryInput.Shoot;
+            if (Input.GetKeyDown(KeyDash) || actions?.dash?.WasPressed == true)
+                pressed |= ParryInput.Dash;
+            return pressed;
+        }
+
         internal void PollInput()
         {
+            if (mod.Parry?.IsFrozen == true) return;
             if (!IsInputAllowed())
             {
                 IsAimLocked = false;
@@ -88,7 +103,8 @@ namespace CupheadHallownest
             bool shootKeyboard = Input.GetKey(KeyShoot);
             bool shootActive = shootKeyboard || shootGamepad;
 
-            mod.HandleAttackInput(hero, shootActive);
+            bool bufferedShot = mod.Parry?.TakeBufferedInput(ParryInput.Shoot) == true;
+            mod.HandleAttackInput(hero, shootActive || bufferedShot);
 
             // 3. EX Attack / Super Art (V key or Gamepad Cast button)
             bool specialDownKeyboard = Input.GetKeyDown(KeySpecial);

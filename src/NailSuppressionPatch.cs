@@ -36,19 +36,41 @@ namespace CupheadHallownest
     }
 
     [HarmonyPatch(typeof(HeroController), "LookForQueueInput")]
-    internal static class HoldFirePatch
+    internal static class CupheadQueueInputPatch
     {
         private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> original)
         {
             var code = new List<CodeInstruction>(original);
-            var jump = AccessTools.Field(typeof(HeroActions), "jump");
-            int edge = code.FindIndex(i => i.opcode == OpCodes.Ldfld && Equals(i.operand, jump));
+            InsertEdgeFilter(code, "dash", nameof(FilterDash));
+            InsertEdgeFilter(code, "jump", nameof(FilterJump));
+            return code;
+        }
+
+        private static void InsertEdgeFilter(List<CodeInstruction> code, string fieldName, string filter)
+        {
+            var action = AccessTools.Field(typeof(HeroActions), fieldName);
+            int edge = code.FindIndex(i => i.opcode == OpCodes.Ldfld && Equals(i.operand, action));
             if (edge < 0 || edge + 1 >= code.Count ||
                 !(code[edge + 1].operand is MethodInfo read) || read.Name != "get_WasPressed")
-                throw new InvalidOperationException("Native jump edge was not found");
+                throw new InvalidOperationException("Native input edge was not found: " + fieldName);
             code.Insert(edge + 2, new CodeInstruction(OpCodes.Ldarg_0));
-            code.Insert(edge + 3, new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(HoldFirePatch), nameof(FilterJump))));
-            return code;
+            code.Insert(edge + 3, new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(CupheadQueueInputPatch), filter)));
+        }
+
+        private static bool Prefix(HeroController __instance)
+        {
+            if (!ModEntry.Applies(__instance) || ModEntry.Instance.Parry == null) return true;
+            try
+            {
+                var parry = ModEntry.Instance.Parry;
+                parry.AdvanceHitStop();
+                return !parry.IsFrozen;
+            }
+            catch (Exception error)
+            {
+                ModEntry.Instance.Fail(error);
+                return true;
+            }
         }
 
         private static bool FilterJump(bool nativeEdge, HeroController hero)
@@ -56,14 +78,24 @@ namespace CupheadHallownest
             if (!ModEntry.Applies(hero) || ModEntry.Instance.Parry == null) return nativeEdge;
             try
             {
-                bool pressed = nativeEdge || Input.GetKeyDown(KeyCode.Z) || Input.GetKeyDown(KeyCode.Space);
-                return ModEntry.Instance.Parry.FilterJumpEdge(pressed);
+                var mod = ModEntry.Instance;
+                bool buffered = mod.Parry.TakeBufferedInput(ParryInput.Jump);
+                bool pressed = nativeEdge || buffered || Input.GetKeyDown(mod.Inputs.KeyJump) || Input.GetKeyDown(KeyCode.Space);
+                return mod.Parry.FilterJumpEdge(pressed);
             }
             catch (Exception error)
             {
                 ModEntry.Instance.Fail(error);
                 return nativeEdge;
             }
+        }
+
+        private static bool FilterDash(bool nativeEdge, HeroController hero)
+        {
+            if (!ModEntry.Applies(hero) || ModEntry.Instance.Parry == null) return nativeEdge;
+            var mod = ModEntry.Instance;
+            bool buffered = mod.Parry.TakeBufferedInput(ParryInput.Dash);
+            return nativeEdge || buffered || Input.GetKeyDown(mod.Inputs.KeyDash);
         }
 
         private static void Postfix(HeroController __instance)

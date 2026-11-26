@@ -33,6 +33,7 @@ class VerificationTests(unittest.TestCase):
             "ghost reaches exposed target", "super II starts", "super II restores only its own state",
             *(f"peashooter EX target {i}" for i in range(1, 6)), "peashooter EX piercing cap",
             "charge EX single radial hit", "charge EX respects terrain and reach",
+            "converge EX beam blocks on terrain and hits one time per entity",
         ))
 
     def verify(self, lines=None, player=None, extended=False, raw=""):

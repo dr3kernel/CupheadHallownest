@@ -72,34 +72,114 @@ static class AthenaRules
         Require(ParryRules.AirPose(true, false, false, true, false, false, true) == "dash_air", "air dash wins overlapping cinematic pose");
         Require(ParryRules.AirPose(false, false, true, false, false, false, true) == "dash_air", "Crystal Dash beats fall");
         Require(ParryRules.AirPose(false, false, false, true, false, false, true) == "dash_air", "air dash beats fall");
-        Require(ParryRules.ShouldStart(true, false, true, false, true) && ParryRules.MeterPerContact == 20, "eligible contact and one card");
-        Require(!ParryRules.ShouldStart(true, false, false, false, true), "no target preserves native Double Jump");
-        Require(!ParryRules.ShouldStart(true, false, true, true, false), "native ground, coyote and Wall Jump take priority");
-        Require(ParryRules.ShouldStart(true, false, false, false, false), "manual attempt opens a window without a target");
+        Require(ParryRules.ShouldStart(true, true, false, true) && ParryRules.MeterPerContact == 20, "eligible contact and one card");
+        Require(!ParryRules.ShouldStart(true, false, false, true), "no target preserves native Double Jump");
+        Require(!ParryRules.ShouldStart(true, true, true, false), "native ground, coyote and Wall Jump take priority");
+        Require(ParryRules.ShouldStart(true, false, false, false), "manual attempt opens a window without a target");
         var attempt = new ParryAttempt();
-        attempt.Open(2);
-        Require(attempt.Poll(2.05f, false) == ParryOutcome.Pending
+        Require(attempt.Open(2) && attempt.Poll(2.05f, false) == ParryOutcome.Pending
                 && attempt.Poll(2.12f, true) == ParryOutcome.Hit
-                && attempt.Poll(2.14f, true) == ParryOutcome.Pending, "one eligible target consumes the slap once");
-        attempt.Open(4);
-        Require(attempt.Poll(4.19f, false) == ParryOutcome.Pending
-                && attempt.Poll(4.21f, true) == ParryOutcome.Miss
-                && !attempt.Active, "no target inside the window yields a miss without a late slap");
-        Require(!ParryRules.ShouldStart(false, true, false, false, false)
-                && ParryRules.ShouldStart(false, true, true, false, false), "Parry Sugar requires a target");
-        Require(Near(ParryRules.BounceVelocity(Scale), 1620f * Scale), "Parry bounce velocity matches 1620 px/s source scale");
+                && attempt.Poll(2.14f, true) == ParryOutcome.Pending, "one eligible target consumes one active attempt");
+        bool chain = true;
+        for (int i = 0; i < 6; i++)
+        {
+            float now = 2.16f + i * 0.08f;
+            chain &= attempt.Open(now) && attempt.Poll(now + 0.03f, true) == ParryOutcome.Hit;
+        }
+        Require(chain, "six hits rearm while airborne without a chain cap or wall-clock cooldown");
+        Require(attempt.Open(4) && attempt.Poll(4.19f, false) == ParryOutcome.Pending &&
+                attempt.Poll(4.21f, true) == ParryOutcome.Miss && !attempt.Open(5),
+                "failed contact locks only the Parry after the collision window");
+        attempt.ObserveSugarBoundary(true, false, true);
+        Require(!attempt.SugarArmed, "ending a dash cannot bypass a missed manual attempt");
+        attempt.Reset();
+        Require(attempt.Open(10), "landing or scene resets a failed attempt");
+        attempt.Reset();
+        attempt.ObserveSugarBoundary(true, false, false);
+        Require(!attempt.SugarArmed, "nearby target alone does not arm P. Sugar");
+        attempt.ObserveSugarBoundary(true, true, false);
+        Require(attempt.SugarArmed && attempt.Poll(20, false) == ParryOutcome.Pending &&
+                attempt.Poll(30, true) == ParryOutcome.Hit, "P. Sugar stays armed across the trajectory");
+        attempt.ObserveSugarBoundary(true, false, true);
+        Require(!attempt.SugarArmed, "dash does not spend a second Sugar activation in the same jump");
+        attempt.Reset();
+        attempt.ObserveSugarBoundary(true, false, true);
+        Require(attempt.SugarArmed, "unspent P. Sugar arms at airborne dash completion");
+        attempt.ObserveSugarBoundary(false, false, false);
+        Require(!attempt.SugarArmed, "removing P. Sugar disarms it");
+        Require(Near(ParryRules.BounceVelocity(Scale), 1620f * Scale), "Parry bounce converts px/s into world units");
+
+        var axe = new WhetstoneUse();
+        Require(!axe.Consume(true, false) && axe.CanStrike(true, true), "projectiles, platforms and refused hits leave Whetstone charged");
+        Require(axe.Consume(true, true) && !axe.Consume(true, true), "Whetstone spends one accepted enemy hit before landing");
+        axe.Reset();
+        Require(axe.CanStrike(true, true), "landing rearms Whetstone");
+
+        var hitStop = new ParryHitStop();
+        hitStop.Begin(100, whetstone: false);
+        hitStop.Capture(100.049, ParryInput.Shoot);
+        hitStop.Capture(100.052, ParryInput.Dash);
+        hitStop.Capture(100.100, ParryInput.Jump | ParryInput.Dash);
+        Require(!hitStop.TryFinish(100.1849, out _) &&
+                hitStop.TryFinish(100.185, out var buffered) && buffered == (ParryInput.Jump | ParryInput.Dash),
+                "185 ms hit-stop accepts the final 134 ms without replaying early presses");
+        Require(!hitStop.TryFinish(101, out _), "buffer is taken at most once");
+        hitStop.Begin(200, whetstone: true);
+        hitStop.Capture(200.003, ParryInput.Jump);
+        hitStop.Capture(200.006, ParryInput.Shoot);
+        Require(!hitStop.TryFinish(200.13874, out _) &&
+                hitStop.TryFinish(200.13875, out buffered) && buffered == ParryInput.Shoot,
+                "Whetstone uses 138.75 ms with the same final 134 ms window");
+        hitStop.Begin(300, whetstone: false);
+        hitStop.Capture(300.1, ParryInput.Jump | ParryInput.Shoot | ParryInput.Dash);
+        hitStop.Cancel();
+        Require(!hitStop.Active && !hitStop.TryFinish(301, out buffered) && buffered == ParryInput.None,
+                "interrupting a hit-stop discards all buffered actions");
+        var scope = new ParryTimeScope();
+        scope.Acquire(0.50f);
+        Require(scope.TryRelease(0f, out float restored) && Near(restored, 0.50f) &&
+                !scope.TryRelease(0f, out _), "releases an owned factor once with the original slow-motion value");
+        scope.Acquire(1f);
+        Require(!scope.TryRelease(0.75f, out _), "a different owner's time factor survives cleanup");
 
         float turn = BallisticRules.OrbitAngle(0, 25f / 20f, 20f, 25f);
         float halfTurn = BallisticRules.OrbitAngle(0, 25f / 40f, 20f, 25f);
         Require(Near(turn, 2f * (float)Math.PI) && Near(halfTurn, (float)Math.PI), "orbit phase follows elapsed time");
-        int initialBudget = BallisticRules.TurretDamageRemaining(30, BallisticRules.TurretShots);
-        int launchAfterTwoShots = BallisticRules.TurretDamageRemaining(30, BallisticRules.TurretShots - 2);
-        Require(initialBudget == 30 && launchAfterTwoShots == 20 &&
-                BallisticRules.TurretDamageRemaining(30, 0) == 0, "turret launch spends only the remaining budget");
-        int pulses = 0;
-        while (BallisticRules.SuperPulseDue(true, pulses, 12, 0.35f, 0.10f)) pulses++;
-        Require(pulses == 4 && !BallisticRules.SuperPulseDue(false, pulses, 12, 1f, 0.10f) &&
-                !BallisticRules.SuperPulseDue(true, 12, 12, 2f, 0.10f), "Super catches up without pulsing past cancellation or cap");
+        Require(Near(BallisticRules.OrbitDistance(1.0f, Scale, 0f), 1.0f) &&
+                Near(BallisticRules.OrbitDistance(1.0f, Scale, 0.75f), 100f * Scale),
+                "Chaser EX reaches the configured orbit radius after its entry phase");
+        int turretTotal = 0;
+        for (int i = 0; i < BallisticRules.TurretShots; i++) turretTotal += BallisticRules.TurretShotDamage(i);
+        Require(BallisticRules.TurretShots == 5 && turretTotal == 18 && BallisticRules.TurretParryDamage == 14,
+                "P. Turret projectiles have an integer 3.5 damage approximation and independent launch damage");
+        Require(Near(lob, -3600f * Scale) && Near(BallisticRules.LobberAcceleration(Scale, true), -2750f * Scale),
+                "Lobber and Lobber EX use distinct px/s² values converted once");
+        Require(Near(BallisticRules.TimeToStage(1050f * Scale, 285f * Scale, 290f * Scale, 0.02f), 5f / 1050f),
+                "Crackshot splits at 290 px even when the boundary is inside a physics step");
+        var pea = new PeashooterExPulses();
+        float gap = BallisticRules.PeashooterExPulseDistancePixels * Scale;
+        Require(pea.TryTake(101, 0f, gap, out int first, out bool firstEntity) && firstEntity &&
+                !pea.TryTake(101, 0f, gap, out _, out _) && pea.TryTake(101, gap, gap, out int second, out firstEntity)
+                && !firstEntity && pea.TryTake(101, gap * 2, gap, out int third, out _) &&
+                first + second + third == 25 && !pea.TryTake(101, gap * 4f, gap, out _, out _),
+                "Peashooter EX deduplicates overlap and spaces up to three pulses per entity with a cap of 25");
+        Require(pea.TryTake(102, gap * 2, gap, out int other, out firstEntity) && firstEntity && other == 8,
+                "Peashooter EX damage caps are scoped to each enemy");
+        pea.Clear();
+        Require(pea.TryTake(101, 0f, gap, out _, out firstEntity) && firstEntity, "recycled EX starts with an empty history");
+
+        int pulses = 0, totalDamage = 0;
+        while (BallisticRules.SuperPulseDue(true, pulses, BallisticRules.BeamPulseCount, 1.25f, BallisticRules.BeamInterval))
+            totalDamage += BallisticRules.BeamPulseDamage(pulses++);
+        Require(pulses == 5 && totalDamage == 73 && !BallisticRules.SuperPulseDue(false, 0, 5, 1f, 0.25f),
+                "Beam catches up within its cap and integer damage budget and stops on cancellation");
+        int heart = 0, twin = 0, heartCarry = 50, twinCarry = 50;
+        for (int i = 0; i < 10; i++)
+        {
+            heart += BallisticRules.DiscountWeaponDamage(4, 95, heartCarry, out heartCarry);
+            twin += BallisticRules.DiscountWeaponDamage(4, 90, twinCarry, out twinCarry);
+        }
+        Require(heart == 38 && twin == 36, "Heart and Twin Heart preserve their cumulative five and ten percent penalties");
 
         byte[] wav = Wave();
         Require(WavPcm16.TryRead(wav, out int channels, out int rate, out int offset, out int samples) &&

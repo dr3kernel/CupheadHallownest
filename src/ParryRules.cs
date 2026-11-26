@@ -1,47 +1,130 @@
+using System;
+
 namespace CupheadHallownest
 {
     internal enum ParryOutcome { Pending, Hit, Miss }
+
+    [Flags]
+    internal enum ParryInput { None = 0, Jump = 1, Shoot = 2, Dash = 4 }
 
     internal struct ParryAttempt
     {
         private float until;
         internal bool Active { get; private set; }
+        internal bool Locked { get; private set; }
+        internal bool SugarArmed { get; private set; }
+        private bool sugarSpent;
 
-        internal void Open(float now)
+        internal bool Open(float now)
         {
+            if (Active || Locked) return false;
             until = now + ParryRules.WindowSeconds;
             Active = true;
+            return true;
         }
 
-        internal void Cancel() { Active = false; }
+        internal void ObserveSugarBoundary(bool equipped, bool leftGround, bool endedDash)
+        {
+            if (!equipped) SugarArmed = false;
+            else if (!sugarSpent && !Locked && (leftGround || endedDash)) SugarArmed = true;
+        }
+
+        internal void Reset() { this = default; }
+        internal void CancelManual() { Active = false; }
 
         internal ParryOutcome Poll(float now, bool contact)
         {
-            if (!Active) return ParryOutcome.Pending;
-            if (now > until)
+            if (Active && now > until)
             {
-                Cancel();
+                Active = SugarArmed = false;
+                Locked = true;
                 return ParryOutcome.Miss;
             }
-            if (!contact) return ParryOutcome.Pending;
-            Cancel();
+            if ((!Active && !SugarArmed) || !contact) return ParryOutcome.Pending;
+            Active = SugarArmed = false;
+            sugarSpent = true;
             return ParryOutcome.Hit;
         }
+    }
+
+    internal struct ParryHitStop
+    {
+        private double ends;
+        private ParryInput inputs;
+        internal bool Active { get; private set; }
+
+        internal void Begin(double now, bool whetstone)
+        {
+            Active = true;
+            ends = now + (whetstone ? ParryRules.WhetstoneHitStopSeconds : ParryRules.HitStopSeconds);
+            inputs = ParryInput.None;
+        }
+
+        internal void Capture(double now, ParryInput pressed)
+        {
+            if (Active && now < ends && ends - now <= ParryRules.InputBufferSeconds)
+                inputs |= pressed;
+        }
+
+        internal bool TryFinish(double now, out ParryInput commands)
+        {
+            commands = ParryInput.None;
+            if (!Active || now < ends) return false;
+            commands = inputs;
+            Cancel();
+            return true;
+        }
+
+        internal void Cancel() { this = default; }
+    }
+
+    internal struct ParryTimeScope
+    {
+        private float previous;
+        internal bool Active { get; private set; }
+
+        internal void Acquire(float timeFactor)
+        {
+            previous = timeFactor;
+            Active = true;
+        }
+
+        internal bool TryRelease(float currentFactor, out float restoredFactor)
+        {
+            restoredFactor = previous;
+            bool restore = Active && currentFactor == 0f;
+            Active = false;
+            return restore;
+        }
+    }
+
+    internal struct WhetstoneUse
+    {
+        private bool used;
+
+        internal bool CanStrike(bool equipped, bool enemy) => equipped && enemy && !used;
+        internal bool Consume(bool equipped, bool acceptedEnemyHit)
+        {
+            if (!CanStrike(equipped, acceptedEnemyHit)) return false;
+            used = true;
+            return true;
+        }
+
+        internal void Reset() { used = false; }
     }
 
     internal static class ParryRules
     {
         internal const float WindowSeconds = 0.20f;
-        internal const float CooldownSeconds = 0.30f;
+        internal const double HitStopSeconds = 0.185;
+        internal const double WhetstoneHitStopSeconds = 0.13875;
+        internal const double InputBufferSeconds = 0.134;
         internal const int MeterPerContact = 20;
 
         internal static float BounceVelocity(float scale) => 1620f * scale;
 
-        internal static bool ShouldStart(bool pressed, bool sugar, bool target, bool nativeJump, bool doubleJump)
-        {
-            if (nativeJump) return false;
-            return pressed ? !doubleJump || target : sugar && target;
-        }
+        internal static bool ShouldStart(bool pressed, bool target, bool nativeJump, bool doubleJump) =>
+            pressed && !nativeJump && (!doubleJump || target);
 
         internal static string AirPose(bool cinematic, bool parry, bool crystal, bool dash, bool grounded,
                                       bool wallSlide, bool falling)

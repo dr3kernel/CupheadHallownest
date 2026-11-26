@@ -145,6 +145,12 @@ namespace CupheadHallownest
             if (session != null) Write("parry", attemptId.ToString(CultureInfo.InvariantCulture), status, phase, target, Number(value));
         }
 
+        internal static void ObserveParryFreeze(int attemptId, string status, string phase, float seconds, ParryInput inputs)
+        {
+            if (session != null) Write("parry-freeze", attemptId.ToString(CultureInfo.InvariantCulture), status, phase, Number(seconds),
+                ((int)inputs).ToString(CultureInfo.InvariantCulture));
+        }
+
         internal static void ObservePose(string state, int frames)
         {
             if (session != null) Write("pose", state, frames.ToString(CultureInfo.InvariantCulture));
@@ -292,14 +298,27 @@ namespace CupheadHallownest
                 radial.localPosition = new Vector3(0f, -5f, 0f);
                 var right = MakeReceiver(radial, "radial right", 0.40f, 2);
                 var left = MakeReceiver(radial, "radial left", -0.55f, 1);
-                var outside = MakeReceiver(radial, "radial outside", 1.20f, 1);
+                float outsideDistance = BallisticRules.ChargeExRadiusPixels * mod.MotionScale + 0.45f;
+                var outside = MakeReceiver(radial, "radial outside", outsideDistance, 1);
                 MakeCollider(radial, "radial obstruction", -0.30f, 8, false);
                 Physics2D.SyncTransforms();
                 CupheadBullet.Spawn(mod, hero, radial.position, Vector2.right, 26, 0f,
-                    BallisticRules.ChargeExRadius, false, "ChargeFull", true);
+                    BallisticRules.ChargeExRadiusPixels * mod.MotionScale, false, "ChargeFull", true);
                 yield return new WaitForSeconds(0.15f);
                 Require(right.Hits == 1 && right.Damage == 26, "charge EX single radial hit");
                 Require(left.Hits == 0 && outside.Hits == 0, "charge EX respects terrain and reach");
+                var electric = new GameObject("converge EX gallery").transform;
+                electric.SetParent(fixture.transform, false);
+                electric.localPosition = new Vector3(0f, -30f, 0f);
+                var exposed = MakeReceiver(electric, "beam exposed", 1.5f, 2);
+                var hidden = MakeReceiver(electric, "beam hidden", 6f, 1);
+                MakeCollider(electric, "beam obstruction", 4f, 8, false);
+                Physics2D.SyncTransforms();
+                CupheadBullet.Spawn(mod, hero, electric.position, Vector2.right, BallisticRules.ConvergeExDamage,
+                    0f, 28f, false, "Converge", true);
+                yield return new WaitForSeconds(BallisticRules.ConvergeExDuration + 0.12f);
+                Require(exposed.Hits == 1 && exposed.Damage == BallisticRules.ConvergeExDamage && hidden.Hits == 0,
+                    "converge EX beam blocks on terrain and hits one time per entity");
                 Write("fixture", "projectile passed");
             }
             finally

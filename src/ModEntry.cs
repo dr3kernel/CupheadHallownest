@@ -206,6 +206,7 @@ namespace CupheadHallownest
                 }
 
                 if (!Active) return;
+                Parry?.AdvanceHitStop();
 
                 if (GameManager.instance != null && GameManager.instance.isPaused)
                 {
@@ -257,6 +258,7 @@ namespace CupheadHallownest
         private void Attach(HeroController h)
         {
             if (h == hero && Visual != null) return;
+            Parry?.ResetScene();
             Super?.CancelSuper("hero changed");
             if (Visual != null) Visual.Dispose();
             hero = h;
@@ -305,7 +307,7 @@ namespace CupheadHallownest
 
         internal void TryShoot(HeroController h)
         {
-            if (weapon == Weapon.Charge && !chargeRelease) return;
+            if (Parry?.IsFrozen == true || (weapon == Weapon.Charge && !chargeRelease)) return;
             if (!Applies(h) || Time.time < nextShot || !h.acceptingInput || h.controlReqlinquished ||
                 GameManager.instance == null || GameManager.instance.isPaused)
                 return;
@@ -344,31 +346,29 @@ namespace CupheadHallownest
             switch (weapon)
             {
                 case Weapon.Spread:
-                    cadence = 0.18f;
+                    cadence = BallisticRules.SpreadCadence;
                     for (int i = -2; i <= 2; i++)
                     {
-                        int n = Mathf.Abs(i);
-                        float factor = n == 0 ? 1f : n == 1 ? 0.5f : 0.75f;
                         Vector2 d = (Vector2)(Quaternion.Euler(0, 0, i * 15f) * (Vector3)dir);
-                        CupheadBullet.Spawn(this, h, pos, d, 2, 2250f * k * factor, (375f - 20f * n) * k, false, "Spread");
+                        CupheadBullet.Spawn(this, h, pos, d, 2, 2250f * k, 375f * k, false, "Spread");
                     }
                     break;
 
                 case Weapon.Chaser:
                     cadence = 0.15f;
                     Vector2 varied = (Vector2)(Quaternion.Euler(0, 0, UnityEngine.Random.Range(-5f, 5f)) * (Vector3)dir);
-                    float homingSpeed = (1000f + UnityEngine.Random.Range(-100f, 100f)) * k;
+                    float homingSpeed = 1000f * k;
                     CupheadBullet.Spawn(this, h, pos, varied, 3, homingSpeed, homingSpeed * 2.5f, true, "Chaser");
                     break;
 
                 case Weapon.Roundabout:
-                    cadence = 0.20f;
+                    cadence = 0.25f;
                     int index = roundaboutIndex++ & 3;
                     CupheadBullet.Spawn(this, h, pos, dir, 5, 1400f * k, 30f, false, "Roundabout", false, RoundaboutTurn[index] * k, RoundaboutLateral[index] * k);
                     break;
 
                 case Weapon.Lobber:
-                    cadence = 0.35f;
+                    cadence = 0.33f;
                     float lobAngle = Mathf.Abs(dir.y) < 0.1f ? 22.5f * Mathf.Sign(dir.x) :
                                      (dir.y < -0.1f && Mathf.Abs(dir.x) > 0.1f ? 10f * Mathf.Sign(dir.x) : 0f);
                     Vector2 lob = (Vector2)(Quaternion.Euler(0, 0, lobAngle) * (Vector3)dir);
@@ -439,7 +439,7 @@ namespace CupheadHallownest
                 h.cState.focusing || h.cState.superDashing || Super == null) return;
 
             var collider = h.GetComponent<Collider2D>();
-            int required = weapon == Weapon.Spread ? 8 : weapon == Weapon.Chaser ? 4 : weapon == Weapon.Converge ? 3 : 1;
+            int required = weapon == Weapon.Spread ? 8 : weapon == Weapon.Chaser ? 4 : 1;
             if (collider == null || Pool == null || !Pool.HasCapacity(required) || !Super.CanUseEX()) return;
 
             bool ducking = h.cState.onGround && h.vertical_input < -0.5f;
@@ -468,7 +468,8 @@ namespace CupheadHallownest
                     {
                         float angle = i * 45f * Mathf.Deg2Rad;
                         Vector2 blastDir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-                        CupheadBullet.Spawn(this, h, pos, blastDir, 6, 1100f * k, 18f, false, "Spread", true);
+                        CupheadBullet.Spawn(this, h, collider.bounds.center, blastDir, 4,
+                            BallisticRules.SpreadExSpeedPixels * k, 18f, false, "Spread", true);
                     }
                     break;
 
@@ -480,41 +481,35 @@ namespace CupheadHallownest
                     {
                         float angle = baseAngle + (i * 90f * Mathf.Deg2Rad);
                         Vector2 swirlDir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-                        CupheadBullet.Spawn(this, h, collider.bounds.center, swirlDir, 7, 1300f * k, 25f, false, "Chaser", true);
+                        CupheadBullet.Spawn(this, h, collider.bounds.center, swirlDir, 7, BallisticRules.ChaserExSpeedPixels * k, 25f, false, "Chaser", true);
                     }
                     break;
 
                 case Weapon.Roundabout:
                     // Roundabout EX: Jumbo Rebound (large piercing projectile)
-                    CupheadBullet.Spawn(this, h, pos, dir, 25, 1200f * k, 30f, false, "Roundabout", true, 0.4f);
+                    CupheadBullet.Spawn(this, h, pos, dir, 5, 1000f * k, 30f, false, "Roundabout", true, 0.4f);
                     break;
 
                 case Weapon.Lobber:
                     // Lobber EX: Kaboob heavy bouncing explosive orb
-                    CupheadBullet.Spawn(this, h, pos, dir, 36, 1100f * k, 25f, false, "Lobber", true);
+                    CupheadBullet.Spawn(this, h, pos, dir, 28, 1600f * k, 25f, false, "Lobber", true);
                     break;
 
                 case Weapon.Charge:
                     // Radial Barrage applies once around the hero.
-                    CupheadBullet.Spawn(this, h, collider.bounds.center, dir, 26, 0f, BallisticRules.ChargeExRadius,
+                    CupheadBullet.Spawn(this, h, collider.bounds.center, dir, 26, 0f, BallisticRules.ChargeExRadiusPixels * k,
                         false, "ChargeFull", true);
                     break;
 
                 case Weapon.Crackshot:
                     // The P. Turret deploys, then fires separately from its anchored position.
-                    CupheadBullet.Spawn(this, h, pos, dir, 30, 950f * k, 25f, false, "Crackshot", true,
-                        BallisticRules.CrackshotSplitPixels * k, BallisticRules.CrackshotCometPixelsPerSecond * k);
+                    CupheadBullet.Spawn(this, h, pos, dir, BallisticRules.TurretParryDamage, 950f * k, 25f, false, "Crackshot", true,
+                        BallisticRules.CrackshotSplitPixels * k, BallisticRules.TurretProjectileSpeedPixels * k);
                     break;
 
                 case Weapon.Converge:
-                    // Converge EX: 3 large electro-bolts in wide formation
-                    for (int i = -1; i <= 1; i++)
-                    {
-                        float boltAngle = Mathf.Atan2(dir.y, dir.x);
-                        float angle = boltAngle + (i * 15f * Mathf.Deg2Rad);
-                        Vector2 boltDir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-                        CupheadBullet.Spawn(this, h, pos, boltDir, 9, 1600f * k, 28f, false, "Converge", true);
-                    }
+                    CupheadBullet.Spawn(this, h, pos, dir, BallisticRules.ConvergeExDamage, 0f, 28f,
+                        false, "Converge", true);
                     break;
 
                 case Weapon.TwistUp:
@@ -525,7 +520,8 @@ namespace CupheadHallownest
                 case Weapon.Peashooter:
                 default:
                     // Peashooter EX: Mega Peashot (high speed, 25 damage, multi-pierce)
-                    CupheadBullet.Spawn(this, h, pos, dir, 25, 1600f * k, 30f, false, "Peashooter", true);
+                    CupheadBullet.Spawn(this, h, pos, dir, BallisticRules.PeashooterExMaxDamage,
+                        BallisticRules.PeashooterExSpeedPixels * k, 30f, false, "Peashooter", true);
                     break;
             }
 
@@ -639,6 +635,7 @@ namespace CupheadHallownest
 
         private void DisableMode(string why)
         {
+            Parry?.CancelHitStop();
             Super?.CancelSuper(why);
             Super = null;
             Charms?.ReleaseHealthBonus();
@@ -659,6 +656,16 @@ namespace CupheadHallownest
         private void OnDisable()
         {
             if (Active) DisableMode("plugin disabled");
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) Parry?.CancelHitStop();
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused) Parry?.CancelHitStop();
         }
 
         private void OnApplicationQuit()
