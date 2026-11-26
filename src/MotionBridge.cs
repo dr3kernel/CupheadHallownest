@@ -70,6 +70,28 @@ namespace CupheadHallownest
         }
     }
 
+    [HarmonyPatch(typeof(HeroController), "CanDash")]
+    internal static class SourceCanDashPatch
+    {
+        private static void Prefix(HeroController __instance, out bool __state)
+        {
+            __state = false;
+            if (ModEntry.Applies(__instance) && __instance.playerData != null && !__instance.playerData.canDash)
+            {
+                __instance.playerData.canDash = true;
+                __state = true;
+            }
+        }
+
+        private static void Postfix(HeroController __instance, bool __state)
+        {
+            if (__state && __instance.playerData != null)
+            {
+                __instance.playerData.canDash = false;
+            }
+        }
+    }
+
     [HarmonyPatch(typeof(HeroController), "HeroDash")]
     internal static class SourceHeroDashPatch
     {

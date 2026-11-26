@@ -176,31 +176,8 @@ namespace CupheadHallownest
             {
                 CheckScene();
 
-                // F8: Toggle mod
-                if (Input.GetKeyDown(KeyCode.F8))
-                {
-                    if (Active)
-                    {
-                        manuallyDisabled = true;
-                        DisableMode("manual F8");
-                        return;
-                    }
-                    manuallyDisabled = false;
-                    var candidate = HeroController.SilentInstance;
-                    if (candidate == null || !Gameplay(candidate) || !candidate.acceptingInput ||
-                        candidate.cState == null || candidate.cState.dead || candidate.controlReqlinquished ||
-                        GameManager.instance == null || GameManager.instance.isPaused)
-                    {
-                        Logger.LogWarning("CH_ENABLE_REFUSED: Please enter gameplay and stand still.");
-                        return;
-                    }
-                    Attach(candidate);
-                    Active = true;
-                    Logger.LogInfo("CH_ENABLED v" + PluginVersion.Value);
-                }
-
-                // Autonomous activation on gameplay load (instant visual binding from frame 0)
-                if (!Active && AutoActivate.Value && !manuallyDisabled)
+                // Autonomous permanent activation on gameplay load (instant visual binding from frame 0)
+                if (!Active)
                 {
                     var candidate = HeroController.SilentInstance;
                     if (candidate != null && candidate.cState != null && GameManager.instance != null &&
@@ -208,7 +185,7 @@ namespace CupheadHallownest
                     {
                         Attach(candidate);
                         Active = true;
-                        Logger.LogInfo("CH_AUTO_ACTIVATED_UPDATE | Cuphead autonomous active from scene load!");
+                        Logger.LogInfo("CH_AUTO_ACTIVATED | Cuphead permanent true character port active!");
                     }
                 }
 
@@ -389,7 +366,7 @@ namespace CupheadHallownest
 
         internal void OnHeroSpawned(HeroController h)
         {
-            if (h == null || !ready || !isActiveAndEnabled || manuallyDisabled ||
+            if (h == null || !ready || !isActiveAndEnabled ||
                 h.cState == null || !Gameplay(h)) return;
             Attach(h);
             Active = true;
@@ -469,7 +446,7 @@ namespace CupheadHallownest
         {
             try
             {
-                if (ModEntry.Instance != null && ModEntry.Instance.AutoActivate.Value && !ModEntry.Instance.manuallyDisabled)
+                if (ModEntry.Instance != null && ModEntry.Instance.AutoActivate.Value)
                 {
                     ModEntry.Instance.OnHeroSpawned(__instance);
                 }
@@ -485,7 +462,7 @@ namespace CupheadHallownest
         {
             try
             {
-                if (ModEntry.Instance != null && ModEntry.Instance.AutoActivate.Value && !ModEntry.Instance.manuallyDisabled)
+                if (ModEntry.Instance != null && ModEntry.Instance.AutoActivate.Value)
                 {
                     ModEntry.Instance.OnHeroSpawned(__instance);
                 }

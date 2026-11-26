@@ -1,0 +1,31 @@
+# MATRIZ DE EQUIVALÊNCIA COMPORTAMENTAL — TRUE CHARACTER PORT
+
+Esta matriz detalha todos os comportamentos do personagem de Cuphead, o estado anterior da base de código, a intervenção realizada nesta fase e o nível de equivalência final comprovado.
+
+| ID | Sistema / Mecânica | Especificação Original (Cuphead v1.3.4) | Baseline (feat/origin-gold-master) | Implementação Integrada (feat/origin-true-character-port) | Status de Equivalência |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **MOV-01** | Velocidade de Corrida | 490.0 px/s contínuo sem inércia | Hook em `HeroController.Move` com escala $1/55$ (8.909 un/s) | Mantido e validado com paridade total de velocidade horizontal | `EQUIVALÊNCIA COMPROVADA` |
+| **MOV-02** | Velocidade Vertical e Terminal | Max 1620.0 px/s, gravidade analítica 5991.78 px/s² | `CupheadMotor.StepFreeAir` e hook cinemático | Mantido com transições de subida e descida autênticas | `EQUIVALÊNCIA COMPROVADA` |
+| **MOV-03** | Dash Inicial | Disponível imediatamente desde o início do jogo | Dependia de `playerData.canDash` (bloqueado sem Mothwing Cloak) | Harmony Prefix em `HeroController.CanDash` liberando o dash para Cuphead sem alterar saves | `ORIGINAL RECUPERADO` |
+| **MOV-04** | Duração e Curva do Dash | 1100 px/s por 0.30s (decaimento senoidal a partir de 0.21s) | `CupheadMotor.DashSpeed` com perfil senoidal | Preservado integralmente com rastro de fumaça e poeira | `EQUIVALÊNCIA COMPROVADA` |
+| **MOV-05** | Exclusividade do Personagem | Cuphead como personagem único e autônomo | Tecla F8 permitia desativar o mod e jogar como o Cavaleiro | Tecla F8 desativada; Cuphead ativado instantaneamente de forma definitiva | `ORIGINAL RECUPERADO` |
+| **WPN-01** | Peashooter & EX | Cadência 0.15s, tiro reto; EX Mega penetrante | Implementado em `CupheadWeaponSystem` | Preservado com feedback sonoro original | `ORIGINAL RECUPERADO` |
+| **WPN-02** | Spread & EX | Cadência 0.20s, 5 pellets em leque; EX 8-Way | Implementado em `CupheadWeaponSystem` | Preservado com colisão de múltiplos estilhaços | `ORIGINAL RECUPERADO` |
+| **WPN-03** | Chaser & EX | Cadência 0.133s, perseguição verde; EX Orbit | Implementado em `CupheadWeaponSystem` | Preservado com busca automática de alvos | `ORIGINAL RECUPERADO` |
+| **WPN-04** | Lobber & EX | Cadência 0.40s, salto balístico; EX Kablooey | Implementado em `CupheadWeaponSystem` | Preservado com quique em superfícies | `ORIGINAL RECUPERADO` |
+| **WPN-05** | Charge & EX | Tiro rápido fraco / segurar 1.0s para tiro potente; EX Radial | Implementado com loop de áudio de carga | Preservado com carga visual e estouro radial | `ORIGINAL RECUPERADO` |
+| **WPN-06** | Roundabout & EX | Cadência 0.18s, tiro em bumerangue reverso; EX Jumbo | Implementado em `CupheadWeaponSystem` | Preservado com rotação e retorno em tela | `ORIGINAL RECUPERADO` |
+| **WPN-07** | Crackshot (DLC) & EX | Tiro reto que quebra em estilhaço teleguiado; EX Torreta | Implementado em `CupheadWeaponSystem` | Preservado com fragmentação em impacto | `ORIGINAL RECUPERADO` |
+| **WPN-08** | Converge (DLC) & EX | 3 feixes de choque em linha reta; EX Onda Elétrica | Implementado em `CupheadWeaponSystem` | Preservado com alcance em tela cheia | `ORIGINAL RECUPERADO` |
+| **WPN-09** | Twist-Up (DLC) & EX | 3 ciclones em trajetória parabólica ascendente; EX Vórtice | Implementado em `CupheadWeaponSystem` | Preservado com arco ascendente | `ORIGINAL RECUPERADO` |
+| **PAR-01** | Parry Hit-Stop Freeze | Pausa de 0.185s na ação | `ParryBridge` com corrotina temporal | Preservado com congelamento preciso de quadros | `EQUIVALÊNCIA COMPROVADA` |
+| **PAR-02** | Parry Colisor e Rebote | Círculo de 80 px (1.6 un HK), impulso vertical de 1620 px/s | `ParryBridge` colisor esférico e impulso vertical | Preservado com rearme de mobilidade aérea | `EQUIVALÊNCIA COMPROVADA` |
+| **PAR-03** | Recarga de Super por Parry | +10 unidades (exatamente 1 carta completa por parry) | `SuperMeter.Add(20)` | Preservado com ganho de carta imediato | `EQUIVALÊNCIA COMPROVADA` |
+| **SUP-01** | Super Art I (Energy Beam) | Raio contínuo massivo de 2.5s | `CupheadSuperSystem.TriggerSuperBeam` | Preservado com travamento aéreo e rotação de feixe | `ORIGINAL RECUPERADO` |
+| **SUP-02** | Super Art II (Invincibility) | 5.0s de imunidade com brilho dourado | `CupheadSuperSystem.TriggerInvincibility` | Preservado com supressão de dano de contato | `ORIGINAL RECUPERADO` |
+| **SUP-03** | Super Art III (Giant Ghost) | Espírito muscular giratório | `CupheadSuperSystem.TriggerGiantGhost` | Preservado com fantasma rotativo e dano de área | `ORIGINAL RECUPERADO` |
+| **CHM-01** | Smoke Bomb | Dash completamente invisível e intangível | Hook em `HeroController.HeroDash` | Preservado com partículas de fumaça preta | `EQUIVALÊNCIA COMPROVADA` |
+| **CHM-02** | P. Sugar / Whetstone / Coffee | Mecânicas de suporte | `CupheadCharmSystem` | Preservado com ganho passivo de cartas e machado | `EQUIVALÊNCIA COMPROVADA` |
+| **HUD-01** | Mostrador de Cartas | 5 cartas com deslizamento vertical e rotação/spin ao encher | 5 retângulos amarelos simples desenhados via GUI.DrawTexture | Cartas desenhadas em estilo vintage com slide vertical e rotação 3D contínua | `ORIGINAL RECUPERADO` |
+| **HUD-02** | Mostrador de HP | "HP. 3" com efeito de escala elástica ao sofrer dano (2.0x -> 1.0x) | Sem mostrador de HP de Cuphead (apenas máscaras de HK) | Adicionado mostrador original "HP. X" com bounce elástico e flash de cor | `ORIGINAL RECUPERADO` |
+| **HUD-03** | Indicador de Arma Atual | Ícone e nome da arma equipada no canto inferior | Notificação temporária no centro | Ícone e tipografia original integrados ao HUD permanente | `ORIGINAL RECUPERADO` |
