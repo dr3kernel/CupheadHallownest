@@ -21,7 +21,9 @@ namespace CupheadHallownest
             {
                 switch (weapon)
                 {
+                    case Weapon.Peashooter: return BallisticRules.PeashooterCadence;
                     case Weapon.Spread: return BallisticRules.SpreadCadence;
+                    case Weapon.Chaser: return 0.15f;
                     case Weapon.Lobber: return 0.33f;
                     case Weapon.Roundabout: return 0.25f;
                     case Weapon.Charge: return 0.25f;

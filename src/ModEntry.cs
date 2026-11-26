@@ -40,6 +40,7 @@ namespace CupheadHallownest
         internal ConfigEntry<bool> AutoActivate;
         internal ConfigEntry<bool> EnableDiagnostics;
         internal ConfigEntry<bool> EnableHUD;
+        internal ConfigEntry<bool> SuppressNativeHUD;
         internal ConfigEntry<KeyCode> CupheadGamepadModifier;
         internal ConfigEntry<float> SpatialScale;
         internal ConfigEntry<int> DamageConfig;
@@ -92,6 +93,7 @@ namespace CupheadHallownest
                 VisualSize = Config.Bind("OriginalVisual", "SizeMultiplier", 1f, "Scale multiplier for Cuphead sprite visual.");
                 VisualY = Config.Bind("OriginalVisual", "VerticalOffset", 0f, "Vertical offset in world units.");
                 EnableHUD = Config.Bind("UI", "EnableHUD", true, "Show on-screen Cuphead weapon and card status.");
+                SuppressNativeHUD = Config.Bind("UI", "SuppressNativeHUD", true, "Suppress Hollow Knight's native health masks and soul orb HUD when Cuphead HUD is active.");
                 traceManualCombat = Config.Bind("Debug", "TraceManualCombat", false,
                     "Write bounded observations to the normal plugin log. Does not automate inputs or access save files.");
                 EnableDiagnostics = Config.Bind("Debug", "EnableDiagnostics", false, "Enable verbose projectile and hit logs in console.");
@@ -267,6 +269,7 @@ namespace CupheadHallownest
 
             Weapons.Reset();
             Visual = new CupheadAnimationSystem(hero, this);
+            UpdateNativeHUDVisibility(true);
             Logger.LogInfo("CH_HERO_BOUND " + h.name);
         }
 
@@ -355,8 +358,48 @@ namespace CupheadHallownest
             Parry?.ResetScene();
             Visual?.ResetScene();
             Charms?.ResetScene();
+            if (Active) UpdateNativeHUDVisibility(true);
             if (Active && EnableDiagnostics.Value) Logger.LogInfo("CH_SCENE " + lastScene.name + " -> " + current.name);
             lastScene = current;
+        }
+
+        internal void UpdateNativeHUDVisibility(bool cupheadActive)
+        {
+            try
+            {
+                if (GameCameras.instance == null) return;
+                bool suppress = cupheadActive && EnableHUD.Value && SuppressNativeHUD.Value;
+
+                // 1. Suppress native Health masks
+                Transform healthTransform = null;
+                if (GameCameras.instance.hudCanvas != null)
+                    healthTransform = GameCameras.instance.hudCanvas.transform.Find("Health");
+                if (healthTransform == null && GameCameras.instance.soulOrbFSM != null && GameCameras.instance.soulOrbFSM.transform.parent != null)
+                    healthTransform = GameCameras.instance.soulOrbFSM.transform.parent.Find("Health");
+
+                if (healthTransform != null)
+                {
+                    var renderers = healthTransform.GetComponentsInChildren<Renderer>(true);
+                    for (int i = 0; i < renderers.Length; i++)
+                    {
+                        renderers[i].enabled = !suppress;
+                    }
+                }
+
+                // 2. Suppress native Soul Orb and HUD Frame
+                if (GameCameras.instance.soulOrbFSM != null)
+                {
+                    var renderers = GameCameras.instance.soulOrbFSM.GetComponentsInChildren<Renderer>(true);
+                    for (int i = 0; i < renderers.Length; i++)
+                    {
+                        renderers[i].enabled = !suppress;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                if (EnableDiagnostics.Value) Logger.LogWarning("CH_NATIVE_HUD_SUPPRESS_ERR: " + ex.Message);
+            }
         }
 
         internal void Fail(Exception e)
@@ -398,6 +441,7 @@ namespace CupheadHallownest
             Inputs = null;
             Host = null;
             hero = null;
+            UpdateNativeHUDVisibility(false);
             Logger.LogInfo("CH_DISABLED " + why);
         }
 
