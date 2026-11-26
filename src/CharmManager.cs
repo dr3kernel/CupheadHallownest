@@ -25,6 +25,7 @@ namespace CupheadHallownest
         private int bonusHpApplied;
         private PlayerData bonusProfile;
         private bool healthSuspended;
+        private bool whetstoneUsedThisAirborne;
 
         internal CupheadCharm ActiveCharm => activeCharm;
 
@@ -45,6 +46,12 @@ namespace CupheadHallownest
         internal void ResetScene()
         {
             parryCounter = 0;
+            whetstoneUsedThisAirborne = false;
+        }
+
+        internal void ResetAirborneParryState()
+        {
+            whetstoneUsedThisAirborne = false;
         }
 
         internal void CycleCharm()
@@ -66,10 +73,10 @@ namespace CupheadHallownest
         {
             if (hero == null || !ModEntry.Applies(hero)) return;
 
-            // Coffee charm: Passive Super Meter builder (+0.40% per second)
+            // Coffee charm: Passive Super Meter builder (+0.80% per second on 100-scale meter, matching Cuphead 0.40/50s)
             if (HasCoffee && mod.Super != null)
             {
-                mod.Super.AddMeter(0.40f * Time.deltaTime);
+                mod.Super.AddMeter(0.80f * Time.deltaTime);
             }
 
             if (healthSuspended) return;
@@ -150,7 +157,19 @@ namespace CupheadHallownest
             return new HealthScope(this, profile, bonusHpApplied);
         }
 
-        internal int ParryDamage => 8 + (HasWhetstone ? Mathf.RoundToInt(16 * GetNailMultiplier()) : 0);
+        internal int ParryDamage
+        {
+            get
+            {
+                int baseDmg = 8;
+                if (HasWhetstone && !whetstoneUsedThisAirborne)
+                {
+                    whetstoneUsedThisAirborne = true;
+                    return baseDmg + Mathf.RoundToInt(16 * GetNailMultiplier());
+                }
+                return baseDmg;
+            }
+        }
 
         internal void OnParrySuccess(HeroController hero)
         {

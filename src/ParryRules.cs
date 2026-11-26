@@ -35,6 +35,8 @@ namespace CupheadHallownest
         internal const float CooldownSeconds = 0.30f;
         internal const int MeterPerContact = 20;
 
+        internal static float BounceVelocity(float scale) => 1620f * scale;
+
         internal static bool ShouldStart(bool pressed, bool sugar, bool target, bool nativeJump, bool doubleJump)
         {
             if (nativeJump) return false;

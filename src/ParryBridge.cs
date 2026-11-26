@@ -16,6 +16,7 @@ namespace CupheadHallownest
         private float poseUntil = -1f, lastParryTime = -1f;
         private int aerialParryCount;
         private int lastEdgeFrame = -1;
+        private bool sugarUsedThisAirborne;
         private string phase;
 #if ATHENA_VERIFICATION
         private static int nextAttemptId;
@@ -81,6 +82,8 @@ namespace CupheadHallownest
             attempt.Cancel();
             poseUntil = lastParryTime = -1f;
             lastEdgeFrame = -1;
+            sugarUsedThisAirborne = false;
+            mod.Charms?.ResetAirborneParryState();
 #if ATHENA_VERIFICATION
             sampleBounce = false;
 #endif
@@ -99,8 +102,8 @@ namespace CupheadHallownest
 
         private bool TryStart(bool pressed)
         {
-            bool sugar = mod.Charms != null && mod.Charms.HasPSugar;
-            if ((!pressed && !sugar) || !Eligible() || aerialParryCount >= 3 ||
+            bool sugar = mod.Charms != null && mod.Charms.HasPSugar && !sugarUsedThisAirborne;
+            if ((!pressed && !sugar) || !Eligible() ||
                 attempt.Active || PoseActive || Time.time - lastParryTime < ParryRules.CooldownSeconds ||
                 CanWallJump == null || CanJump == null || CanDoubleJump == null)
                 return false;
@@ -147,7 +150,17 @@ namespace CupheadHallownest
                 aerialParryCount = 0;
                 attempt.Cancel();
                 poseUntil = -1f;
+                sugarUsedThisAirborne = false;
+                mod.Charms?.ResetAirborneParryState();
                 return;
+            }
+
+            if (!attempt.Active && mod.Charms != null && mod.Charms.HasPSugar && !sugarUsedThisAirborne)
+            {
+                if (Eligible() && FindParryTarget().Found)
+                {
+                    TryStart(false);
+                }
             }
 
             if (!attempt.Active) return;
@@ -172,20 +185,40 @@ namespace CupheadHallownest
             used.Add(target.Entity.GetInstanceID());
             lastParryTime = Time.time;
             aerialParryCount++;
+            sugarUsedThisAirborne = true;
 
             hero.CancelHeroJump();
             if (target.Shroom != null) target.Shroom.BounceLarge(false);
             else hero.Bounce();
+
+            // Authentic Cuphead vertical impulse: parryPower = -1.0f -> 1620 px/s * MotionScale
+            float bounceVy = ParryRules.BounceVelocity(MotionBridge.Scale);
+            if (motion != null)
+            {
+                motion.velocity = new Vector2(motion.velocity.x, bounceVy);
+            }
+
+            // Authentic aerial recovery: restore double jump and air dash
+            hero.ResetAirMoves();
+
             GameManager.instance.FreezeMoment(4);
 
             float before = mod.Super != null ? mod.Super.Meter : 0f;
             mod.Super?.AddMeter(ParryRules.MeterPerContact);
             AudioManager.Play("sfx_player_parry_slap_01");
-            AudioManager.Play("sfx_player_parry_power_increment_p1");
+            if (mod.Super != null && mod.Super.Meter >= 100f)
+            {
+                AudioManager.Play("sfx_player_parry_power_up_full");
+            }
+            else
+            {
+                AudioManager.Play("sfx_player_parry_power_increment_p1");
+            }
 
             string targetName = target.Entity.name;
             if (target.Turret != null)
             {
+                AudioManager.Play("sfx_player_weapon_crackshot_turret_parry");
                 target.Turret.LaunchTurret(ModEntry.Aim(hero));
             }
             else if (target.Shroom == null)

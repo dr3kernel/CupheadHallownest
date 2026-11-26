@@ -87,6 +87,7 @@ static class AthenaRules
                 && !attempt.Active, "no target inside the window yields a miss without a late slap");
         Require(!ParryRules.ShouldStart(false, true, false, false, false)
                 && ParryRules.ShouldStart(false, true, true, false, false), "Parry Sugar requires a target");
+        Require(Near(ParryRules.BounceVelocity(Scale), 1620f * Scale), "Parry bounce velocity matches 1620 px/s source scale");
 
         float turn = BallisticRules.OrbitAngle(0, 25f / 20f, 20f, 25f);
         float halfTurn = BallisticRules.OrbitAngle(0, 25f / 40f, 20f, 25f);
