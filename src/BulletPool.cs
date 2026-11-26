@@ -115,6 +115,7 @@ namespace CupheadHallownest
                 Despawn(recycle[i]);
                 recycle[i] = null;
             }
+            active.Clear();
         }
 
         internal void Dispose()
@@ -224,6 +225,7 @@ namespace CupheadHallownest
                 Despawn(recycle[i]);
                 recycle[i] = null;
             }
+            active.Clear();
         }
 
         internal void Dispose()

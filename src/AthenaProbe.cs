@@ -90,12 +90,12 @@ namespace CupheadHallownest
         }
 
         internal static void ObserveBreakable(string type, string name, int identity, Bounds bounds,
-                                              AttackTypes attack, bool contract)
+                                              AttackTypes attack, bool contract, string evidence, bool before, bool after)
         {
             if (session == null) return;
             Write("obstacle", UnitySceneManager.GetActiveScene().name, type, name,
                   identity.ToString(CultureInfo.InvariantCulture), Number(bounds.min.x), Number(bounds.max.x),
-                  attack.ToString(), contract ? "1" : "0");
+                  attack.ToString(), contract ? "1" : "0", evidence, before ? "1" : "0", after ? "1" : "0");
         }
 
         internal static void ObserveResponder(Component receiver, AttackTypes attack, int before, int after)
@@ -140,9 +140,9 @@ namespace CupheadHallownest
                 wasInvincible ? "1" : "0");
         }
 
-        internal static void ObserveParry(string status, string phase, string target, float value)
+        internal static void ObserveParry(int attemptId, string status, string phase, string target, float value)
         {
-            if (session != null) Write("parry", status, phase, target, Number(value));
+            if (session != null) Write("parry", attemptId.ToString(CultureInfo.InvariantCulture), status, phase, target, Number(value));
         }
 
         internal static void ObservePose(string state, int frames)
@@ -287,6 +287,19 @@ namespace CupheadHallownest
                     BallisticRules.PeashooterDamage, 28f, 6f, false, "Peashooter");
                 yield return new WaitForSeconds(0.15f);
                 Require(behind.Hits == 0, "peashooter terrain occlusion");
+                var radial = new GameObject("charge EX gallery").transform;
+                radial.SetParent(fixture.transform, false);
+                radial.localPosition = new Vector3(0f, -5f, 0f);
+                var right = MakeReceiver(radial, "radial right", 0.40f, 2);
+                var left = MakeReceiver(radial, "radial left", -0.55f, 1);
+                var outside = MakeReceiver(radial, "radial outside", 1.20f, 1);
+                MakeCollider(radial, "radial obstruction", -0.30f, 8, false);
+                Physics2D.SyncTransforms();
+                CupheadBullet.Spawn(mod, hero, radial.position, Vector2.right, 26, 0f,
+                    BallisticRules.ChargeExRadius, false, "ChargeFull", true);
+                yield return new WaitForSeconds(0.15f);
+                Require(right.Hits == 1 && right.Damage == 26, "charge EX single radial hit");
+                Require(left.Hits == 0 && outside.Hits == 0, "charge EX respects terrain and reach");
                 Write("fixture", "projectile passed");
             }
             finally

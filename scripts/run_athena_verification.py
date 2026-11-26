@@ -24,9 +24,9 @@ EXCEPTIONS = re.compile(
 OBSTACLES = {"Breakable", "BreakableObject", "BreakablePoleSimple"}
 SANDBOX_ROOT = Path(r"C:\Athena")
 EXPECTED_FIELDS = {
-    "session": 2, "hero": 12, "obstacle": 8, "fixture": 1, "assert": 2,
+    "session": 2, "hero": 12, "obstacle": 11, "fixture": 1, "assert": 2,
     "rendered": 4, "sequence": 4, "super": 4, "dreamnail": 2, "damage": 6, "bossfsm": 4,
-    "shot": 5, "projectile": 17, "projectile-hit": 9, "parry": 4, "pose": 2,
+    "shot": 5, "projectile": 17, "projectile-hit": 9, "parry": 5, "pose": 2,
 }
 
 
@@ -103,14 +103,21 @@ def verify_ballistics(records):
         for rows in crawlers.values()
     )
 
-    parries = [row for kind, row in records if kind == "parry"]
+    parries = {}
+    for kind, row in records:
+        if kind == "parry":
+            parries.setdefault(row[0], []).append(row[1:])
     for phase in ("rising", "falling"):
-        checks[f"parry_{phase}_contato_e_impulso"] = (
-            any(row[:2] == ["start", phase] for row in parries)
-            and any(row[:2] == ["hit", phase] and row[2] and abs(float(row[3]) - 20) < 0.001 for row in parries)
-            and any(row[:2] == ["bounce", phase] and float(row[3]) > 0 for row in parries)
+        checks[f"parry_{phase}_contato_e_impulso"] = any(
+            [row[:2] for row in attempt] == [["start", phase], ["hit", phase], ["bounce", phase]]
+            and attempt[1][2] and abs(float(attempt[1][3]) - 20) < 0.001
+            and float(attempt[2][3]) > 0
+            for attempt in parries.values()
         )
-    checks["parry_sem_alvo"] = any(row[0] == "miss" and row[2] == "" and float(row[3]) == 0 for row in parries)
+    checks["parry_sem_alvo"] = any(
+        len(attempt) == 2 and attempt[0][0] == "start" and attempt[1][:2] == ["miss", attempt[0][1]]
+        and attempt[1][2:] == ["", "0"] for attempt in parries.values()
+    )
     checks["parry_pose_original"] = any(kind == "pose" and row[0] == "parry" and int(row[1]) > 1 for kind, row in records)
     return {
         "checks": checks,
@@ -118,6 +125,11 @@ def verify_ballistics(records):
         "measured": {"peashooter_intervals_seconds": intervals,
                      "peashooter_sustained_median_seconds": median(sustained) if sustained else None},
     }
+
+
+def proves_transition(data):
+    proofs = {"collider.disabled", "breakable.isBroken" if data[1] == "Breakable" else "trigger.activated"}
+    return data[7] == "1" and data[8] in proofs and data[9:] == ["0", "1"]
 
 
 def verify_logs(bepinex, player, run_id, barrier, extended):
@@ -149,6 +161,7 @@ def verify_logs(bepinex, player, run_id, barrier, extended):
         "beam reaches distinct entities on successive pulses", "ghost terrain and entity deduplication",
         "ghost reaches exposed target", "super II starts", "super II restores only its own state",
         *(f"peashooter EX target {i}" for i in range(1, 6)), "peashooter EX piercing cap",
+        "charge EX single radial hit", "charge EX respects terrain and reach",
     ):
         checks[check] = ("assert", [check, "1"]) in records
 
@@ -161,11 +174,15 @@ def verify_logs(bepinex, player, run_id, barrier, extended):
     for i, (kind, data) in enumerate(records):
         if kind != "obstacle":
             continue
-        scene, type_name, name, identity, minimum, maximum, attack, contract = data
+        scene, type_name, name, identity, minimum, maximum, attack, _, evidence, _, _ = data
         if (scene != "Tutorial_01" or type_name not in OBSTACLES or (barrier != "ANY" and name != barrier) or
-                attack != "Nail" or contract != "1"):
+                attack != "Nail" or not proves_transition(data)):
             continue
-        left, right = float(minimum), float(maximum)
+        try:
+            left, right = float(minimum), float(maximum)
+            int(identity)
+        except ValueError:
+            continue
         if not math.isfinite(left) or not math.isfinite(right) or left > right:
             continue
         before = [sample for j, sample in heroes if j < i and sample[0] == scene]
@@ -177,7 +194,7 @@ def verify_logs(bepinex, player, run_id, barrier, extended):
         town = crossing is not None and any(j > crossing and sample[0] == "Town" and
                                              sample[3:5] == ["1", "3"] for j, sample in heroes)
         valid_breaks.append({"index": i, "scene": scene, "name": name, "id": identity,
-                             "world_x": [left, right], "crossing_index": crossing, "reached_town": town})
+                             "world_x": [left, right], "proof": evidence, "crossing_index": crossing, "reached_town": town})
     checks["barreira_nativa_identificada_e_destruida"] = bool(valid_breaks)
     checks["barreira_atravessada_e_dirtmouth_alcancada"] = any(x["reached_town"] for x in valid_breaks)
 
@@ -205,11 +222,11 @@ def verify_logs(bepinex, player, run_id, barrier, extended):
             index > quake[0] and sample[3] == "1" and sample[11] == "1" for index, sample in heroes
         )
         checks["super_em_obstaculo_nativo"] = any(
-            kind == "obstacle" and data[1] in OBSTACLES and data[6:] == ["Spell", "1"]
+            kind == "obstacle" and data[1] in OBSTACLES and data[6] == "Spell" and proves_transition(data)
             for kind, data in records
         )
         checks["mecanismo_nativo_de_progressao"] = any(
-            kind == "obstacle" and data[1] in {"BridgeLever", "VinePlatformCut"} and data[7] == "1"
+            kind == "obstacle" and data[1] in {"BridgeLever", "VinePlatformCut"} and proves_transition(data)
             for kind, data in records
         )
         boss_damage = [i for i, (kind, data) in enumerate(records) if kind == "damage" and

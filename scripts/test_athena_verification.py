@@ -23,7 +23,7 @@ class VerificationTests(unittest.TestCase):
             "sequence|impact|0.48|0.48|8",
             "rendered|muzzle|0.42|0.4|0.40",
             "rendered|impact|0.48|0.4|0.50",
-            f"obstacle|Tutorial_01|BreakableObject|{self.barrier}|71|2|3|Nail|1",
+            f"obstacle|Tutorial_01|BreakableObject|{self.barrier}|71|2|3|Nail|1|trigger.activated|0|1",
             "hero|Tutorial_01|4|3|1|3|0|0|0|0|0|0|0",
             "hero|Town|1|2|1|3|0|0|0|0|0|0|0",
         ]
@@ -32,6 +32,7 @@ class VerificationTests(unittest.TestCase):
             "beam reaches distinct entities on successive pulses", "ghost terrain and entity deduplication",
             "ghost reaches exposed target", "super II starts", "super II restores only its own state",
             *(f"peashooter EX target {i}" for i in range(1, 6)), "peashooter EX piercing cap",
+            "charge EX single radial hit", "charge EX respects terrain and reach",
         ))
 
     def verify(self, lines=None, player=None, extended=False, raw=""):
@@ -65,6 +66,34 @@ class VerificationTests(unittest.TestCase):
     def test_rejects_missing_fsm_contract(self):
         self.failed("barreira_nativa_identificada_e_destruida",
                     lines=[line.replace("|Nail|1", "|Nail|0") for line in self.base])
+
+    def test_contact_without_state_transition_does_not_prove_destruction(self):
+        self.failed("barreira_nativa_identificada_e_destruida", lines=[
+            line.replace("|trigger.activated|0|1", "|none|0|0") for line in self.base
+        ])
+
+    def test_already_destroyed_contact_does_not_pass(self):
+        self.failed("barreira_nativa_identificada_e_destruida", lines=[
+            line.replace("|trigger.activated|0|1", "|trigger.activated|1|1") for line in self.base
+        ])
+
+    def test_legacy_contact_is_insufficient(self):
+        self.failed("logs_e_atestacao_da_sessao", lines=[
+            line.replace("|trigger.activated|0|1", "") for line in self.base
+        ])
+
+    def test_native_breakable_transition_is_accepted(self):
+        result = self.verify(lines=[
+            line.replace("|BreakableObject|", "|Breakable|").replace("|trigger.activated|", "|breakable.isBroken|")
+            for line in self.base
+        ])
+        self.assertEqual("passed", result["status"])
+        self.assertEqual("breakable.isBroken", result["obstacles"][0]["proof"])
+
+    def test_proof_must_match_native_receiver(self):
+        self.failed("barreira_nativa_identificada_e_destruida", lines=[
+            line.replace("|trigger.activated|", "|breakable.isBroken|") for line in self.base
+        ])
 
     def test_town_does_not_prove_crossing(self):
         self.failed("barreira_atravessada_e_dirtmouth_alcancada",

@@ -64,15 +64,26 @@ class AthenaEvidenceTests(unittest.TestCase):
         self.assertFalse(self.checks(start, slow)["roundabout_retorno"])
 
     def test_parry_requires_a_contact_bounce_and_card_for_each_phase(self):
-        records = [("parry", [stage, phase, target, value])
-                   for phase in ("rising", "falling")
+        records = [("parry", [identity, stage, phase, target, value])
+                   for identity, phase in (("1", "rising"), ("2", "falling"))
                    for stage, target, value in (("start", "", "0"), ("hit", "Crawler", "20"), ("bounce", "", "8"))]
-        result = self.checks(*records, ("parry", ["miss", "falling", "", "0"]), ("pose", ["parry", "8"]))
+        result = self.checks(*records, ("parry", ["3", "start", "falling", "", "0"]),
+                             ("parry", ["3", "miss", "falling", "", "0"]), ("pose", ["parry", "8"]))
         self.assertTrue(result["parry_rising_contato_e_impulso"])
         self.assertTrue(result["parry_falling_contato_e_impulso"])
         self.assertTrue(result["parry_sem_alvo"])
         self.assertTrue(result["parry_pose_original"])
         self.assertFalse(self.checks(*records[:-1])["parry_falling_contato_e_impulso"])
+
+
+    def test_parry_cannot_mix_an_unrelated_bounce_or_out_of_order_events(self):
+        start = ("parry", ["21", "start", "falling", "", "0"])
+        hit = ("parry", ["21", "hit", "falling", "Crawler", "20"])
+        bounce = ("parry", ["21", "bounce", "falling", "", "8"])
+        other = ("parry", ["22", "bounce", "falling", "", "8"])
+        self.assertFalse(self.checks(start, hit, other)["parry_falling_contato_e_impulso"])
+        self.assertFalse(self.checks(start, bounce, hit)["parry_falling_contato_e_impulso"])
+        self.assertTrue(self.checks(start, hit, bounce)["parry_falling_contato_e_impulso"])
 
 
 if __name__ == "__main__":

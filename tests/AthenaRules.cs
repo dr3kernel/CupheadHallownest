@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using CupheadHallownest;
 
 static class AthenaRules
@@ -23,6 +24,30 @@ static class AthenaRules
     }
 
     static bool Near(float a, float b) => Math.Abs(a - b) < 0.0001f;
+
+    static byte[] Wave()
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write(new[] { 'R', 'I', 'F', 'F' });
+        writer.Write(50);
+        writer.Write(new[] { 'W', 'A', 'V', 'E', 'J', 'U', 'N', 'K' });
+        writer.Write(1);
+        writer.Write((short)0);
+        writer.Write(new[] { 'f', 'm', 't', ' ' });
+        writer.Write(16);
+        writer.Write((short)1);
+        writer.Write((short)2);
+        writer.Write(48000);
+        writer.Write(192000);
+        writer.Write((short)4);
+        writer.Write((short)16);
+        writer.Write(new[] { 'd', 'a', 't', 'a' });
+        writer.Write(4);
+        writer.Write((short)-32768);
+        writer.Write((short)32767);
+        return stream.ToArray();
+    }
 
     static void Main()
     {
@@ -62,5 +87,31 @@ static class AthenaRules
                 && !attempt.Active, "no target inside the window yields a miss without a late slap");
         Require(!ParryRules.ShouldStart(false, true, false, false, false)
                 && ParryRules.ShouldStart(false, true, true, false, false), "Parry Sugar requires a target");
+
+        float turn = BallisticRules.OrbitAngle(0, 25f / 20f, 20f, 25f);
+        float halfTurn = BallisticRules.OrbitAngle(0, 25f / 40f, 20f, 25f);
+        Require(Near(turn, 2f * (float)Math.PI) && Near(halfTurn, (float)Math.PI), "orbit phase follows elapsed time");
+        int initialBudget = BallisticRules.TurretDamageRemaining(30, BallisticRules.TurretShots);
+        int launchAfterTwoShots = BallisticRules.TurretDamageRemaining(30, BallisticRules.TurretShots - 2);
+        Require(initialBudget == 30 && launchAfterTwoShots == 20 &&
+                BallisticRules.TurretDamageRemaining(30, 0) == 0, "turret launch spends only the remaining budget");
+        int pulses = 0;
+        while (BallisticRules.SuperPulseDue(true, pulses, 12, 0.35f, 0.10f)) pulses++;
+        Require(pulses == 4 && !BallisticRules.SuperPulseDue(false, pulses, 12, 1f, 0.10f) &&
+                !BallisticRules.SuperPulseDue(true, 12, 12, 2f, 0.10f), "Super catches up without pulsing past cancellation or cap");
+
+        byte[] wav = Wave();
+        Require(WavPcm16.TryRead(wav, out int channels, out int rate, out int offset, out int samples) &&
+                channels == 2 && rate == 48000 && samples == 2 && BitConverter.ToInt16(wav, offset) == -32768,
+                "WAV supports padded metadata and returns the actual PCM payload");
+        Require(!WavPcm16.TryRead(wav[..^1], out _, out _, out _, out _), "truncated WAV rejected");
+        wav[16] = 255;
+        wav[17] = 255;
+        wav[18] = 255;
+        wav[19] = 255;
+        Require(!WavPcm16.TryRead(wav, out _, out _, out _, out _), "negative WAV chunk cannot loop");
+        wav = Wave();
+        wav[30] = 3;
+        Require(!WavPcm16.TryRead(wav, out _, out _, out _, out _), "non-PCM format rejected");
     }
 }

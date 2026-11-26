@@ -195,8 +195,9 @@ namespace CupheadHallownest
                 Component targetComp = (Component)responder ?? (Component)health;
                 if (targetComp is Behaviour b && !b.isActiveAndEnabled) return false;
 
-                // If target is an already-broken Breakable, ignore so projectile passes cleanly
-                if (targetComp is Breakable bk && BreakableIsBroken != null && BreakableIsBroken(bk)) return false;
+                var breakable = targetComp as Breakable;
+                bool wasBroken = breakable != null && BreakableIsBroken != null && BreakableIsBroken(breakable);
+                if (wasBroken) return false;
 
                 int identity = health != null ? health.GetInstanceID() : targetComp.GetInstanceID();
                 if (history.Contains(identity)) return false;
@@ -206,6 +207,9 @@ namespace CupheadHallownest
                 bool recordProjectile = health != null && contact.ProjectileWeapon != null;
                 bool wasInvincible = recordProjectile && health.IsInvincible;
                 string hitName = recordProjectile ? health.name : null;
+                bool observeBreakable = breakable != null;
+                string breakableName = observeBreakable ? breakable.gameObject.name : null;
+                Bounds breakableBounds = observeBreakable ? col.bounds : default;
 #endif
 
                 if (rapidProjectile)
@@ -218,10 +222,13 @@ namespace CupheadHallownest
                     ModEntry.Instance.Super?.AddMeter(1.5f);
 #if ATHENA_VERIFICATION
                 AthenaProbe.ObserveResponder(targetComp, hit.AttackType, before, health != null ? health.hp : before);
-                if (targetComp is Breakable)
+                if (observeBreakable)
                 {
-                    AthenaProbe.ObserveBreakable("Breakable", targetComp.gameObject.name, identity, col.bounds,
-                                                 hit.AttackType, true);
+                    bool removed = col == null || !col.isActiveAndEnabled;
+                    bool isBroken = breakable != null && BreakableIsBroken != null && BreakableIsBroken(breakable);
+                    string evidence = isBroken ? "breakable.isBroken" : removed ? "collider.disabled" : "none";
+                    AthenaProbe.ObserveBreakable("Breakable", breakableName, identity, breakableBounds,
+                        hit.AttackType, contact.HasNativeContract(), evidence, wasBroken, isBroken || removed);
                 }
                 if (recordProjectile)
                     AthenaProbe.ObserveProjectileHit(contact.ProjectileWeapon, contact.ProjectileId, hitName, identity,
@@ -334,12 +341,15 @@ namespace CupheadHallownest
                 if (carrier != null) carrier.position = original;
             }
 
-            if (target != null && !NativeTrigger<T>.Activated(target)) return false;
-            history.Add(identity);
+            bool activated = target != null && NativeTrigger<T>.Activated(target);
 #if ATHENA_VERIFICATION
+            bool removed = targetCollider == null || !targetCollider.isActiveAndEnabled;
+            string evidence = activated ? "trigger.activated" : removed ? "collider.disabled" : "none";
             AthenaProbe.ObserveBreakable(typeof(T).Name, targetName, identity, targetBounds,
-                                         hit.AttackType, contact.HasNativeContract());
+                hit.AttackType, contact.HasNativeContract(), evidence, false, activated || removed);
 #endif
+            if (target != null && !activated) return false;
+            history.Add(identity);
             return true;
         }
 

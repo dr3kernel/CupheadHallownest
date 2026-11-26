@@ -23,7 +23,6 @@ namespace CupheadHallownest
         private GameObject audioHost;
         private AudioSource[] sfxSources;
         private AudioSource firingLoopSource;
-        private AudioSource chargeLoopSource;
         private readonly AudioSource[] superSources = new AudioSource[2];
         private int sourceIndex = 0;
         private const int PoolSize = 14;
@@ -98,6 +97,8 @@ namespace CupheadHallownest
                 }
                 catch (IOException) { rejected++; }
                 catch (UnauthorizedAccessException) { rejected++; }
+                catch (ArgumentException) { rejected++; }
+                catch (UnityException) { rejected++; }
             }
             if (rejected != 0) Debug.LogWarning($"[CupheadHallownest] WAVs ignored: {rejected} of {files.Length}");
         }

@@ -18,7 +18,10 @@ namespace CupheadHallownest
         private int lastEdgeFrame = -1;
         private string phase;
 #if ATHENA_VERIFICATION
+        private static int nextAttemptId;
+        private int attemptId;
         private bool sampleBounce;
+        private float bounceFixedTime, bounceDeadline;
 #endif
 
         private static readonly Func<HeroController, bool> CanWallJump = NativeCheck("CanWallJump");
@@ -114,7 +117,9 @@ namespace CupheadHallownest
             DoubleQueue(hero) = false;
             mod.ParryLog("START window=0.20s " + phase);
 #if ATHENA_VERIFICATION
-            AthenaProbe.ObserveParry("start", phase, "", 0f);
+            attemptId = ++nextAttemptId;
+            sampleBounce = false;
+            AthenaProbe.ObserveParry(attemptId, "start", phase, "", 0f);
 #endif
             return true;
         }
@@ -123,10 +128,17 @@ namespace CupheadHallownest
         {
             if (hero == null || hero.cState == null) return;
 #if ATHENA_VERIFICATION
-            if (sampleBounce && motion != null && motion.velocity.y > 0f)
+            if (sampleBounce)
             {
-                AthenaProbe.ObserveParry("bounce", phase, "", motion.velocity.y);
-                sampleBounce = false;
+                var state = hero.cState;
+                if (Time.time > bounceDeadline || state.onGround || state.dead || state.transitioning)
+                    sampleBounce = false;
+                else if (motion != null && Time.fixedTime > bounceFixedTime &&
+                         (state.bouncing || state.shroomBouncing) && motion.velocity.y > 0f)
+                {
+                    AthenaProbe.ObserveParry(attemptId, "bounce", phase, "", motion.velocity.y);
+                    sampleBounce = false;
+                }
             }
 #endif
             if (hero.cState.onGround || hero.cState.wallSliding)
@@ -151,7 +163,7 @@ namespace CupheadHallownest
             {
                 mod.ParryLog("MISS");
 #if ATHENA_VERIFICATION
-                AthenaProbe.ObserveParry("miss", phase, "", 0f);
+                AthenaProbe.ObserveParry(attemptId, "miss", phase, "", 0f);
 #endif
                 return;
             }
@@ -188,7 +200,9 @@ namespace CupheadHallownest
             }
             mod.Charms?.OnParrySuccess(hero);
 #if ATHENA_VERIFICATION
-            AthenaProbe.ObserveParry("hit", phase, targetName, (mod.Super?.Meter ?? 0f) - before);
+            AthenaProbe.ObserveParry(attemptId, "hit", phase, targetName, (mod.Super?.Meter ?? 0f) - before);
+            bounceFixedTime = Time.fixedTime;
+            bounceDeadline = Time.time + ParryRules.WindowSeconds;
             sampleBounce = true;
 #endif
             mod.ParryLog("SUCCESS_HIT target=" + targetName);
