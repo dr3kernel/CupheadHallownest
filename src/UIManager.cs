@@ -1,117 +1,120 @@
 using System;
+using System.IO;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace CupheadHallownest
 {
     /// <summary>
     /// Authentic Cuphead HUD Manager.
-    /// Renders original-fidelity animated playing cards with 3D spin and vertical slide-in,
-    /// vintage Cuphead HP counter with dynamic elastic bounce on damage/heal,
-    /// and weapon indicator without generic solid rectangles.
+    /// Eliminates all procedural drawing.
+    /// Directly renders original extracted Studio MDHR sprites:
+    /// - 24 FPS card flip animation sequence (hud_ch_card_flip_0001 to 0006)
+    /// - Original HP badges (hud_hp_1 to 9, hud_hp_dead, hud_hp_1_flash) with 2.0x -> 1.0x scale bounce
+    /// - Original weapon equip icons (equip_icon_weapon_*)
     /// </summary>
     internal sealed class UIManager : MonoBehaviour
     {
         private ModEntry mod;
         private GUIStyle notificationStyle;
-        private GUIStyle hpStyle;
-        private GUIStyle weaponStyle;
         private string notificationText = "";
         private float notificationExpiry = 0f;
 
-        private Texture2D cardBackTex;
-        private Texture2D cardFrontTex;
-        private Texture2D cardSlotTex;
-        private Texture2D hpBadgeTex;
+        // Original extracted textures
+        private Texture2D[] cardFrames; // 0 to 5 -> hud_ch_card_flip_0001 to 0006
+        private Texture2D[] hpTextures; // 0 (dead) to 9
+        private Texture2D hpFlash1;
+        private Texture2D hpFlash2;
+        private readonly Dictionary<string, Texture2D> weaponIcons = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
+
+        // Spin animation cycle (anim_hud_card_cuphead_spin_a at 24 FPS)
+        // Order: 0001 -> 0002 -> 0003 -> 0004 -> 0005 -> 0006 -> 0005 -> 0004 -> 0003 -> 0002
+        private static readonly int[] SpinCycle = new int[] { 0, 1, 2, 3, 4, 5, 4, 3, 2, 1 };
 
         private int lastHealth = 3;
         private float healthChangeTime = -100f;
+        private bool texturesLoaded = false;
 
         internal void Init(ModEntry m)
         {
             mod = m;
-            GenerateProceduralTextures();
+            LoadOriginalHUDTextures();
         }
 
-        private void GenerateProceduralTextures()
+        private void LoadOriginalHUDTextures()
         {
-            if (cardBackTex != null) return;
+            if (texturesLoaded) return;
 
-            // 1. Card Slot (Empty silhouette)
-            cardSlotTex = new Texture2D(24, 34, TextureFormat.RGBA32, false);
-            Color slotColor = new Color(0.08f, 0.06f, 0.05f, 0.75f);
-            Color slotBorder = new Color(0.25f, 0.20f, 0.16f, 0.90f);
-            for (int y = 0; y < 34; y++)
+            string hudDir = "";
+            string[] possibleDirs = new string[]
             {
-                for (int x = 0; x < 24; x++)
+                @"C:\Users\andre\.gemini\antigravity\scratch\Cuphead-Hallownest\OriginalAssets\hud",
+                Path.Combine(Application.dataPath, @"Managed\OriginalAssets\hud"),
+                @"C:\Users\andre\Games\CupheadHallownest-Test\BepInEx\plugins\CupheadHallownest\OriginalAssets\hud"
+            };
+
+            foreach (var dir in possibleDirs)
+            {
+                if (Directory.Exists(dir) && File.Exists(Path.Combine(dir, "hud_ch_card_flip_0001.png")))
                 {
-                    bool border = x == 0 || x == 23 || y == 0 || y == 33;
-                    cardSlotTex.SetPixel(x, y, border ? slotBorder : slotColor);
+                    hudDir = dir;
+                    break;
                 }
             }
-            cardSlotTex.Apply();
 
-            // 2. Card Front (Parchment cream with vintage red/black suit)
-            cardFrontTex = new Texture2D(24, 34, TextureFormat.RGBA32, false);
-            Color parchment = new Color(0.96f, 0.91f, 0.81f, 1.0f);
-            Color cardBorder = new Color(0.12f, 0.09f, 0.08f, 1.0f);
-            Color innerGold = new Color(0.82f, 0.65f, 0.25f, 1.0f);
-            Color suitRed = new Color(0.72f, 0.14f, 0.12f, 1.0f);
-
-            for (int y = 0; y < 34; y++)
+            if (string.IsNullOrEmpty(hudDir))
             {
-                for (int x = 0; x < 24; x++)
-                {
-                    bool border = x == 0 || x == 23 || y == 0 || y == 33;
-                    bool goldLine = (x == 2 || x == 21) && (y >= 2 && y <= 31) ||
-                                    (y == 2 || y == 31) && (x >= 2 && x <= 21);
-                    if (border)
-                        cardFrontTex.SetPixel(x, y, cardBorder);
-                    else if (goldLine)
-                        cardFrontTex.SetPixel(x, y, innerGold);
-                    else
-                    {
-                        // Spade / Cup emblem in center
-                        int dx = Math.Abs(x - 11);
-                        int dy = y - 17;
-                        bool emblem = (dy >= -4 && dy <= 4 && dx <= (4 - Math.Abs(dy) / 2)) ||
-                                      (dy == -5 && dx <= 1) || (dy == 5 && dx <= 2);
-                        cardFrontTex.SetPixel(x, y, emblem ? suitRed : parchment);
-                    }
-                }
+                if (mod != null) mod.Log("CH_HUD_WARNING: Original HUD directory not found.");
+                return;
             }
-            cardFrontTex.Apply();
 
-            // 3. Card Back (Vintage wine diamond crosshatch)
-            cardBackTex = new Texture2D(24, 34, TextureFormat.RGBA32, false);
-            Color wineBack = new Color(0.53f, 0.12f, 0.10f, 1.0f);
-            Color winePattern = new Color(0.68f, 0.20f, 0.16f, 1.0f);
-            for (int y = 0; y < 34; y++)
+            // 1. Load Card Flip frames (0001 to 0006)
+            cardFrames = new Texture2D[6];
+            for (int i = 0; i < 6; i++)
             {
-                for (int x = 0; x < 24; x++)
-                {
-                    bool border = x == 0 || x == 23 || y == 0 || y == 33;
-                    bool pattern = ((x + y) % 4 == 0) || ((x - y) % 4 == 0);
-                    if (border)
-                        cardBackTex.SetPixel(x, y, cardBorder);
-                    else
-                        cardBackTex.SetPixel(x, y, pattern ? winePattern : wineBack);
-                }
+                string path = Path.Combine(hudDir, $"hud_ch_card_flip_{i + 1:D4}.png");
+                cardFrames[i] = LoadTexture(path);
             }
-            cardBackTex.Apply();
 
-            // 4. HP Badge Background
-            hpBadgeTex = new Texture2D(32, 32, TextureFormat.RGBA32, false);
-            Color badgeBg = new Color(0.95f, 0.90f, 0.78f, 0.95f);
-            Color badgeOutline = new Color(0.14f, 0.10f, 0.08f, 1.0f);
-            for (int y = 0; y < 32; y++)
+            // 2. Load HP badges (0 to 9)
+            hpTextures = new Texture2D[10];
+            hpTextures[0] = LoadTexture(Path.Combine(hudDir, "hud_hp_dead.png"));
+            for (int i = 1; i <= 9; i++)
             {
-                for (int x = 0; x < 32; x++)
-                {
-                    bool b = x <= 1 || x >= 30 || y <= 1 || y >= 30;
-                    hpBadgeTex.SetPixel(x, y, b ? badgeOutline : badgeBg);
-                }
+                string path = Path.Combine(hudDir, $"hud_hp_{i}.png");
+                hpTextures[i] = LoadTexture(path);
             }
-            hpBadgeTex.Apply();
+            hpFlash1 = LoadTexture(Path.Combine(hudDir, "hud_hp_1_flash_0001.png"));
+            hpFlash2 = LoadTexture(Path.Combine(hudDir, "hud_hp_1_flash_0002.png"));
+
+            // 3. Load Weapon Icons
+            string[] weaponKeys = new string[]
+            {
+                "peashot", "spread", "homing", "bouncer", "charge",
+                "boomerang", "crackshot", "wide_shot", "upshot"
+            };
+
+            foreach (var key in weaponKeys)
+            {
+                string path = Path.Combine(hudDir, $"equip_icon_weapon_{key}_0001.png");
+                Texture2D tex = LoadTexture(path);
+                if (tex != null) weaponIcons[key] = tex;
+            }
+
+            texturesLoaded = true;
+            if (mod != null) mod.Log("CH_HUD_LOADED | Successfully loaded authentic Studio MDHR HUD sprites.");
+        }
+
+        private static Texture2D LoadTexture(string path)
+        {
+            if (!File.Exists(path)) return null;
+            byte[] bytes = File.ReadAllBytes(path);
+            Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear
+            };
+            ImageConversion.LoadImage(tex, bytes);
+            return tex;
         }
 
         internal void ShowNotification(string text, float duration = 2.0f)
@@ -129,7 +132,8 @@ namespace CupheadHallownest
                 hero.cState.hazardDeath || hero.cState.hazardRespawning ||
                 !hero.acceptingInput || hero.controlReqlinquished) return;
 
-            InitStyles();
+            if (!texturesLoaded) LoadOriginalHUDTextures();
+
             TrackHealth(hero);
 
             Color previousColor = GUI.color;
@@ -137,9 +141,9 @@ namespace CupheadHallownest
 
             try
             {
-                DrawAuthenticCards(mod.Meter);
-                DrawAuthenticHP(hero);
-                DrawWeaponBadge();
+                DrawOriginalHP(hero);
+                DrawOriginalCards(mod.Meter);
+                DrawOriginalWeaponIcon();
 
                 if (Time.time < notificationExpiry && !string.IsNullOrEmpty(notificationText))
                     DrawNotification();
@@ -162,30 +166,147 @@ namespace CupheadHallownest
             }
         }
 
-        private void InitStyles()
+        private void DrawOriginalCards(SuperMeter meter)
         {
-            if (hpStyle == null)
+            if (cardFrames == null || cardFrames[0] == null) return;
+
+            const float cardW = 20f;
+            const float cardH = 30f;
+            const float spacing = 5f;
+
+            // Positioned at bottom-left next to HP badge (Cuphead authentic screen layout)
+            float startX = 115f;
+            float baseY = Screen.height - 48f;
+
+            bool superReady = meter.Cards >= SuperMeter.CardCount;
+
+            for (int i = 0; i < SuperMeter.CardCount; i++)
             {
-                hpStyle = new GUIStyle(GUI.skin.label)
+                float fill = meter.CardFill(i);
+                float x = startX + i * (cardW + spacing);
+
+                // Slot background: dim card back frame (hud_ch_card_flip_0006)
+                if (cardFrames[5] != null)
                 {
-                    fontSize = 22,
-                    fontStyle = FontStyle.Bold,
-                    alignment = TextAnchor.MiddleLeft
-                };
-                hpStyle.normal.textColor = new Color(0.96f, 0.88f, 0.45f, 1.0f);
+                    GUI.color = new Color(0.18f, 0.15f, 0.14f, 0.55f);
+                    GUI.DrawTexture(new Rect(x, baseY, cardW, cardH), cardFrames[5]);
+                }
+
+                if (fill <= 0f) continue;
+
+                if (fill < 1f)
+                {
+                    // Vertical slide-in during charge (LevelHUDPlayerSuperCard Y_DIFF = -30f)
+                    float slideY = baseY + (1f - fill) * 14f;
+                    float visibleH = cardH * fill;
+
+                    GUI.color = Color.white;
+                    GUI.DrawTextureWithTexCoords(
+                        new Rect(x, slideY + (cardH - visibleH), cardW, visibleH),
+                        cardFrames[0], // hud_ch_card_flip_0001 (Face)
+                        new Rect(0f, 0f, 1f, fill)
+                    );
+                }
+                else
+                {
+                    // Card is READY: Authentic 24 FPS Cuphead card spin sequence (anim_hud_card_cuphead_spin_a)
+                    int frameIndex = (int)((Time.time * 24f + i * 2.5f) % SpinCycle.Length);
+                    int spriteId = SpinCycle[frameIndex];
+                    Texture2D spinTex = cardFrames[spriteId];
+
+                    if (superReady)
+                    {
+                        float pulse = Mathf.PingPong(Time.time * 4f, 1f);
+                        GUI.color = Color.Lerp(Color.white, new Color(1f, 0.88f, 0.30f, 1f), pulse);
+                    }
+                    else
+                    {
+                        GUI.color = Color.white;
+                    }
+
+                    if (spinTex != null)
+                    {
+                        // Maintain original sprite width centered in the card slot
+                        float curW = spinTex.width * (cardH / (float)spinTex.height);
+                        float curX = x + (cardW - curW) * 0.5f;
+                        GUI.DrawTexture(new Rect(curX, baseY, curW, cardH), spinTex);
+                    }
+                }
+            }
+        }
+
+        private void DrawOriginalHP(HeroController hero)
+        {
+            if (hpTextures == null || hero.playerData == null) return;
+
+            int hp = Mathf.Clamp(hero.playerData.health, 0, 9);
+            Texture2D hpTex = hpTextures[hp];
+
+            // Flashing animation when HP is 1 (anim_hud_health_1 at 12 FPS)
+            if (hp == 1 && hpFlash1 != null && hpFlash2 != null)
+            {
+                bool flash = ((int)(Time.time * 12f) % 2) == 0;
+                hpTex = flash ? hpFlash1 : hpFlash2;
             }
 
-            if (weaponStyle == null)
+            if (hpTex == null) return;
+
+            float x = 28f;
+            float y = Screen.height - 50f;
+            float w = hpTex.width;
+            float h = hpTex.height;
+
+            // Elastic bounce on health change (LevelHUDPlayerHealth 2.0x -> 1.0x with easeOutSine over 0.35s)
+            float elapsed = Time.time - healthChangeTime;
+            float scale = 1.0f;
+            if (elapsed >= 0f && elapsed < 0.35f)
             {
-                weaponStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 13,
-                    fontStyle = FontStyle.Bold,
-                    alignment = TextAnchor.MiddleLeft
-                };
-                weaponStyle.normal.textColor = new Color(0.92f, 0.90f, 0.82f, 0.85f);
+                float t = elapsed / 0.35f;
+                float ease = Mathf.Sin(t * (Mathf.PI * 0.5f));
+                scale = Mathf.Lerp(1.85f, 1.0f, ease);
             }
 
+            Vector2 pivot = new Vector2(x + w * 0.5f, y + h * 0.5f);
+            GUIUtility.ScaleAroundPivot(new Vector2(scale, scale), pivot);
+
+            GUI.color = elapsed < 0.15f ? new Color(1f, 1f, 1f, 1f) : Color.white;
+            GUI.DrawTexture(new Rect(x, y, w, h), hpTex);
+        }
+
+        private void DrawOriginalWeaponIcon()
+        {
+            if (mod.Weapons == null) return;
+
+            string key = MapWeaponKey(mod.Weapons.CurrentWeapon);
+            if (!weaponIcons.TryGetValue(key, out Texture2D icon) || icon == null) return;
+
+            float x = 28f;
+            float y = Screen.height - 94f;
+            const float size = 38f;
+
+            GUI.color = new Color(1f, 1f, 1f, 0.90f);
+            GUI.DrawTexture(new Rect(x, y, size, size), icon);
+        }
+
+        private static string MapWeaponKey(ModEntry.Weapon weapon)
+        {
+            switch (weapon)
+            {
+                case ModEntry.Weapon.Peashooter: return "peashot";
+                case ModEntry.Weapon.Spread: return "spread";
+                case ModEntry.Weapon.Chaser: return "homing";
+                case ModEntry.Weapon.Lobber: return "bouncer";
+                case ModEntry.Weapon.Charge: return "charge";
+                case ModEntry.Weapon.Roundabout: return "boomerang";
+                case ModEntry.Weapon.Crackshot: return "crackshot";
+                case ModEntry.Weapon.Converge: return "wide_shot";
+                case ModEntry.Weapon.TwistUp: return "upshot";
+                default: return "peashot";
+            }
+        }
+
+        private void DrawNotification()
+        {
             if (notificationStyle == null)
             {
                 notificationStyle = new GUIStyle(GUI.skin.label)
@@ -196,122 +317,7 @@ namespace CupheadHallownest
                 };
                 notificationStyle.normal.textColor = new Color(1.0f, 0.92f, 0.55f, 0.95f);
             }
-        }
 
-        private void DrawAuthenticCards(SuperMeter meter)
-        {
-            if (cardFrontTex == null) GenerateProceduralTextures();
-
-            const float cardW = 20f;
-            const float cardH = 30f;
-            const float spacing = 6f;
-            float totalWidth = SuperMeter.CardCount * (cardW + spacing) - spacing;
-
-            float baseX = (Screen.width - totalWidth) * 0.5f;
-            float baseY = Screen.height - 72f;
-
-            bool superReady = meter.Cards >= SuperMeter.CardCount;
-
-            for (int i = 0; i < SuperMeter.CardCount; i++)
-            {
-                float fill = meter.CardFill(i);
-                float x = baseX + i * (cardW + spacing);
-
-                // Slot background
-                GUI.color = new Color(1f, 1f, 1f, 0.65f);
-                GUI.DrawTexture(new Rect(x, baseY, cardW, cardH), cardSlotTex);
-
-                if (fill <= 0f) continue;
-
-                if (fill < 1f)
-                {
-                    // Vertical slide-in during charge (LevelHUDPlayerSuperCard Y_DIFF = -30f)
-                    float slideY = baseY + (1f - fill) * 12f;
-                    float visibleH = cardH * fill;
-
-                    GUI.color = new Color(1f, 1f, 1f, 0.90f);
-                    GUI.DrawTextureWithTexCoords(
-                        new Rect(x, slideY + (cardH - visibleH), cardW, visibleH),
-                        cardFrontTex,
-                        new Rect(0f, 0f, 1f, fill)
-                    );
-                }
-                else
-                {
-                    // Card is READY: Authentic 3D spin rotation!
-                    float spinSpeed = superReady ? 9f : 5.5f;
-                    float spinPhase = Time.time * spinSpeed + i * 0.45f;
-                    float cos = Mathf.Cos(spinPhase);
-                    float curW = Mathf.Max(2f, Mathf.Abs(cos) * cardW);
-                    float curX = x + (cardW - curW) * 0.5f;
-
-                    // Super Art ready golden pulse
-                    if (superReady)
-                    {
-                        float pulse = Mathf.PingPong(Time.time * 4f, 1f);
-                        GUI.color = Color.Lerp(Color.white, new Color(1f, 0.88f, 0.25f, 1f), pulse);
-                    }
-                    else
-                    {
-                        GUI.color = Color.white;
-                    }
-
-                    Texture2D texToDraw = cos >= 0f ? cardFrontTex : cardBackTex;
-                    GUI.DrawTexture(new Rect(curX, baseY, curW, cardH), texToDraw);
-                }
-            }
-        }
-
-        private void DrawAuthenticHP(HeroController hero)
-        {
-            if (hero.playerData == null) return;
-            int hp = hero.playerData.health;
-
-            float x = 28f;
-            float y = Screen.height - 74f;
-
-            // Elastic bounce on health change (LevelHUDPlayerHealth 2.0x -> 1.0x with easeOutSine)
-            float elapsed = Time.time - healthChangeTime;
-            float scale = 1.0f;
-            if (elapsed >= 0f && elapsed < 0.35f)
-            {
-                float t = elapsed / 0.35f;
-                float ease = Mathf.Sin(t * (Mathf.PI * 0.5f));
-                scale = Mathf.Lerp(1.75f, 1.0f, ease);
-            }
-
-            Vector2 pivot = new Vector2(x + 35f, y + 16f);
-            GUIUtility.ScaleAroundPivot(new Vector2(scale, scale), pivot);
-
-            // Badge Background
-            GUI.color = new Color(0.12f, 0.09f, 0.08f, 0.85f);
-            GUI.DrawTexture(new Rect(x - 6f, y - 4f, 88f, 38f), hpBadgeTex);
-
-            // Text "HP. X" with shadow
-            string text = "HP. " + hp;
-            GUI.color = new Color(0.05f, 0.03f, 0.02f, 0.95f);
-            GUI.Label(new Rect(x + 4f, y + 2f, 80f, 30f), text, hpStyle);
-
-            GUI.color = elapsed < 0.20f ? Color.white : new Color(0.98f, 0.86f, 0.42f, 1.0f);
-            GUI.Label(new Rect(x + 2f, y, 80f, 30f), text, hpStyle);
-        }
-
-        private void DrawWeaponBadge()
-        {
-            if (mod.Weapons == null) return;
-            float x = 24f;
-            float y = Screen.height - 104f;
-
-            string weaponName = mod.Weapons.CurrentWeapon.ToString().ToUpperInvariant();
-            GUI.color = new Color(0.08f, 0.06f, 0.05f, 0.70f);
-            GUI.DrawTexture(new Rect(x - 2f, y - 2f, 120f, 22f), cardSlotTex);
-
-            GUI.color = new Color(1.0f, 0.75f, 0.30f, 0.95f);
-            GUI.Label(new Rect(x + 4f, y, 115f, 20f), "• " + weaponName, weaponStyle);
-        }
-
-        private void DrawNotification()
-        {
             float alpha = Mathf.Clamp01((notificationExpiry - Time.time) / 0.5f);
             GUI.color = new Color(1f, 1f, 1f, alpha);
             GUI.Label(new Rect((Screen.width - 400) / 2f, Screen.height - 110, 400, 30), notificationText, notificationStyle);

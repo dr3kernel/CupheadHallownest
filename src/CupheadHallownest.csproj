@@ -35,6 +35,7 @@
     <Reference Include="UnityEngine.AnimationModule"><HintPath>$(GameRoot)/Hollow Knight_Data/Managed/UnityEngine.AnimationModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(GameRoot)/Hollow Knight_Data/Managed/UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(GameRoot)/Hollow Knight_Data/Managed/UnityEngine.TextRenderingModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.ImageConversionModule"><HintPath>$(GameRoot)/Hollow Knight_Data/Managed/UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.UnityWebRequestModule"><HintPath>$(GameRoot)/Hollow Knight_Data/Managed/UnityEngine.UnityWebRequestModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.UnityWebRequestAudioModule"><HintPath>$(GameRoot)/Hollow Knight_Data/Managed/UnityEngine.UnityWebRequestAudioModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="PlayMaker"><HintPath>$(GameRoot)/Hollow Knight_Data/Managed/PlayMaker.dll</HintPath><Private>false</Private></Reference>
