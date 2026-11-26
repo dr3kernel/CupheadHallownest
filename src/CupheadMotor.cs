@@ -14,6 +14,22 @@ namespace CupheadHallownest
         internal const float FallingTimeCoefficient = 7.3f;
         internal const float SourceReferenceHz = 60f;
 
+        internal readonly struct RunSpeeds
+        {
+            internal readonly float Standard, Charmed, Combined, Walk;
+
+            internal RunSpeeds(float standard, float charmed, float combined, float walk)
+            {
+                Standard = standard;
+                Charmed = charmed;
+                Combined = combined;
+                Walk = walk;
+            }
+
+            internal RunSpeeds ForMove(float scale, bool locked) =>
+                locked ? default : new RunSpeeds(RunSpeed(scale, false), Charmed, Combined, Walk);
+        }
+
         internal static float RunSpeed(float scale, bool aimLocked) => aimLocked ? 0f : RunPixelsPerSecond * scale;
         internal static float JumpSpeed(float scale) => JumpRatio * VerticalLimitPixelsPerSecond * scale;
         internal static float ParrySpeed(float scale) => VerticalLimitPixelsPerSecond * scale;
@@ -30,6 +46,7 @@ namespace CupheadHallownest
 
         internal static int JumpHoldSteps(float fixedSeconds)
         {
+            if (!(fixedSeconds > 0f) || float.IsInfinity(fixedSeconds)) return 0;
             return Math.Max(0, (int)Math.Ceiling(JumpMaximumHoldSeconds / fixedSeconds) - 1);
         }
 

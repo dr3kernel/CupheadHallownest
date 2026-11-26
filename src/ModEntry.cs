@@ -366,8 +366,9 @@ namespace CupheadHallownest
             Weapons?.Reset();
             if (Pool != null) Pool.DespawnAll();
             if (FXPool != null) FXPool.DespawnAll();
-            if (Parry != null) Parry.ResetScene();
-            if (Charms != null) Charms.ResetScene();
+            Parry?.ResetScene();
+            Visual?.ResetScene();
+            Charms?.ResetScene();
             if (Active && EnableDiagnostics.Value) Logger.LogInfo("CH_SCENE " + lastScene.name + " -> " + current.name);
             lastScene = current;
         }
@@ -375,6 +376,7 @@ namespace CupheadHallownest
         internal void Fail(Exception e)
         {
             Logger.LogError("CH_RUNTIME_FAILED: " + e);
+            manuallyDisabled = true;
             DisableMode("runtime error");
         }
 

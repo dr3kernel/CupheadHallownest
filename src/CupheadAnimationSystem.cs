@@ -249,6 +249,13 @@ namespace CupheadHallownest
             return true;
         }
 
+        internal void ResetScene()
+        {
+            cinematicDropSeen = false;
+            moving = false;
+            RestoreDefaultState();
+        }
+
         internal void ResetEmission()
         {
             emissionFrame = -1;
@@ -343,9 +350,7 @@ namespace CupheadHallownest
             {
                 // Play intro / landing animation through to completion
             }
-            else if (hkAnim.IndexOf("Bench", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     hkAnim.IndexOf("Sit", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     (s.nearBench && !moving && s.onGround))
+            else if (MuzzleRules.IsBenchPose(hkAnim))
             {
                 SetState("duck_idle", true);
             }

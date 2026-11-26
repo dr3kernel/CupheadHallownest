@@ -138,6 +138,7 @@ static partial class AthenaRules
         TestParryGeometry();
         TestParryContactReward();
         TestGoldMasterMeter();
+        TestGoldMasterMotion();
         float lob = BallisticRules.LobberAcceleration(Scale);
         Require(Near(Integrate(8, lob, 25), Integrate(8, lob, 60)), "Lobber position at 50 and 120 Hz");
         float twist = BallisticRules.TwistUpAcceleration(Scale, 1.08f);

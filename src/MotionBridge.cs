@@ -10,9 +10,9 @@ namespace CupheadHallownest
             AccessTools.Field(typeof(HeroController), "wallLocked") != null
                 ? AccessTools.FieldRefAccess<HeroController, bool>("wallLocked") : null;
 
-        internal static bool Eligible(HeroController h)
+        internal static bool Eligible(HeroController h, bool requireSourceMovement = true)
         {
-            if (!ModEntry.Applies(h) || !ModEntry.Instance.SourceMovement.Value || !h.acceptingInput ||
+            if (!ModEntry.Applies(h) || (requireSourceMovement && !ModEntry.Instance.SourceMovement.Value) || !h.acceptingInput ||
                 h.controlReqlinquished || h.cState == null || GameManager.instance == null || GameManager.instance.isPaused)
                 return false;
 
@@ -29,29 +29,43 @@ namespace CupheadHallownest
     [HarmonyPatch(typeof(HeroController), "Move")]
     internal static class SourceRunPatch
     {
-        private struct Saved { internal float Speed; internal bool Active; }
+        private struct Saved { internal CupheadMotor.RunSpeeds Speeds; internal bool Active; }
         private static bool logged;
 
         private static void Prefix(HeroController __instance, out Saved __state)
         {
             __state = default;
-            if (!MotionBridge.Eligible(__instance) || __instance.cState.inWalkZone) return;
-
-            __state = new Saved { Active = true, Speed = __instance.RUN_SPEED };
-
+            if (!ModEntry.Applies(__instance)) return;
             var mod = ModEntry.Instance;
-            __instance.RUN_SPEED = CupheadMotor.RunSpeed(MotionBridge.Scale,
-                mod.IsAimLocked || mod.Super?.LocksHorizontalMovement == true);
+            bool locked = mod.IsAimLocked || mod.Super?.LocksHorizontalMovement == true;
+            if (!MotionBridge.Eligible(__instance, requireSourceMovement: !locked) ||
+                (__instance.cState.inWalkZone && !locked)) return;
+
+            __state = new Saved
+            {
+                Active = true,
+                Speeds = new CupheadMotor.RunSpeeds(__instance.RUN_SPEED, __instance.RUN_SPEED_CH,
+                    __instance.RUN_SPEED_CH_COMBO, __instance.WALK_SPEED)
+            };
+            Apply(__instance, __state.Speeds.ForMove(MotionBridge.Scale, locked));
             if (!logged)
             {
                 logged = true;
-                ModEntry.Instance.MotionLog("RUN baseline=" + __state.Speed + " sourceScaled=" + __instance.RUN_SPEED + " (moveSpeed=490 px/s)");
+                mod.MotionLog("RUN baseline=" + __state.Speeds.Standard + " sourceScaled=" + __instance.RUN_SPEED);
             }
+        }
+
+        private static void Apply(HeroController hero, CupheadMotor.RunSpeeds speeds)
+        {
+            hero.RUN_SPEED = speeds.Standard;
+            hero.RUN_SPEED_CH = speeds.Charmed;
+            hero.RUN_SPEED_CH_COMBO = speeds.Combined;
+            hero.WALK_SPEED = speeds.Walk;
         }
 
         private static Exception Finalizer(HeroController __instance, Saved __state, Exception __exception)
         {
-            if (__state.Active) __instance.RUN_SPEED = __state.Speed;
+            if (__state.Active) Apply(__instance, __state.Speeds);
             return __exception;
         }
     }
@@ -61,9 +75,10 @@ namespace CupheadHallownest
     {
         private static void Postfix(HeroController __instance)
         {
-            if (!MotionBridge.Eligible(__instance) || !__instance.cState.dashing || __instance.cState.shadowDashing) return;
+            if (!ModEntry.Applies(__instance) || __instance.cState?.dashing != true) return;
             var mod = ModEntry.Instance;
             mod.Parry?.InterruptByAction(cancelPassive: false);
+            if (!MotionBridge.Eligible(__instance) || __instance.cState.shadowDashing) return;
             CupheadAudioSystem.PlayVariation("sfx_player_dash");
             if (__instance.cState.onGround) mod.Effects.GroundDash(mod.Host.Feet);
         }

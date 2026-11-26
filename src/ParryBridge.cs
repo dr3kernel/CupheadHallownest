@@ -106,7 +106,8 @@ namespace CupheadHallownest
             var s = hero.cState;
             return !s.onGround && !s.transitioning && !s.dead && !s.hazardDeath && !s.hazardRespawning &&
                    !s.casting && !s.focusing && !s.inAcid && !s.swimming && !s.dashing && !s.shadowDashing &&
-                   !s.superDashing && !s.backDashing && !s.wallSliding && !s.recoiling && !s.recoilFrozen;
+                   !s.superDashing && !s.backDashing && !s.wallSliding && !s.wallJumping &&
+                   !s.recoiling && !s.recoilFrozen && !s.recoilingLeft && !s.recoilingRight;
         }
 
         internal void ResetScene()

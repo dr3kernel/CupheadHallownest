@@ -45,6 +45,12 @@ namespace CupheadHallownest
         internal static bool FacesRight(float aimX, bool facingRight) =>
             Math.Abs(aimX) > 0.15f ? aimX > 0f : facingRight;
 
+        internal static bool IsBenchPose(string nativeClip) =>
+            !string.IsNullOrEmpty(nativeClip) &&
+            (nativeClip.IndexOf("Bench", StringComparison.OrdinalIgnoreCase) >= 0 ||
+             nativeClip.StartsWith("Sit", StringComparison.OrdinalIgnoreCase) ||
+             nativeClip.EndsWith(" Sit", StringComparison.OrdinalIgnoreCase));
+
         internal static float ArtCoordinate(float feet, float offsetPixels, float pixelsPerUnit) =>
             feet + offsetPixels / pixelsPerUnit;
 

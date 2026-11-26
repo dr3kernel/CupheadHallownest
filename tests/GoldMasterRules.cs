@@ -3,6 +3,24 @@ using CupheadHallownest;
 
 static partial class AthenaRules
 {
+    static void TestGoldMasterMotion()
+    {
+        var native = new CupheadMotor.RunSpeeds(10, 12, 14, 6);
+        var normal = native.ForMove(Scale, locked: false);
+        var locked = native.ForMove(Scale, locked: true);
+        Require(Near(normal.Standard, 490f / 55f) && normal.Charmed == 12 &&
+                normal.Combined == 14 && normal.Walk == 6,
+                "free movement preserves native charm and walk speed variants");
+        Require(locked.Standard == 0 && locked.Charmed == 0 && locked.Combined == 0 && locked.Walk == 0 &&
+                native.Standard == 10 && native.Charmed == 12 && native.Combined == 14 && native.Walk == 6,
+                "aim and Beam locks cover every native speed path without losing the snapshot");
+        Require(CupheadMotor.JumpHoldSteps(float.NaN) == 0 && CupheadMotor.JumpHoldSteps(0f) == 0 &&
+                CupheadMotor.JumpHoldSteps(0.02f) == 7, "jump hold handles invalid clocks and preserves the 50 Hz budget");
+        Require(MuzzleRules.IsBenchPose("Bench Sit") && MuzzleRules.IsBenchPose("Sit Idle") &&
+                !MuzzleRules.IsBenchPose("Scene Transition") && !MuzzleRules.IsBenchPose("Idle"),
+                "cinematic transition and nearby idle do not select the seated pose");
+    }
+
     static void TestGoldMasterMeter()
     {
         var meter = new SuperMeter();
