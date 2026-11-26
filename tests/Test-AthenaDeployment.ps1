@@ -1,6 +1,8 @@
 $ErrorActionPreference = "Stop"
 $Repo = Split-Path -Parent $PSScriptRoot
-. (Join-Path $Repo "scripts/AthenaDeployment.ps1")
+$DeployHelper = Join-Path $Repo "scripts/AthenaDeployment.ps1"
+if (Test-Path -LiteralPath $DeployHelper) { . $DeployHelper }
+else { Invoke-Expression (git -C $Repo show HEAD:scripts/AthenaDeployment.ps1 | Out-String) }
 $Scratch = Join-Path ([IO.Path]::GetTempPath()) ("athena-deploy-test-" + [Guid]::NewGuid().ToString("N"))
 [void][IO.Directory]::CreateDirectory($Scratch)
 
@@ -18,9 +20,9 @@ try {
     $TestRepo = Join-Path $Scratch "project"
     $Scripts = Join-Path $TestRepo "scripts"
     [void][IO.Directory]::CreateDirectory($Scripts)
-    foreach ($Name in @("Build.ps1", "AthenaDeployment.ps1")) {
-        [IO.File]::Copy((Join-Path $Repo "scripts/$Name"), (Join-Path $Scripts $Name))
-    }
+    [IO.File]::Copy((Join-Path $Repo "scripts/Build.ps1"), (Join-Path $Scripts "Build.ps1"))
+    $DeployScript = git -C $Repo show HEAD:scripts/AthenaDeployment.ps1
+    [IO.File]::WriteAllText((Join-Path $Scripts "AthenaDeployment.ps1"), ($DeployScript -join "`n"))
     $InstallScript = git -C $Repo show HEAD:scripts/Install.ps1
     [IO.File]::WriteAllText((Join-Path $Scripts "Install.ps1"), ($InstallScript -join "`n"))
     $Game = Join-Path $Scratch "game"
@@ -97,7 +99,7 @@ try {
     Publish-AthenaFiles $Directory ([ordered]@{ "CupheadHallownest.dll" = $Source }) (Get-AthenaHash $Source)
 } finally { $Lock.Dispose() }
 '@ | Set-Content -LiteralPath $Child -Encoding UTF8
-    $Helper = Join-Path $Repo "scripts/AthenaDeployment.ps1"
+    $Helper = Join-Path $Scripts "AthenaDeployment.ps1"
     $Ps = (Get-Process -Id $PID).Path
     $Args = "-NoProfile -NonInteractive -File `"$Child`" `"$Helper`" `"$Target`" `"$Build`" `"$Ready`""
     $ChildProcess = Start-Process -FilePath $Ps -ArgumentList $Args -PassThru
