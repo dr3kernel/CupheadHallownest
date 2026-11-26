@@ -25,6 +25,7 @@ namespace CupheadHallownest
         internal CupheadEffectsSystem Effects;
         internal HollowKnightHostAdapter Host;
         internal CupheadSuperSystem Super;
+        internal readonly SuperMeter Meter = new SuperMeter();
         internal AttackContact SuperContact;
         internal ParryBridge Parry;
         internal CupheadAnimationSystem Visual;
@@ -227,10 +228,12 @@ namespace CupheadHallownest
                 var current = HeroController.SilentInstance;
                 if (current == null || (Gameplay != null && !Gameplay(current)))
                 {
+                    Meter.Clear();
                     DisableMode("left gameplay");
                     return;
                 }
                 if (current != hero) Attach(current);
+                Meter.Bind(current.playerData);
 
                 Inputs?.PollInput();
 
@@ -287,7 +290,7 @@ namespace CupheadHallownest
             try
             {
                 Visual.Tick();
-                FXPool.UpdateParryAttachments();
+                FXPool?.UpdateParryAttachments();
 #if ATHENA_VERIFICATION
                 AthenaProbe.ObserveHero(hero, Visual);
 #endif

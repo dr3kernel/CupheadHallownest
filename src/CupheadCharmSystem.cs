@@ -39,7 +39,6 @@ namespace CupheadHallownest
         internal bool HasHeartRing => activeCharm == CupheadCharm.HeartRing;
         internal bool ProtectsDash(HeroController hero) =>
             HasSmokeBomb && hero != null && hero.cState != null && hero.cState.dashing;
-        internal bool HasAstralCookie => activeCharm == CupheadCharm.AstralCookie;
 
         internal CupheadCharmSystem(ModEntry m)
         {
@@ -59,7 +58,9 @@ namespace CupheadHallownest
 
         internal void CycleCharm()
         {
-            int next = ((int)activeCharm + 1) % 9;
+            // The Astral Cookie changes characters. Keep its public enum value but
+            // leave it out of Cuphead's single-player loadout.
+            int next = ((int)activeCharm + 1) % (int)CupheadCharm.AstralCookie;
             activeCharm = (CupheadCharm)next;
             weaponDamageCarry = 50;
             CupheadAudioSystem.Play("sfx_player_weapon_swap");
@@ -78,7 +79,7 @@ namespace CupheadHallownest
             if (hero == null || !ModEntry.Applies(hero)) return;
 
             // Coffee charm: Passive Super Meter builder (+0.80% per second on 100-scale meter, matching Cuphead 0.40/50s)
-            if (HasCoffee && mod.Super != null)
+            if (HasCoffee && mod.Super != null && mod.Inputs?.IsInputAllowed() == true)
             {
                 mod.Super.AddMeter(0.80f * Time.deltaTime);
             }
@@ -92,7 +93,7 @@ namespace CupheadHallownest
             }
 
             if (profile == null) return;
-            int desired = HasTwinHeart ? 2 : HasHeart ? 1 : 0;
+            int desired = DesiredHealthBonus(profile);
             int delta = desired - bonusHpApplied;
             if (delta == 0) return;
             bonusHpApplied = desired;
@@ -101,11 +102,15 @@ namespace CupheadHallownest
                 PlayMakerFSM.BroadcastEvent("UPDATE BLUE HEALTH");
         }
 
+        private int DesiredHealthBonus(PlayerData profile) =>
+            CharmHealthRules.HealthBonus(HasTwinHeart ? 2 : HasHeart ? 1 : 0, profile.GetBool("equippedCharm_27"));
+
         private static void ApplyHealthDelta(PlayerData profile, int delta)
         {
             profile.maxHealth = Math.Max(1, profile.maxHealth + delta);
             if (profile.health > 0)
-                profile.health = Math.Min(profile.health + Math.Max(0, delta), profile.maxHealth);
+                profile.health = CharmHealthRules.ClampMasks(profile.health + Math.Max(0, delta), profile.maxHealth);
+            profile.prevHealth = CharmHealthRules.ClampMasks(profile.prevHealth, profile.maxHealth);
         }
 
         internal void ReleaseHealthBonus()
@@ -132,7 +137,6 @@ namespace CupheadHallownest
                 manager.healthSuspended = true;
                 manager.bonusHpApplied = 0;
                 ApplyHealthDelta(profile, -bonus);
-                profile.prevHealth = Math.Min(profile.prevHealth, profile.maxHealth);
             }
 
             internal void Restore(bool recomputed)
@@ -141,13 +145,14 @@ namespace CupheadHallownest
                 manager.healthSuspended = false;
                 if (manager.bonusProfile != profile) return;
 
-                manager.bonusHpApplied = bonus;
                 if (recomputed)
                 {
-                    ApplyHealthDelta(profile, bonus);
+                    manager.bonusHpApplied = manager.DesiredHealthBonus(profile);
+                    ApplyHealthDelta(profile, manager.bonusHpApplied);
                 }
                 else
                 {
+                    manager.bonusHpApplied = bonus;
                     profile.maxHealth += bonus;
                     profile.health = health;
                     profile.prevHealth = previousHealth;
@@ -182,7 +187,7 @@ namespace CupheadHallownest
             float before = super.Meter;
             super.AddMeter(reward.Meter);
             float gained = super.Meter - before;
-            if (gained > 0f) CupheadAudioSystem.PlayParryMeter(super.Meter >= 100f);
+            if (gained > 0f) CupheadAudioSystem.PlayParryMeter(super.Meter >= SuperMeter.Capacity);
             return new ParryReward(false, gained);
         }
 

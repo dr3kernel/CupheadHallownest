@@ -17,6 +17,7 @@
     <None Include="../PARRY_PREFAB_REFERENCE.json" Link="PARRY_PREFAB_REFERENCE.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../PARRY_EFFECTS_REFERENCE.json" Link="PARRY_EFFECTS_REFERENCE.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../src/ParryPresentationRules.cs" Link="ParryPresentationRules.cs" />
+    <Compile Include="../src/SuperMeter.cs" Link="SuperMeter.cs" />
     <Compile Include="../src/ParryRules.cs" Link="ParryRules.cs" />
     <Compile Include="../src/WavPcm16.cs" Link="WavPcm16.cs" />
   </ItemGroup>

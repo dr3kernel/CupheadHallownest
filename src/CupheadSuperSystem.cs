@@ -1,5 +1,6 @@
 using System;
 using HarmonyLib;
+using ProtectionScope = CupheadHallownest.OwnedHitScope<HeroController, object>;
 using UnityEngine;
 
 namespace CupheadHallownest
@@ -15,7 +16,6 @@ namespace CupheadHallownest
 
         private ModEntry mod;
         private HeroController hero;
-        private float superMeter = 0f; // 0 to 100 (5 cards of 20 each)
         private SuperType currentSuper = SuperType.SuperI_EnergyBeam;
         private bool isExecutingSuper;
         private SuperType executingSuper;
@@ -27,8 +27,8 @@ namespace CupheadHallownest
         private float elapsed;
         private int pulses;
 
-        public float Meter => superMeter;
-        public int Cards => Mathf.FloorToInt(superMeter / 20f);
+        public float Meter => mod?.Meter.Value ?? 0f;
+        public int Cards => mod?.Meter.Cards ?? 0;
         public SuperType ActiveSuper => currentSuper;
         public bool IsInvincible => isExecutingSuper && executingSuper == SuperType.SuperII_Invincibility &&
                                     ModEntry.Applies(hero) && HasLiveHero();
@@ -40,7 +40,7 @@ namespace CupheadHallownest
             CancelSuper();
             mod = m;
             hero = h;
-            superMeter = 40f;
+            mod.Meter.Bind(h.playerData);
         }
 
         public void CycleSuper()
@@ -68,27 +68,21 @@ namespace CupheadHallownest
         public void AddMeter(float amount)
         {
             if (isExecutingSuper) return;
-            superMeter = Mathf.Clamp(superMeter + amount, 0f, 100f);
+            mod?.Meter.Add(amount);
         }
 
         public bool CanUseEX()
         {
-            return !isExecutingSuper && superMeter >= 20f;
+            return ModEntry.Applies(hero) && !isExecutingSuper && mod.Parry?.IsFrozen != true &&
+                   Meter >= SuperMeter.CardCost;
         }
 
-        public bool ConsumeEXCard()
-        {
-            if (CanUseEX())
-            {
-                superMeter -= 20f;
-                return true;
-            }
-            return false;
-        }
+        public bool ConsumeEXCard() => CanUseEX() && mod.Meter.Spend(SuperMeter.CardCost);
 
         public bool CanUseSuper()
         {
-            return !isExecutingSuper && superMeter >= 100f;
+            return ModEntry.Applies(hero) && !isExecutingSuper && mod.Parry?.IsFrozen != true &&
+                   Meter >= SuperMeter.Capacity;
         }
 
         public bool TriggerSuper()
@@ -97,7 +91,7 @@ namespace CupheadHallownest
                 mod.Inputs == null || !mod.Inputs.IsInputAllowed() || hero.cState.casting ||
                 hero.cState.focusing || hero.cState.superDashing) return false;
 
-            superMeter = 0f;
+            if (!mod.Meter.Spend(SuperMeter.Capacity)) return false;
             mod.Parry?.InterruptByAction();
             executingSuper = currentSuper;
             isExecutingSuper = true;
@@ -288,7 +282,7 @@ namespace CupheadHallownest
         internal void SetVerificationSuper(SuperType art, float meter)
         {
             currentSuper = art;
-            superMeter = meter;
+            mod.Meter.Set(meter);
         }
 #endif
         public void CancelSuper() { CancelSuper("cancelled"); }
@@ -312,15 +306,27 @@ namespace CupheadHallownest
         private void OnDestroy() { CancelSuper("hero destroyed"); }
     }
 
+    [HarmonyPatch(typeof(HeroController), "TakeDamage", typeof(GameObject), typeof(GlobalEnums.CollisionSide), typeof(int), typeof(int))]
+    internal static class CupheadProtectionScopePatch
+    {
+        private static void Prefix(HeroController __instance, int __3, out ProtectionScope.Lease __state)
+        {
+            bool eligible = CharmHealthRules.ProtectsContact(ModEntry.Applies(__instance),
+                __3 != (int)GlobalEnums.HazardType.NON_HAZARD);
+            __state = new ProtectionScope.Lease(eligible ? __instance : null, null, false);
+        }
+
+        private static void Finalizer(ProtectionScope.Lease __state) => __state.Dispose();
+    }
+
     [HarmonyPatch(typeof(HeroController), "CanTakeDamage")]
     internal static class CupheadProtectionPatch
     {
         private static bool Prefix(HeroController __instance, ref bool __result)
         {
-            if (!ModEntry.Applies(__instance)) return true;
+            if (!ModEntry.Applies(__instance) || !ProtectionScope.Matches(__instance, null)) return true;
             var mod = ModEntry.Instance;
-            bool smokeBomb = mod.Charms?.ProtectsDash(__instance) == true;
-            if (!smokeBomb && (mod.Super == null || !mod.Super.IsInvincible)) return true;
+            if (mod.Charms?.ProtectsDash(__instance) != true && mod.Super?.IsInvincible != true) return true;
             __result = false;
             return false;
         }

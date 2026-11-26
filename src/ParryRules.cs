@@ -151,7 +151,7 @@ namespace CupheadHallownest
         internal const double HitStopSeconds = 0.185;
         internal const double WhetstoneHitStopSeconds = 0.13875;
         internal const double InputBufferSeconds = 0.134;
-        internal const int MeterPerContact = 20;
+        internal const int MeterPerContact = SuperMeter.CardCost;
 
         internal static bool HeartRingHeals(int acceptedHits) => acceptedHits == 1 || acceptedHits == 3 || acceptedHits == 6;
 
