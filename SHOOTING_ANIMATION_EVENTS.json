@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Cuphead 1.3.4 Character Shooting Animations & Frame Event Timing",
+  "provenance": {
+    "source_class": "LevelPlayerAnimationController",
+    "clip_atlas": "atlas_player",
+    "decompiler": "ILSpy / ICSharpCode.Decompiler 11.2"
+  },
+  "animation_states": {
+    "idle_shoot": {
+      "clip_name": "cuphead_shoot_straight",
+      "frame_count": 3,
+      "fps": 24.0,
+      "duration_seconds": 0.125,
+      "loop": true,
+      "finger_emission_frame": 1,
+      "finger_muzzle_offset_px": { "x": 78.0, "y": 64.0 },
+      "recoil_profile": "arm recoils 4px backwards on frame 2, resets on frame 3"
+    },
+    "idle_shoot_up": {
+      "clip_name": "cuphead_shoot_up",
+      "frame_count": 3,
+      "fps": 24.0,
+      "duration_seconds": 0.125,
+      "loop": true,
+      "finger_emission_frame": 1,
+      "finger_muzzle_offset_px": { "x": 27.0, "y": 158.0 }
+    },
+    "idle_shoot_diag_up": {
+      "clip_name": "cuphead_shoot_diag_up",
+      "frame_count": 3,
+      "fps": 24.0,
+      "duration_seconds": 0.125,
+      "loop": true,
+      "finger_emission_frame": 1,
+      "finger_muzzle_offset_px": { "x": 71.0, "y": 107.0 }
+    },
+    "run_shoot": {
+      "clip_name": "cuphead_run_shoot",
+      "frame_count": 16,
+      "fps": 24.0,
+      "duration_seconds": 0.6667,
+      "loop": true,
+      "finger_emission_frame": "continuous sync with weapon cadence",
+      "finger_muzzle_offset_px": { "x": 70.0, "y": 46.0 },
+      "note": "Body bobs up and down by ±6px during running stride. Muzzle position in original game is dynamically locked to arm bone."
+    },
+    "run_shoot_diag_up": {
+      "clip_name": "cuphead_run_shoot_diag_up",
+      "frame_count": 16,
+      "fps": 24.0,
+      "duration_seconds": 0.6667,
+      "loop": true,
+      "finger_emission_frame": "continuous sync with weapon cadence",
+      "finger_muzzle_offset_px": { "x": 73.0, "y": 107.0 }
+    },
+    "duck_shoot": {
+      "clip_name": "cuphead_duck_shoot",
+      "frame_count": 3,
+      "fps": 24.0,
+      "duration_seconds": 0.125,
+      "loop": true,
+      "finger_emission_frame": 1,
+      "finger_muzzle_offset_px": { "x": 102.0, "y": 24.0 },
+      "note": "Arm is fully extended forward along the ground."
+    },
+    "jump_shoot": {
+      "clip_name": "cuphead_jump",
+      "frame_count": 8,
+      "fps": 24.0,
+      "duration_seconds": 0.3333,
+      "loop": true,
+      "finger_emission_frame": "independent arm overlay",
+      "finger_muzzle_offset_px": { "x": 78.0, "y": 64.0 },
+      "directional_air_offsets": {
+        "up": { "x": 0.0, "y": 158.0 },
+        "diag_up": { "x": 71.0, "y": 107.0 },
+        "forward": { "x": 78.0, "y": 64.0 },
+        "diag_down": { "x": 71.0, "y": 20.0 },
+        "down": { "x": 0.0, "y": -11.0 }
+      }
+    },
+    "aim_lock": {
+      "clip_name": "cuphead_aim_lock_8way",
+      "frame_count": 8,
+      "fps": 24.0,
+      "duration_seconds": 0.3333,
+      "loop": false,
+      "note": "Feet remain anchored to ground; upper body angles precisely along the 8 radial directions (0°, 45°, 90°, 135°, 180°, 225°, 270°, 315°)."
+    }
+  }
+}

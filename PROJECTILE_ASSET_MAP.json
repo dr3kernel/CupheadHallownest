@@ -1,0 +1,239 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Cuphead 1.3.4 Nine Weapons & EX Projectile Asset & Kinematic Map",
+  "provenance": {
+    "source_assemblies": ["WeaponPeashot.cs", "WeaponSpread.cs", "WeaponHoming.cs", "WeaponArc.cs", "WeaponBoomerang.cs", "WeaponCharge.cs", "WeaponCrackshot.cs", "WeaponWideShot.cs", "WeaponUpshot.cs"],
+    "asset_paths": "OriginalAssets/atlas_player, OriginalAssets/atlas_weaponcharms_dlc",
+    "decompiler": "ILSpy / ICSharpCode.Decompiler 11.2"
+  },
+  "visual_artifacts_diagnosis": {
+    "small_size_root_cause": {
+      "finding": "Projectiles appear miniaturized because `ScaleSequence(frames, worldSize)` computes `worldSize / Mathf.Max(bounds.size.x, bounds.size.y)`. For elongated horizontal projectiles (such as Peashot bullets and EX comets with tail trails), `bounds.size.x` dominates, causing the vertical thickness `Y` to be divided down by a large factor, rendering the projectile paper-thin.",
+      "remedy": "Scale based on authentic visual height or independent X/Y sprite bounds matching Cuphead's original pixel dimensions (Peashooter bullet: 40x26 px -> 0.46x0.30 units in world space)."
+    },
+    "stretched_dashed_appearance_root_cause": {
+      "finding": "At high speeds ($2250\\text{ px/s} = 40.91\\text{ un/s}$), a projectile travels ~0.82 units per FixedUpdate tick (at 50 Hz). Without continuous frame interpolation or trail rendering, the bullet renders in discrete, distant hops across successive frames, appearing to the human eye as disconnected dashes or flickering lines.",
+      "remedy": "Differentiate physical sweep (`CircleCastNonAlloc`) from visual rendering; update visual transform in `Update()` with render interpolation (`Time.time`), and render continuous bullet trail sprites."
+    }
+  },
+  "weapons": {
+    "peashooter": {
+      "display_name": "Peashooter",
+      "basic": {
+        "sprite_sequence": "weapon_peashot_main",
+        "frame_count": 4,
+        "native_size_pixels": { "width": 42, "height": 24 },
+        "speed_pixels": 2250.0,
+        "speed_world_un": 40.9091,
+        "cadence_seconds": 0.11,
+        "damage": 4.0,
+        "range_world_un": 30.0,
+        "rapid_fire": true,
+        "muzzle_effect": "weapon_peashot_muzzle",
+        "impact_effect": "weapon_peashot_hit",
+        "sfx_fire": "sfx_player_weapon_peashot_001",
+        "sfx_impact": "sfx_player_weapon_peashot_death_001"
+      },
+      "ex": {
+        "display_name": "Mega Peashot",
+        "sprite_sequence": "weapon_peashot_EX_loop",
+        "frame_count": 8,
+        "native_size_pixels": { "width": 84, "height": 48 },
+        "speed_pixels": 1500.0,
+        "speed_world_un": 27.2727,
+        "damage_base": 8.334,
+        "damage_max": 25.0,
+        "pierce_limit": 5,
+        "pulse_distance_pixels": 80.0,
+        "hit_freeze_time": 0.05,
+        "sfx_impact": "sfx_player_weapon_peashoot_ex_impact_01"
+      }
+    },
+    "spread": {
+      "display_name": "Spread",
+      "basic": {
+        "sprite_sequence": "weapon_spread_main",
+        "frame_count": 3,
+        "native_size_pixels": { "width": 26, "height": 26 },
+        "speed_pixels": 2250.0,
+        "speed_world_un": 40.9091,
+        "spread_angle_cone_deg": 45.0,
+        "bullet_count": 5,
+        "damage": 1.24,
+        "range_pixels": 375.0,
+        "range_world_un": 6.8182,
+        "rapid_fire": true,
+        "cadence_seconds": 0.13,
+        "sfx_fire": "sfx_player_weapon_spread_001",
+        "sfx_impact": "sfx_player_weapon_spread_death_001"
+      },
+      "ex": {
+        "display_name": "Eight Way",
+        "sprite_sequence": "weapon_spread_ex_loop",
+        "frame_count": 6,
+        "speed_pixels": 500.0,
+        "speed_world_un": 9.0909,
+        "bullet_count": 8,
+        "damage": 4.3,
+        "radius_pixels": 100.0
+      }
+    },
+    "chaser": {
+      "display_name": "Chaser",
+      "basic": {
+        "sprite_sequence": "weapon_homing_main",
+        "frame_count": 8,
+        "speed_pixels": 1000.0,
+        "speed_world_un": 18.1818,
+        "damage": 2.85,
+        "max_homing_time": 2.5,
+        "sfx_fire": "sfx_player_weapon_homing_fire_start_001",
+        "sfx_impact": "sfx_player_weapon_homing_impact_001"
+      },
+      "ex": {
+        "display_name": "Chaos Orbit",
+        "sprite_sequence": "weapon_homing_ex_loop",
+        "frame_count": 8,
+        "speed_pixels": 1500.0,
+        "speed_world_un": 27.2727,
+        "bullet_count": 4,
+        "damage": 7.0,
+        "orbit_distance_pixels": 100.0,
+        "orbit_enter_seconds": 0.75
+      }
+    },
+    "lobber": {
+      "display_name": "Lobber",
+      "basic": {
+        "sprite_sequence": "weapon_bouncer_main",
+        "frame_count": 6,
+        "speed_pixels": 1200.0,
+        "speed_world_un": 21.8182,
+        "gravity_pixels_s2": 3600.0,
+        "gravity_world_un_s2": 65.4545,
+        "damage": 11.6,
+        "num_bounces": 2,
+        "bounce_ratio": 1.3,
+        "cadence_seconds": 0.33,
+        "sfx_fire": "sfx_player_weapon_bouncer_001"
+      },
+      "ex": {
+        "display_name": "Kaboing",
+        "sprite_sequence": "weapon_bouncer_ex_loop",
+        "frame_count": 8,
+        "launch_speed_pixels": 1600.0,
+        "gravity_pixels_s2": 2750.0,
+        "damage": 28.0,
+        "explode_delay": 2.0
+      }
+    },
+    "roundabout": {
+      "display_name": "Roundabout",
+      "basic": {
+        "sprite_sequence": "weapon_boomerang_main",
+        "return_sequence": "weapon_boomerang_return",
+        "frame_count": 8,
+        "speed_initial_pixels": 1400.0,
+        "return_multiplier": 1.6,
+        "speed_return_pixels": 2240.0,
+        "damage": 8.5,
+        "cadence_seconds": 0.25,
+        "sfx_fire": "sfx_player_weapon_boomerang_001"
+      },
+      "ex": {
+        "display_name": "Jumbo Rebound",
+        "sprite_sequence": "weapon_boomerang_ex_loop",
+        "frame_count": 8,
+        "speed_pixels": 1000.0,
+        "damage_rate": 0.20,
+        "max_damage": 35.0,
+        "hit_freeze_time": 0.10
+      }
+    },
+    "charge": {
+      "display_name": "Charge",
+      "basic": {
+        "sprite_sequence_small": "weapon_charge_small",
+        "sprite_sequence_full": "weapon_charge_full",
+        "charge_time_seconds": 1.0,
+        "damage_uncharged": 6.0,
+        "damage_full_charge": 46.0,
+        "speed_uncharged_pixels": 1050.0,
+        "speed_charged_pixels": 1300.0,
+        "sfx_fire_small": "sfx_player_weapon_charge_fire_small_001",
+        "sfx_fire_full": "sfx_player_weapon_charge_full_fireball_01",
+        "sfx_ready": "sfx_player_weapon_charge_ready"
+      },
+      "ex": {
+        "display_name": "Radical Charge",
+        "sprite_sequence": "weapon_charge_ex_loop",
+        "damage": 26.0,
+        "radius_pixels": 300.0
+      }
+    },
+    "crackshot": {
+      "display_name": "Crackshot",
+      "basic": {
+        "sprite_sequence_straight": "weapon_crackshot_main",
+        "sprite_sequence_cracked": "weapon_crackshot_homing",
+        "split_distance_pixels": 290.0,
+        "initial_damage": 10.56,
+        "cracked_damage": 6.7,
+        "initial_speed_pixels": 1050.0,
+        "cracked_speed_pixels": 2500.0,
+        "cadence_seconds": 0.32,
+        "sfx_fire": "sfx_player_weapon_crackshot_shoot_01"
+      },
+      "ex": {
+        "display_name": "P. Turret",
+        "sprite_sequence": "weapon_crackshot_ex_turret",
+        "shot_count": 5,
+        "bullet_damage": 3.5,
+        "bullet_speed_pixels": 2000.0,
+        "collide_damage": 12.0,
+        "is_pink_parryable": true,
+        "parry_bullet_damage": 14.0,
+        "parry_bullet_speed_pixels": 2000.0,
+        "sfx_turret_parry": "sfx_player_weapon_crackshot_turret_parry"
+      }
+    },
+    "converge": {
+      "display_name": "Converge / Wide Shot",
+      "basic": {
+        "sprite_sequence": "weapon_wideshot_main",
+        "frame_count": 4,
+        "speed_pixels": 1800.0,
+        "distance_pixels": 2000.0,
+        "damage": 2.67,
+        "cadence_seconds": 0.22,
+        "pierce": true,
+        "sfx_fire": "sfx_player_weapon_wideshot_shoot_01"
+      },
+      "ex": {
+        "display_name": "Electro-Bolt",
+        "sprite_sequence": "weapon_wideshot_ex_loop",
+        "damage": 21.0,
+        "duration_seconds": 0.30,
+        "height_pixels": 86.5
+      }
+    },
+    "twist_up": {
+      "display_name": "Twist-Up / Up Shot",
+      "basic": {
+        "sprite_sequence": "weapon_upshot_main",
+        "frame_count": 4,
+        "damage": 2.33,
+        "cadence_seconds": 0.20,
+        "sfx_fire": "sfx_player_weapon_upshot_loop_01"
+      },
+      "ex": {
+        "display_name": "Cyclone",
+        "sprite_sequence": "weapon_upshot_ex_loop",
+        "damage": 8.0,
+        "damage_rate": 0.22,
+        "speed_pixels": 1100.0,
+        "max_damage": 40.0
+      }
+    }
+  }
+}

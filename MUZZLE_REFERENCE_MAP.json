@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Cuphead 1.3.4 Authentic Weapon Muzzle & Emission Point Reference Map",
+  "provenance": {
+    "source_assembly": "Cuphead_Data/Managed/Assembly-CSharp.dll",
+    "source_class": "LevelPlayerWeaponManager.ProjectilePosition",
+    "decompiler": "ILSpy / ICSharpCode.Decompiler 11.2",
+    "visual_scale_reference": "ScaleSystem.BaseVisualScale (0.01168014 un/px)",
+    "physics_scale_reference": "ScaleSystem.StandardMotionScale (1/55 = 0.01818182 un/px)"
+  },
+  "root_cause_analysis": {
+    "forehead_spawn_bug": {
+      "observed_symptom": "Projectiles appear to emerge directly from Cuphead's forehead/eyes rather than his outstretched fingertip.",
+      "flawed_implementation": "CupheadWeaponSystem used arbitrary hardcoded offsets: `h.transform.position + new Vector3(dir.x * 0.35f, -0.02f, -0.03f)` for standing shots, and `h.transform.position + new Vector3(dir.x * 0.35f, 0.15f + dir.y * 0.20f, -0.03f)` for angles.",
+      "mathematical_divergence": {
+        "knight_anchor": "In Hollow Knight, `h.transform.position` is centered near the waist. Cuphead's feet anchor at `groundY = bounds.min.y` (~0.68 units below `h.transform.position`).",
+        "horizontal_discrepancy": "Forward finger tip is at 78 px from origin (0.911 world units). Previous code placed the muzzle at only 0.35 world units (30 pixels), which coincides with the center of Cuphead's face.",
+        "vertical_discrepancy": "Upward finger tip is at 158 px from feet (1.845 world units). Previous code placed the muzzle at 0.15 + 0.20 = 0.35 units above waist (1.03 units above feet), 70 pixels lower than the authentic raised fingertip."
+      },
+      "resolution": "Implement authentic `ProjectilePosition.Get(Pose, Direction)` relative to the character's feet pivot (`groundY`), multiplied by `BaseVisualScale` and horizontal facing sign."
+    }
+  },
+  "authentic_pixel_offsets": {
+    "coordinate_system": "Origin (0,0) at character ground contact pivot (feet). +X is forward in facing direction, +Y is upward.",
+    "poses": {
+      "Pose_Forward": {
+        "description": "Standing horizontal shot",
+        "offset_pixels": { "x": 78.0, "y": 64.0 },
+        "offset_world_units_visual": { "x": 0.91105, "y": 0.74753 },
+        "offset_world_units_physics_55": { "x": 1.41818, "y": 1.16364 }
+      },
+      "Pose_Forward_R": {
+        "description": "Running horizontal shot (lower arm bobbing)",
+        "offset_pixels": { "x": 70.0, "y": 46.0 },
+        "offset_world_units_visual": { "x": 0.81761, "y": 0.53729 },
+        "offset_world_units_physics_55": { "x": 1.27273, "y": 0.83636 }
+      },
+      "Pose_Up": {
+        "description": "Standing vertical shot (pointing straight up)",
+        "offset_pixels": { "x": 27.0, "y": 158.0 },
+        "offset_world_units_visual": { "x": 0.31536, "y": 1.84546 },
+        "offset_world_units_physics_55": { "x": 0.49091, "y": 2.87273 }
+      },
+      "Pose_Up_D": {
+        "description": "Standing diagonal up shot",
+        "offset_pixels": { "x": 71.0, "y": 107.0 },
+        "offset_world_units_visual": { "x": 0.82929, "y": 1.24978 },
+        "offset_world_units_physics_55": { "x": 1.29091, "y": 1.94545 }
+      },
+      "Pose_Up_D_R": {
+        "description": "Running diagonal up shot",
+        "offset_pixels": { "x": 73.0, "y": 107.0 },
+        "offset_world_units_visual": { "x": 0.85265, "y": 1.24978 },
+        "offset_world_units_physics_55": { "x": 1.32727, "y": 1.94545 }
+      },
+      "Pose_Down": {
+        "description": "Aim-locked pointing straight down",
+        "offset_pixels": { "x": 28.0, "y": -11.0 },
+        "offset_world_units_visual": { "x": 0.32704, "y": -0.12848 },
+        "offset_world_units_physics_55": { "x": 0.50909, "y": -0.20000 }
+      },
+      "Pose_Down_D": {
+        "description": "Aim-locked diagonal down shot",
+        "offset_pixels": { "x": 71.0, "y": 20.0 },
+        "offset_world_units_visual": { "x": 0.82929, "y": 0.23360 },
+        "offset_world_units_physics_55": { "x": 1.29091, "y": 0.36364 }
+      },
+      "Pose_Duck": {
+        "description": "Crouching horizontal shot",
+        "offset_pixels": { "x": 102.0, "y": 24.0 },
+        "offset_world_units_visual": { "x": 1.19137, "y": 0.28032 },
+        "offset_world_units_physics_55": { "x": 1.85455, "y": 0.43636 }
+      },
+      "Pose_Jump_Forward": {
+        "description": "Airborne horizontal shot",
+        "offset_pixels": { "x": 78.0, "y": 64.0 },
+        "offset_world_units_visual": { "x": 0.91105, "y": 0.74753 }
+      },
+      "Pose_Jump_Up": {
+        "description": "Airborne vertical shot",
+        "offset_pixels": { "x": 0.0, "y": 158.0 },
+        "offset_world_units_visual": { "x": 0.00000, "y": 1.84546 }
+      },
+      "Pose_Jump_Up_D": {
+        "description": "Airborne diagonal up shot",
+        "offset_pixels": { "x": 71.0, "y": 107.0 },
+        "offset_world_units_visual": { "x": 0.82929, "y": 1.24978 }
+      },
+      "Pose_Jump_Down": {
+        "description": "Airborne vertical down shot",
+        "offset_pixels": { "x": 0.0, "y": -11.0 },
+        "offset_world_units_visual": { "x": 0.00000, "y": -0.12848 }
+      },
+      "Pose_Jump_Down_D": {
+        "description": "Airborne diagonal down shot",
+        "offset_pixels": { "x": 71.0, "y": 20.0 },
+        "offset_world_units_visual": { "x": 0.82929, "y": 0.23360 }
+      }
+    }
+  },
+  "world_position_formula": {
+    "anchor_calculation": "groundY = (collider != null) ? collider.bounds.min.y : transform.position.y - 0.68f;",
+    "facing_multiplier": "facingSign = hero.cState.facingRight ? 1.0f : -1.0f;",
+    "final_position": "muzzlePos = new Vector3(hero.transform.position.x + offset.x * visualScale * facingSign, groundY + offset.y * visualScale, -0.03f);"
+  }
+}
