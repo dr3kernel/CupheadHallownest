@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>netstandard2.0</TargetFramework>
+    <TargetFramework>net472</TargetFramework>
     <LangVersion>7.3</LangVersion>
     <AssemblyName>CupheadHallownest</AssemblyName>
     <Version>1.4.1</Version>
@@ -23,6 +23,7 @@
     </ItemGroup>
   </Target>
   <ItemGroup>
+    <Reference Include="mscorlib"><HintPath>$(GameRoot)/Hollow Knight_Data/Managed/mscorlib.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Assembly-CSharp"><HintPath>$(GameRoot)/Hollow Knight_Data/Managed/Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Assembly-CSharp-firstpass"><HintPath>$(GameRoot)/Hollow Knight_Data/Managed/Assembly-CSharp-firstpass.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine"><HintPath>$(GameRoot)/Hollow Knight_Data/Managed/UnityEngine.dll</HintPath><Private>false</Private></Reference>
