@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Cuphead v1.3.4 Exact Original Parameters & Engine Extraction",
+  "source_provenance": {
+    "title": "Cuphead (including The Delicious Last Course)",
+    "version": "1.3.4",
+    "unity_version": "2020.3.x / 2017.4.x",
+    "assembly_path": "Cuphead_Data/Managed/Assembly-CSharp.dll",
+    "assembly_size_bytes": 5606912,
+    "runtime": "Mono / Unity 2D",
+    "extraction_engine": "ILSpy / ICSharpCode.Decompiler 11.2"
+  },
+  "motor_and_physics": {
+    "source_class": "LevelPlayerMotor.Properties",
+    "moveSpeed": 490.0,
+    "maxSpeedY": 1620.0,
+    "timeToMaxY": 7.3,
+    "gravity_acceleration_px_s2": 5991.78,
+    "yEase": "linear",
+    "jumpPower": -0.755,
+    "jumpVelocity_px_s": 1223.1,
+    "jumpHoldMin": 0.01,
+    "jumpHoldMax": 0.16,
+    "dashSpeed": 1100.0,
+    "verticalDashSpeed": 935.0,
+    "dashTime": 0.30,
+    "dashEndTime": 0.21,
+    "dashEase": "easeOutSine",
+    "dashParryCooldownTime": 0.30,
+    "platformIgnoreTime": 1.0,
+    "hitStunTime": 0.30,
+    "hitFalloff": 0.25,
+    "hitJumpPower": -0.60,
+    "hitJumpVelocity_px_s": 972.0,
+    "hitKnockbackPower": 300.0,
+    "hitKnockbackEase": "linear",
+    "knockUpStunTime": 0.20,
+    "pitKnockUpPower": -1.50,
+    "platformingPitKnockUpPower": -1.50,
+    "parryPower": -1.0,
+    "parryBounceVelocity_px_s": 1620.0,
+    "parryAttackBounce": -1.0,
+    "parryAttackBounceVelocity_px_s": 1620.0,
+    "deathSpeed": 5.0,
+    "reviveKnockUpPower": -1.0,
+    "exKnockback": 230.0,
+    "superKnockUp": -0.60,
+    "superInvincibleKnockUp": -1.20,
+    "chaliceFirstJumpPower": -0.63,
+    "chaliceSecondJumpPower": -0.55
+  },
+  "parry_subsystem": {
+    "classes": [
+      "LevelPlayerParryController",
+      "LevelPlayerParryAnimator",
+      "LevelPlayerParryEffect",
+      "AbstractParryEffect",
+      "ParrySwitch"
+    ],
+    "timing": {
+      "active_window_seconds": 0.20,
+      "pause_hit_freeze_seconds": 0.185,
+      "pause_hit_freeze_whetstone_seconds": 0.13875,
+      "input_buffer_remaining_window": 0.134,
+      "cooldown_seconds": 0.30,
+      "switch_cooldown_seconds": 0.40
+    },
+    "impulse_and_recovery": {
+      "parry_power_normalized": -1.0,
+      "parry_vertical_speed_px_s": 1620.0,
+      "impulse_ratio_vs_jump": 1.3245,
+      "consecutive_parry_cap": null,
+      "ground_reset_required_on_miss": true,
+      "airborne_chain_allowed_on_hit": true,
+      "refreshes_air_moves": true
+    },
+    "super_meter": {
+      "meter_scale_source": 50.0,
+      "meter_gain_per_parry": 10.0,
+      "cards_gained_per_parry": 1,
+      "meter_gain_on_damage": 0.0625,
+      "full_meter_sfx": "player_parry_power_up_full",
+      "increment_sfx": "player_parry_power_up"
+    },
+    "charms_interaction": {
+      "P_Sugar": {
+        "id": "charm_parry_plus",
+        "behavior": "Automatic parry trigger on leaving ground or completing dash, stays armed until first parry completes, single auto-trigger per jump"
+      },
+      "Whetstone": {
+        "id": "charm_parry_attack",
+        "damage": 16.0,
+        "single_use_per_airborne_sequence": true,
+        "sfx": "sfx_player_parry_axe_01",
+        "freeze_duration": 0.13875
+      },
+      "Heart_Ring": {
+        "id": "charm_healer",
+        "heal_thresholds": [1, 3, 6],
+        "max_bonus_heals": 3,
+        "post_cap_meter_gain": true,
+        "sfx": "sfx_player_health_up"
+      }
+    }
+  },
+  "weapons_arsenal": {
+    "peashooter": {
+      "basic": { "damage": 4.0, "speed": 2250.0, "fireRate": 0.11, "rapidFire": true },
+      "ex": { "damage": 8.334, "maxDamage": 25.0, "damageDistance": 80.0, "speed": 1500.0, "freezeTime": 0.05 }
+    },
+    "spread": {
+      "basic": { "damage": 1.24, "speed": 2250.0, "distance": 375.0, "rapidFireRate": 0.13 },
+      "ex": { "damage": 4.3, "speed": 500.0, "childCount": 8, "radius": 100.0 }
+    },
+    "chaser": {
+      "basic": { "damage": 2.85, "speed": 1000.0, "rotationSpeedEaseTime": 0.40, "maxHomingTime": 2.5 },
+      "ex": { "damage": 7.0, "speed": 1500.0, "bulletCount": 4, "swirlDistance": 100.0, "swirlEaseTime": 0.75 }
+    },
+    "lobber": {
+      "basic": { "damage": 11.6, "launchSpeed": 1200.0, "gravity": 3600.0, "fireRate": 0.33, "numBounces": 2, "bounceRatio": 1.3 },
+      "ex": { "damage": 28.0, "launchSpeed": 1600.0, "gravity": 2750.0, "explodeDelay": 2.0 }
+    },
+    "roundabout": {
+      "basic": { "damage": 8.5, "speed": 1400.0, "returnMultiplier": 1.6, "fireRate": 0.25 },
+      "ex": { "damage": 5.0, "damageRate": 0.20, "maxDamage": 35.0, "speed": 1000.0, "hitFreezeTime": 0.10 }
+    },
+    "charge": {
+      "basic": { "baseDamage": 6.0, "fullChargeDamage": 46.0, "chargeTime": 1.0, "speedUncharged": 1050.0, "speedCharged": 1300.0 },
+      "ex": { "damage": 26.0, "radius": 300.0 }
+    },
+    "crackshot": {
+      "basic": { "initialDamage": 10.56, "crackedDamage": 6.70, "initialSpeed": 1050.0, "crackedSpeed": 2500.0, "crackDistance": 290.0, "fireRate": 0.32 },
+      "ex": { "shotNumber": 5, "bulletDamage": 3.5, "bulletSpeed": 2000.0, "collideDamage": 12.0, "isPink": true, "parryBulletDamage": 14.0, "parryBulletSpeed": 2000.0 }
+    },
+    "converge_wideshot": {
+      "basic": { "damage": 2.67, "speed": 1800.0, "distance": 2000.0, "rapidFireRate": 0.22 },
+      "ex": { "exDamage": 21.0, "exDuration": 0.30, "exHeight": 86.5 }
+    },
+    "twistup_upshot": {
+      "basic": { "damage": 2.33, "fireRate": 0.20 },
+      "ex": { "damage": 8.0, "damageRate": 0.30, "maxDamage": 37.0, "minRotationSpeed": 375.0, "maxRotationSpeed": 185.0 }
+    }
+  },
+  "super_arts": {
+    "super_i_energy_beam": {
+      "time": 1.25,
+      "damage": 14.5,
+      "damageRate": 0.25,
+      "pulse_count": 5,
+      "total_damage": 72.5
+    },
+    "super_ii_invincibility": {
+      "durationInvincible": 4.85,
+      "durationFX": 4.55,
+      "invulnerability_type": "complete_damage_immunity"
+    },
+    "super_iii_giant_ghost": {
+      "initialSpeed": 700.0,
+      "maxSpeed": 1250.0,
+      "accelerationTime": 1.0,
+      "damage": 5.1,
+      "damageRate": 0.22,
+      "turnaroundEaseMultiplier": 4.0
+    }
+  },
+  "charms_catalog": {
+    "smoke_dash": { "id": "charm_smoke_dash", "invulnerability_duration": 0.30 },
+    "coffee": { "id": "charm_super_builder", "delay": 1.0, "amount": 0.40, "rate_pct_sec": 0.80 },
+    "heart": { "id": "charm_health_up_1", "healthIncrease": 1, "weaponDebuff": 0.05 },
+    "twin_heart": { "id": "charm_health_up_2", "healthIncrease": 2, "weaponDebuff": 0.10 },
+    "p_sugar": { "id": "charm_parry_plus", "autoParryFirstAirborne": true },
+    "whetstone": { "id": "charm_parry_attack", "damage": 16.0, "limit": "once_per_jump" },
+    "heart_ring": { "id": "charm_healer", "parry_schedule": [1, 3, 6], "max_hp": 3 }
+  },
+  "hollow_knight_engine_mapping": {
+    "spatial_scale": 0.01818182,
+    "scale_fraction": "1/55",
+    "scaled_run_speed": 8.909091,
+    "scaled_dash_speed": 20.0,
+    "scaled_jump_speed": 22.238182,
+    "scaled_parry_bounce_velocity": 29.454545,
+    "scaled_gravity_acceleration": 108.94145
+  }
+}
