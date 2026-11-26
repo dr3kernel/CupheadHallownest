@@ -26,6 +26,18 @@ Esta matriz detalha todos os comportamentos do personagem de Cuphead, o estado a
 | **SUP-03** | Super Art III (Giant Ghost) | Espírito muscular giratório | `CupheadSuperSystem.TriggerGiantGhost` | Preservado com fantasma rotativo e dano de área | `ORIGINAL RECUPERADO` |
 | **CHM-01** | Smoke Bomb | Dash completamente invisível e intangível | Hook em `HeroController.HeroDash` | Preservado com partículas de fumaça preta | `EQUIVALÊNCIA COMPROVADA` |
 | **CHM-02** | P. Sugar / Whetstone / Coffee | Mecânicas de suporte | `CupheadCharmSystem` | Preservado com ganho passivo de cartas e machado | `EQUIVALÊNCIA COMPROVADA` |
-| **HUD-01** | Mostrador de Cartas | 5 cartas com deslizamento vertical e rotação/spin a 24 FPS (anim_hud_card_cuphead_spin_a) | 5 retângulos amarelos simples desenhados via GUI.DrawTexture | Sprites originais extraídos de `sharedassets8.assets` (hud_ch_card_flip_0001 a 0006, 20x30, PPU 100); ciclo de rotação idêntico a 24 FPS e slide vertical | `ORIGINAL RECUPERADO` |
-| **HUD-02** | Mostrador de HP | Sprites originais de HP com bounce elástico (2.0x -> 1.0x em 0.35s) e flash de 1 HP a 12 FPS | Sem mostrador de HP de Cuphead (apenas máscaras de HK) | Sprites originais extraídos de `sharedassets8.assets` (hud_hp_1 a 9, hud_hp_dead, flash 0001/0002, 78x32, PPU 100); escala elástica e flash a 12 FPS | `ORIGINAL RECUPERADO` |
+| **HUD-01** | Mostrador de Cartas | 5 cartas com deslizamento vertical e rotação/spin a 24 FPS (anim_hud_card_cuphead_spin_a) | 5 retângulos amarelos simples desenhados via GUI.DrawTexture | Sprites originais extraídos de `sharedassets8.assets` (hud_ch_card_flip_0001 a 0006, 20x30, PPU 100); espaçamento original de 18f (`LevelHUDPlayerSuper.SPACE = 18f`), todos os 5 slots sempre visíveis com background frame 0006, ciclo de rotação idêntico a 24 FPS e slide vertical | `ORIGINAL RECUPERADO` |
+| **HUD-02** | Mostrador de HP | Sprites originais de HP com bounce elástico (2.0x -> 1.0x em 0.30s) e flash de 1 HP a 12 FPS | Sem mostrador de HP de Cuphead (apenas máscaras de HK) | Sprites originais extraídos de `sharedassets8.assets` (hud_hp_1 a 9, hud_hp_dead, flash 0001/0002, 78x32, PPU 100); escala elástica isolada estritamente em bloco `try ... finally { GUI.matrix = saved; }` e flash a 12 FPS | `ORIGINAL RECUPERADO` |
 | **HUD-03** | Indicador de Arma Atual | Ícone original de 80x80 da arma equipada | Notificação temporária de texto no centro | Ícones oficiais extraídos de `atlas_equip_icons` e `atlas_equip_icons_dlc` (80x80) para todas as 9 armas | `ORIGINAL RECUPERADO` |
+| **HUD-04** | Escala e Resolução do HUD | Resolução de referência 1280x720 com CanvasScaler | Coordenadas absolutas em pixels que ficavam minúsculas em 1080p/1440p/4K | Matriz de transformação virtual 720p (`Screen.height / 720f`) garantindo proporção e escala idênticas ao original em qualquer monitor | `ORIGINAL RECUPERADO` |
+| **HUD-05** | Instanciação e Ciclo de Vida | Componente HUD único persistente | Instanciação repetida em cada transição de cena gerando HUD duplicado | Padrão singleton com higienização de instâncias no `Awake()` vinculado permanentemente ao GameObject do plugin | `EQUIVALÊNCIA COMPROVADA` |
+| **VIS-01** | Sincronização Disparo-Animação | Transição suave sem cintilação entre corrida e disparo | Timeout fixo de 0.0833s que cortava a pose de corrida com tiro antes do próximo projétil | `fireUntil` sincronizado com a cadência exata da arma ativa (`CurrentCadence + 0.05f`), eliminando flicker e preservando ciclo de passos | `ORIGINAL RECUPERADO` |
+
+---
+
+## Hash dos Binários de Produção
+
+- **DLL**: `CupheadHallownest.dll`
+- **Ambiente de Testes**: `C:\Users\andre\Games\CupheadHallownest-Test\BepInEx\plugins\CupheadHallownest`
+- **SHA-256**: `2538F0941AC62D5E3176BF443F9E082E3BC7FAABA5AB02D33428493B1EF47F82`
+

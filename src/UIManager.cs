@@ -15,6 +15,7 @@ namespace CupheadHallownest
     /// </summary>
     internal sealed class UIManager : MonoBehaviour
     {
+        private static UIManager instance;
         private ModEntry mod;
         private GUIStyle notificationStyle;
         private string notificationText = "";
@@ -34,6 +35,27 @@ namespace CupheadHallownest
         private int lastHealth = 3;
         private float healthChangeTime = -100f;
         private bool texturesLoaded = false;
+
+        private void Awake()
+        {
+            if (instance != null && instance != this)
+            {
+                Destroy(this);
+                return;
+            }
+            instance = this;
+
+            var others = FindObjectsOfType<UIManager>();
+            foreach (var other in others)
+            {
+                if (other != this) Destroy(other);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (instance == this) instance = null;
+        }
 
         internal void Init(ModEntry m)
         {
@@ -141,12 +163,16 @@ namespace CupheadHallownest
 
             try
             {
+                // Set reference virtual resolution to 1280x720 (Cuphead native canvas reference resolution)
+                float uiScale = Screen.height / 720f;
+                GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1f));
+
                 DrawOriginalHP(hero);
                 DrawOriginalCards(mod.Meter);
                 DrawOriginalWeaponIcon();
 
                 if (Time.time < notificationExpiry && !string.IsNullOrEmpty(notificationText))
-                    DrawNotification();
+                    DrawNotification(uiScale);
             }
             finally
             {
@@ -172,66 +198,74 @@ namespace CupheadHallownest
 
             const float cardW = 20f;
             const float cardH = 30f;
-            const float spacing = 5f;
+            const float spacing = 18f; // LevelHUDPlayerSuper.cs: private const float SPACE = 18f;
 
-            // Positioned at bottom-left next to HP badge (Cuphead authentic screen layout)
-            float startX = 115f;
-            float baseY = Screen.height - 48f;
+            // Positioned at bottom-left next to HP badge in 720p virtual space
+            float startX = 112f;
+            float baseY = 720f - 46f;
 
             bool superReady = meter.Cards >= SuperMeter.CardCount;
+            Color savedColor = GUI.color;
 
-            for (int i = 0; i < SuperMeter.CardCount; i++)
+            try
             {
-                float fill = meter.CardFill(i);
-                float x = startX + i * (cardW + spacing);
-
-                // Slot background: dim card back frame (hud_ch_card_flip_0006)
-                if (cardFrames[5] != null)
+                for (int i = 0; i < SuperMeter.CardCount; i++)
                 {
-                    GUI.color = new Color(0.18f, 0.15f, 0.14f, 0.55f);
-                    GUI.DrawTexture(new Rect(x, baseY, cardW, cardH), cardFrames[5]);
-                }
+                    float fill = meter.CardFill(i);
+                    float x = startX + i * spacing;
 
-                if (fill <= 0f) continue;
-
-                if (fill < 1f)
-                {
-                    // Vertical slide-in during charge (LevelHUDPlayerSuperCard Y_DIFF = -30f)
-                    float slideY = baseY + (1f - fill) * 14f;
-                    float visibleH = cardH * fill;
-
-                    GUI.color = Color.white;
-                    GUI.DrawTextureWithTexCoords(
-                        new Rect(x, slideY + (cardH - visibleH), cardW, visibleH),
-                        cardFrames[0], // hud_ch_card_flip_0001 (Face)
-                        new Rect(0f, 0f, 1f, fill)
-                    );
-                }
-                else
-                {
-                    // Card is READY: Authentic 24 FPS Cuphead card spin sequence (anim_hud_card_cuphead_spin_a)
-                    int frameIndex = (int)((Time.time * 24f + i * 2.5f) % SpinCycle.Length);
-                    int spriteId = SpinCycle[frameIndex];
-                    Texture2D spinTex = cardFrames[spriteId];
-
-                    if (superReady)
+                    // Slot background: dim card back frame (hud_ch_card_flip_0006)
+                    if (cardFrames[5] != null)
                     {
-                        float pulse = Mathf.PingPong(Time.time * 4f, 1f);
-                        GUI.color = Color.Lerp(Color.white, new Color(1f, 0.88f, 0.30f, 1f), pulse);
+                        GUI.color = new Color(0.25f, 0.22f, 0.20f, 0.65f);
+                        GUI.DrawTexture(new Rect(x, baseY, cardW, cardH), cardFrames[5]);
+                    }
+
+                    if (fill <= 0f) continue;
+
+                    if (fill < 1f)
+                    {
+                        // Vertical slide-in during charge (LevelHUDPlayerSuperCard Y_DIFF = -30f)
+                        float slideY = baseY + (1f - fill) * 16f;
+                        float visibleH = cardH * fill;
+
+                        GUI.color = Color.white;
+                        GUI.DrawTextureWithTexCoords(
+                            new Rect(x, slideY + (cardH - visibleH), cardW, visibleH),
+                            cardFrames[0], // hud_ch_card_flip_0001 (Face)
+                            new Rect(0f, 0f, 1f, fill)
+                        );
                     }
                     else
                     {
-                        GUI.color = Color.white;
-                    }
+                        // Card is READY: Authentic 24 FPS Cuphead card spin sequence (anim_hud_card_cuphead_spin_a)
+                        int frameIndex = (int)((Time.time * 24f + i * 2.5f) % SpinCycle.Length);
+                        int spriteId = SpinCycle[frameIndex];
+                        Texture2D spinTex = cardFrames[spriteId];
 
-                    if (spinTex != null)
-                    {
-                        // Maintain original sprite width centered in the card slot
-                        float curW = spinTex.width * (cardH / (float)spinTex.height);
-                        float curX = x + (cardW - curW) * 0.5f;
-                        GUI.DrawTexture(new Rect(curX, baseY, curW, cardH), spinTex);
+                        if (superReady)
+                        {
+                            float pulse = Mathf.PingPong(Time.time * 4f, 1f);
+                            GUI.color = Color.Lerp(Color.white, new Color(1f, 0.88f, 0.30f, 1f), pulse);
+                        }
+                        else
+                        {
+                            GUI.color = Color.white;
+                        }
+
+                        if (spinTex != null)
+                        {
+                            // Maintain original sprite width centered in the card slot
+                            float curW = spinTex.width * (cardH / (float)spinTex.height);
+                            float curX = x + (cardW - curW) * 0.5f;
+                            GUI.DrawTexture(new Rect(curX, baseY, curW, cardH), spinTex);
+                        }
                     }
                 }
+            }
+            finally
+            {
+                GUI.color = savedColor;
             }
         }
 
@@ -252,25 +286,39 @@ namespace CupheadHallownest
             if (hpTex == null) return;
 
             float x = 28f;
-            float y = Screen.height - 50f;
+            float y = 720f - 48f;
             float w = hpTex.width;
             float h = hpTex.height;
 
-            // Elastic bounce on health change (LevelHUDPlayerHealth 2.0x -> 1.0x with easeOutSine over 0.35s)
-            float elapsed = Time.time - healthChangeTime;
-            float scale = 1.0f;
-            if (elapsed >= 0f && elapsed < 0.35f)
+            Matrix4x4 savedHpMatrix = GUI.matrix;
+            Color savedHpColor = GUI.color;
+
+            try
             {
-                float t = elapsed / 0.35f;
-                float ease = Mathf.Sin(t * (Mathf.PI * 0.5f));
-                scale = Mathf.Lerp(1.85f, 1.0f, ease);
+                // Elastic bounce on health change (LevelHUDPlayerHealth 2.0x -> 1.0x with easeOutSine over 0.30s)
+                float elapsed = Time.time - healthChangeTime;
+                float scale = 1.0f;
+                if (elapsed >= 0f && elapsed < 0.30f)
+                {
+                    float t = elapsed / 0.30f;
+                    float ease = Mathf.Sin(t * (Mathf.PI * 0.5f));
+                    scale = Mathf.Lerp(2.0f, 1.0f, ease);
+                }
+
+                if (scale != 1.0f)
+                {
+                    Vector2 pivot = new Vector2(x + w * 0.5f, y + h * 0.5f);
+                    GUIUtility.ScaleAroundPivot(new Vector2(scale, scale), pivot);
+                }
+
+                GUI.color = elapsed < 0.15f ? Color.white : new Color(0.95f, 0.95f, 0.95f, 1.0f);
+                GUI.DrawTexture(new Rect(x, y, w, h), hpTex);
             }
-
-            Vector2 pivot = new Vector2(x + w * 0.5f, y + h * 0.5f);
-            GUIUtility.ScaleAroundPivot(new Vector2(scale, scale), pivot);
-
-            GUI.color = elapsed < 0.15f ? new Color(1f, 1f, 1f, 1f) : Color.white;
-            GUI.DrawTexture(new Rect(x, y, w, h), hpTex);
+            finally
+            {
+                GUI.color = savedHpColor;
+                GUI.matrix = savedHpMatrix;
+            }
         }
 
         private void DrawOriginalWeaponIcon()
@@ -281,11 +329,19 @@ namespace CupheadHallownest
             if (!weaponIcons.TryGetValue(key, out Texture2D icon) || icon == null) return;
 
             float x = 28f;
-            float y = Screen.height - 94f;
+            float y = 720f - 90f;
             const float size = 38f;
 
-            GUI.color = new Color(1f, 1f, 1f, 0.90f);
-            GUI.DrawTexture(new Rect(x, y, size, size), icon);
+            Color savedColor = GUI.color;
+            try
+            {
+                GUI.color = new Color(1f, 1f, 1f, 0.95f);
+                GUI.DrawTexture(new Rect(x, y, size, size), icon);
+            }
+            finally
+            {
+                GUI.color = savedColor;
+            }
         }
 
         private static string MapWeaponKey(ModEntry.Weapon weapon)
@@ -305,7 +361,7 @@ namespace CupheadHallownest
             }
         }
 
-        private void DrawNotification()
+        private void DrawNotification(float uiScale)
         {
             if (notificationStyle == null)
             {
@@ -318,9 +374,18 @@ namespace CupheadHallownest
                 notificationStyle.normal.textColor = new Color(1.0f, 0.92f, 0.55f, 0.95f);
             }
 
+            float virtualWidth = Screen.width / uiScale;
             float alpha = Mathf.Clamp01((notificationExpiry - Time.time) / 0.5f);
-            GUI.color = new Color(1f, 1f, 1f, alpha);
-            GUI.Label(new Rect((Screen.width - 400) / 2f, Screen.height - 110, 400, 30), notificationText, notificationStyle);
+            Color savedColor = GUI.color;
+            try
+            {
+                GUI.color = new Color(1f, 1f, 1f, alpha);
+                GUI.Label(new Rect((virtualWidth - 400f) / 2f, 720f - 110f, 400f, 30f), notificationText, notificationStyle);
+            }
+            finally
+            {
+                GUI.color = savedColor;
+            }
         }
     }
 }

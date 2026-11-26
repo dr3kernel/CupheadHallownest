@@ -14,7 +14,26 @@ namespace CupheadHallownest
 
         private float lastShot = -100f;
         private float lastHeld = -100f;
-        internal bool Shooting => Time.time - lastHeld < 0.0833f || Time.time - lastShot < 0.0833f;
+
+        internal float CurrentCadence
+        {
+            get
+            {
+                switch (weapon)
+                {
+                    case Weapon.Spread: return BallisticRules.SpreadCadence;
+                    case Weapon.Lobber: return 0.33f;
+                    case Weapon.Roundabout: return 0.25f;
+                    case Weapon.Charge: return 0.25f;
+                    case Weapon.Converge: return 0.22f;
+                    case Weapon.TwistUp: return 0.20f;
+                    case Weapon.Crackshot: return BallisticRules.CrackshotCadence;
+                    default: return BallisticRules.PeashooterCadence;
+                }
+            }
+        }
+
+        internal bool Shooting => Time.time - lastHeld < 0.18f || Time.time - lastShot < (CurrentCadence + 0.05f);
 
         private Weapon weapon = Weapon.Peashooter;
         private static readonly string[] WeaponNames = Enum.GetNames(typeof(Weapon));

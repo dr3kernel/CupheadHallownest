@@ -138,6 +138,14 @@ namespace CupheadHallownest
                 Charms = new CupheadCharmSystem(this);
                 Logger.LogInfo("CH_CHARMS_READY");
 
+                // Initialize HUD once on ModEntry persistent GameObject
+                if (EnableHUD.Value)
+                {
+                    UI = gameObject.GetComponent<UIManager>();
+                    if (UI == null) UI = gameObject.AddComponent<UIManager>();
+                    UI.Init(this);
+                }
+
                 // 6. Harmony Patches
                 harmony = new Harmony(Id);
                 harmony.PatchAll(typeof(ModEntry).Assembly);
@@ -239,7 +247,6 @@ namespace CupheadHallownest
                 Charms?.ReleaseHealthBonus();
                 Pool?.DespawnAll();
                 FXPool?.DespawnAll();
-                if (UI != null) { Destroy(UI); UI = null; }
             }
             if (Visual != null) Visual.Dispose();
             hero = h;
@@ -251,10 +258,10 @@ namespace CupheadHallownest
             if (Super == null) Super = h.gameObject.AddComponent<CupheadSuperSystem>();
             Super.Init(this, h);
 
-            if (EnableHUD.Value)
+            if (EnableHUD.Value && UI == null)
             {
-                UI = h.gameObject.GetComponent<UIManager>();
-                if (UI == null) UI = h.gameObject.AddComponent<UIManager>();
+                UI = gameObject.GetComponent<UIManager>();
+                if (UI == null) UI = gameObject.AddComponent<UIManager>();
                 UI.Init(this);
             }
 
@@ -390,7 +397,6 @@ namespace CupheadHallownest
             Parry = null;
             Inputs = null;
             Host = null;
-            if (UI != null) { Destroy(UI); UI = null; }
             hero = null;
             Logger.LogInfo("CH_DISABLED " + why);
         }

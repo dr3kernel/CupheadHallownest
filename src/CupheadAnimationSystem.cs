@@ -233,7 +233,8 @@ namespace CupheadHallownest
             if (sprite == null) return false;
 
             emissionFrame = Time.frameCount;
-            fireUntil = Time.time + (firePose.Running ? 0.0833f : firingClip.Duration);
+            float cadence = mod.Weapons?.CurrentCadence ?? 0.15f;
+            fireUntil = Time.time + (firePose.Running ? Mathf.Max(cadence + 0.05f, 0.15f) : firingClip.Duration);
             fireDirection = heading;
             if (!parryOwnsPose) PresentFrame(sprite);
             UpdateTransformAndVisibility(s, heading);
