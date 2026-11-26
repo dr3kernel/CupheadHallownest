@@ -11,11 +11,10 @@ param (
 $ErrorActionPreference = "Stop"
 $RootDir = Split-Path -Parent $PSScriptRoot
 $DeployScript = Join-Path $PSScriptRoot "AthenaDeployment.ps1"
-if (Test-Path -LiteralPath $DeployScript) {
-    . $DeployScript
-} else {
-    Invoke-Expression (git -C $RootDir show HEAD:scripts/AthenaDeployment.ps1 | Out-String)
+if (-not (Test-Path -LiteralPath $DeployScript -PathType Leaf)) {
+    throw "Deployment helper unavailable: $DeployScript. Inspect the security alert or restore the reviewed file through your normal security workflow."
 }
+. $DeployScript
 $Project = Join-Path $RootDir "src\CupheadHallownest.csproj"
 $GameRoot = (Resolve-Path -LiteralPath $GameRoot).Path
 

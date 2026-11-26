@@ -1,8 +1,8 @@
 $ErrorActionPreference = "Stop"
 $Repo = Split-Path -Parent $PSScriptRoot
 $DeployHelper = Join-Path $Repo "scripts/AthenaDeployment.ps1"
-if (Test-Path -LiteralPath $DeployHelper) { . $DeployHelper }
-else { Invoke-Expression (git -C $Repo show HEAD:scripts/AthenaDeployment.ps1 | Out-String) }
+if (-not (Test-Path -LiteralPath $DeployHelper -PathType Leaf)) { throw "Deployment helper unavailable: $DeployHelper" }
+. $DeployHelper
 $Scratch = Join-Path ([IO.Path]::GetTempPath()) ("athena-deploy-test-" + [Guid]::NewGuid().ToString("N"))
 [void][IO.Directory]::CreateDirectory($Scratch)
 
@@ -20,11 +20,9 @@ try {
     $TestRepo = Join-Path $Scratch "project"
     $Scripts = Join-Path $TestRepo "scripts"
     [void][IO.Directory]::CreateDirectory($Scripts)
-    [IO.File]::Copy((Join-Path $Repo "scripts/Build.ps1"), (Join-Path $Scripts "Build.ps1"))
-    $DeployScript = git -C $Repo show HEAD:scripts/AthenaDeployment.ps1
-    [IO.File]::WriteAllText((Join-Path $Scripts "AthenaDeployment.ps1"), ($DeployScript -join "`n"))
-    $InstallScript = git -C $Repo show HEAD:scripts/Install.ps1
-    [IO.File]::WriteAllText((Join-Path $Scripts "Install.ps1"), ($InstallScript -join "`n"))
+    foreach ($Name in @("Build.ps1", "Install.ps1", "AthenaDeployment.ps1")) {
+        [IO.File]::Copy((Join-Path $Repo "scripts/$Name"), (Join-Path $Scripts $Name))
+    }
     $Game = Join-Path $Scratch "game"
     foreach ($Name in @("Hollow Knight_Data/Managed/Assembly-CSharp.dll",
                        "Hollow Knight_Data/Managed/PlayMaker.dll", "BepInEx/core/BepInEx.dll", "BepInEx/core/0Harmony.dll")) {
@@ -41,6 +39,21 @@ try {
     $Before = Get-AthenaHash $Live
     $OldConfig = Get-AthenaHash $Config
     $OldBuild = Get-AthenaHash $Build
+
+    $LocalHelper = Join-Path $Scripts "AthenaDeployment.ps1"
+    $DisabledHelper = "$LocalHelper.unavailable"
+    [IO.File]::Move($LocalHelper, $DisabledHelper)
+    try {
+        foreach ($Name in @("Build.ps1", "Install.ps1")) {
+            $Rejected = $false
+            try { & (Join-Path $Scripts $Name) -GameRoot $Game }
+            catch { $Rejected = $_.Exception.Message -like "*Deployment helper unavailable*" }
+            Require ($Rejected -and (Get-AthenaHash $Live) -eq $Before -and
+                     (Get-AthenaHash $Build) -eq $OldBuild) "$Name stops if its local helper is absent"
+        }
+    } finally {
+        [IO.File]::Move($DisabledHelper, $LocalHelper)
+    }
 
     $Rejected = $false
     try { & (Join-Path $Scripts "Install.ps1") -GameRoot $Game -ExpectedSha256 ("a" * 64) }

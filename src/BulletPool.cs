@@ -100,6 +100,7 @@ namespace CupheadHallownest
             {
                 ReturnedCount++;
                 bullet.gameObject.SetActive(false);
+                bullet.Release();
                 bullet.transform.SetParent(poolRoot.transform, false);
                 available.Enqueue(bullet);
             }
@@ -109,8 +110,11 @@ namespace CupheadHallownest
         {
             int count = active.Count;
             active.CopyTo(recycle);
-            for (int i = 0; i < count; i++) Despawn(recycle[i]);
-            active.Clear();
+            for (int i = 0; i < count; i++)
+            {
+                Despawn(recycle[i]);
+                recycle[i] = null;
+            }
         }
 
         internal void Dispose()
@@ -202,6 +206,7 @@ namespace CupheadHallownest
             {
                 ReturnedCount++;
                 fx.gameObject.SetActive(false);
+                fx.Release();
                 fx.transform.SetParent(poolRoot.transform, false);
                 fx.transform.localScale = Vector3.one;
                 fx.transform.localPosition = Vector3.zero;
@@ -214,8 +219,11 @@ namespace CupheadHallownest
         {
             int count = active.Count;
             active.CopyTo(recycle);
-            for (int i = 0; i < count; i++) Despawn(recycle[i]);
-            active.Clear();
+            for (int i = 0; i < count; i++)
+            {
+                Despawn(recycle[i]);
+                recycle[i] = null;
+            }
         }
 
         internal void Dispose()

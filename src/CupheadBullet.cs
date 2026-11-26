@@ -204,8 +204,9 @@ namespace CupheadHallownest
             }
             catch (Exception e)
             {
+                var activeMod = mod;
                 End(false);
-                mod.Fail(e);
+                activeMod?.Fail(e);
             }
         }
 
@@ -540,6 +541,17 @@ namespace CupheadHallownest
             }
         }
 
+        internal void Release()
+        {
+            done = true;
+            owner = null;
+            mod = null;
+            tracked = null;
+            orbitBody = null;
+            frames = null;
+            if (renderer != null) renderer.sprite = null;
+        }
+
         internal static void ClearAll()
         {
             if (BulletPool.Instance != null)
@@ -594,6 +606,12 @@ namespace CupheadHallownest
 #if ATHENA_VERIFICATION
             if (sr.sprite != null) AthenaProbe.ObserveEffect(isImpact, index, expectedExtent, sr.bounds.size, sr.sprite.bounds.size, transform.lossyScale);
 #endif
+        }
+
+        internal void Release()
+        {
+            frames = null;
+            if (sr != null) sr.sprite = null;
         }
 
         private void Update()

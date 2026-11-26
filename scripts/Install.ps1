@@ -4,7 +4,11 @@ param (
 )
 
 $ErrorActionPreference = "Stop"
-. (Join-Path $PSScriptRoot "AthenaDeployment.ps1")
+$DeployScript = Join-Path $PSScriptRoot "AthenaDeployment.ps1"
+if (-not (Test-Path -LiteralPath $DeployScript -PathType Leaf)) {
+    throw "Deployment helper unavailable: $DeployScript. Inspect the security alert or restore the reviewed file through your normal security workflow."
+}
+. $DeployScript
 $RootDir = Split-Path -Parent $PSScriptRoot
 $GameRoot = (Resolve-Path -LiteralPath $GameRoot).Path
 $Bin = Join-Path $RootDir "bin"

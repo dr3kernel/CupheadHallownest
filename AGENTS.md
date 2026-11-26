@@ -61,14 +61,13 @@ Para que Cuphead progrida 100% no jogo sem necessitar retornar ao Cavaleiro:
 ## 4. FLUXO DE COMPILAÇÃO E TESTE
 
 ```powershell
-# 1. Compilação Release
-dotnet build src/CupheadHallownest.csproj -c Release -p:GameRoot="<Caminho_Para_Hollow_Knight>"
+# 1. Compilação Release e SHA-256 do build isolado
+.\scripts\Build.ps1 -GameRoot "<Caminho_Para_Hollow_Knight>"
 
-# 2. Deploy seguro
-Copy-Item src/bin/Release/netstandard2.0/CupheadHallownest.dll bin/CupheadHallownest.dll -Force
-Copy-Item bin/CupheadHallownest.dll "<GameRoot>/BepInEx/plugins/CupheadHallownest/CupheadHallownest.dll" -Force
+# 2. Instalação transacional da DLL de produção
+.\scripts\Install.ps1 -GameRoot "<Caminho_Para_Hollow_Knight>" -ExpectedSha256 "<Hash_Emitido_Pelo_Build>"
 
-# 3. Verificação Criptográfica
+# 3. Verificação criptográfica da DLL publicada
 Get-FileHash bin/CupheadHallownest.dll -Algorithm SHA256
 
 # 4. Execução de Auditoria Automatizada em Tempo Real

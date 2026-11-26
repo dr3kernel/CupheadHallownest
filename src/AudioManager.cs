@@ -56,13 +56,6 @@ namespace CupheadHallownest
             firingLoopSource.loop = true;
             firingLoopSource.volume = 0.80f;
 
-            // Dedicated AudioSource for Charge weapon winding
-            chargeLoopSource = audioHost.AddComponent<AudioSource>();
-            chargeLoopSource.playOnAwake = false;
-            chargeLoopSource.spatialBlend = 0f;
-            chargeLoopSource.loop = true;
-            chargeLoopSource.volume = 0.85f;
-
             for (int i = 0; i < superSources.Length; i++)
             {
                 var source = audioHost.AddComponent<AudioSource>();
@@ -80,6 +73,7 @@ namespace CupheadHallownest
             if (!Directory.Exists(audioDir)) return;
 
             string[] files = Directory.GetFiles(audioDir, "*.wav");
+            int rejected = 0;
             foreach (var file in files)
             {
                 try
@@ -100,9 +94,12 @@ namespace CupheadHallownest
                         }
                         list.Add(clip);
                     }
+                    else rejected++;
                 }
-                catch { }
+                catch (IOException) { rejected++; }
+                catch (UnauthorizedAccessException) { rejected++; }
             }
+            if (rejected != 0) Debug.LogWarning($"[CupheadHallownest] WAVs ignored: {rejected} of {files.Length}");
         }
 
         private static string StripTrailingNumbers(string name)
@@ -121,49 +118,17 @@ namespace CupheadHallownest
 
         private static AudioClip DecodeWav(byte[] data, string name)
         {
-            if (data == null || data.Length < 44) return null;
-            if (data[0] != 'R' || data[1] != 'I' || data[2] != 'F' || data[3] != 'F') return null;
-            if (data[8] != 'W' || data[9] != 'A' || data[10] != 'V' || data[11] != 'E') return null;
+            if (!WavPcm16.TryRead(data, out int channels, out int rate, out int offset, out int sampleCount))
+                return null;
 
-            int pos = 12;
-            int channels = 1;
-            int frequency = 48000;
-            byte[] pcmData = null;
-
-            while (pos + 8 <= data.Length)
-            {
-                string chunkId = System.Text.Encoding.ASCII.GetString(data, pos, 4);
-                int chunkSize = BitConverter.ToInt32(data, pos + 4);
-
-                if (chunkId == "fmt ")
-                {
-                    channels = BitConverter.ToInt16(data, pos + 8 + 2);
-                    frequency = BitConverter.ToInt32(data, pos + 8 + 4);
-                }
-                else if (chunkId == "data")
-                {
-                    pcmData = new byte[chunkSize];
-                    Buffer.BlockCopy(data, pos + 8, pcmData, 0, Mathf.Min(chunkSize, data.Length - (pos + 8)));
-                    break;
-                }
-
-                pos += 8 + chunkSize;
-                if (chunkSize % 2 != 0) pos++;
-            }
-
-            if (pcmData == null) return null;
-
-            int sampleCount = pcmData.Length / 2;
-            float[] samples = new float[sampleCount];
+            var samples = new float[sampleCount];
             for (int i = 0; i < sampleCount; i++)
-            {
-                short val = BitConverter.ToInt16(pcmData, i * 2);
-                samples[i] = val / 32768.0f;
-            }
+                samples[i] = BitConverter.ToInt16(data, offset + i * 2) / 32768f;
 
-            AudioClip clip = AudioClip.Create(name, sampleCount / channels, channels, frequency, false);
-            clip.SetData(samples, 0);
-            return clip;
+            AudioClip clip = AudioClip.Create(name, sampleCount / channels, channels, rate, false);
+            if (clip == null || clip.SetData(samples, 0)) return clip;
+            UnityEngine.Object.Destroy(clip);
+            return null;
         }
 
         // ==========================================
@@ -424,12 +389,15 @@ namespace CupheadHallownest
         {
             StopSuper();
             StopFiringLoop();
-            if (chargeLoopSource != null) chargeLoopSource.Stop();
             if (audioHost != null)
             {
                 UnityEngine.Object.Destroy(audioHost);
                 audioHost = null;
             }
+            // Groups own the clips. loadedClips can hold multiple name aliases for a clip.
+            foreach (var group in variationGroups.Values)
+                foreach (var clip in group)
+                    if (clip != null) UnityEngine.Object.Destroy(clip);
             loadedClips.Clear();
             variationGroups.Clear();
             if (instance == this) instance = null;
