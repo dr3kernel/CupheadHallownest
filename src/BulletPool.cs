@@ -44,8 +44,10 @@ namespace CupheadHallownest
             art.transform.SetParent(go.transform, false);
             art.AddComponent<SpriteRenderer>();
 
+            var carrier = new GameObject("NativeContact");
+            carrier.transform.SetParent(go.transform, false);
             var bullet = go.AddComponent<CupheadBullet>();
-            bullet.SetContact(new AttackContact(go));
+            bullet.SetContact(new AttackContact(carrier));
             return bullet;
         }
 

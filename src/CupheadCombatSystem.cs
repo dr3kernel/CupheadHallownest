@@ -15,6 +15,7 @@ namespace CupheadHallownest
         internal readonly PlayMakerFSM Fsm;
         internal int ProjectileId;
         internal string ProjectileWeapon;
+        private HitInstance payload;
         internal readonly List<PlayMakerFSM> CandidateFsms = new List<PlayMakerFSM>(4);
         private readonly FsmFloat direction = new FsmFloat("direction");
         private readonly FsmInt attackType = new FsmInt("attackType");
@@ -42,11 +43,38 @@ namespace CupheadHallownest
 
         internal void SetPayload(HitInstance hit)
         {
+            payload = hit;
             direction.Value = hit.Direction;
             attackType.Value = (int)hit.AttackType;
             damage.Value = hit.DamageDealt;
             magnitude.Value = hit.MagnitudeMultiplier;
             ignore.Value = hit.IgnoreInvulnerable;
+        }
+
+        internal readonly struct NativeScope : IDisposable
+        {
+            private readonly AttackContact contact;
+            private readonly Vector3 localPosition;
+            private readonly HitInstance previous;
+            private readonly int projectileId;
+
+            internal NativeScope(AttackContact contact, Vector2 point, HitInstance hit)
+            {
+                this.contact = contact;
+                projectileId = contact.ProjectileId;
+                previous = contact.payload;
+                Transform carrier = contact.Collider.transform;
+                localPosition = carrier.localPosition;
+                carrier.position = new Vector3(point.x, point.y, carrier.position.z);
+                contact.SetPayload(hit);
+            }
+
+            public void Dispose()
+            {
+                if (contact.ProjectileId != projectileId || contact.Collider == null) return;
+                contact.Collider.transform.localPosition = localPosition;
+                contact.SetPayload(previous);
+            }
         }
 
         internal bool HasNativeContract()
@@ -313,18 +341,8 @@ namespace CupheadHallownest
                             if (tag != null && !tag.IsNone && !string.IsNullOrEmpty(tag.Value) && tag.Value != "Nail Attack")
                                 continue;
                             history.Add(identity);
-                            var carrier = contact.Collider.transform;
-                            var original = carrier.position;
-                            try
-                            {
-                                carrier.position = new Vector3(position.x, position.y, original.z);
-                                contact.SetPayload(hit);
+                            using (new AttackContact.NativeScope(contact, position, hit))
                                 damage.DoTriggerEnter2D(contact.Collider);
-                            }
-                            finally
-                            {
-                                if (carrier != null) carrier.position = original;
-                            }
                             return true;
                         }
                     }
@@ -349,7 +367,7 @@ namespace CupheadHallownest
             if (target == null || !target.isActiveAndEnabled || NativeTrigger<T>.Invoke == null ||
                 NativeTrigger<T>.Activated == null || NativeTrigger<T>.Activated(target)) return false;
             int identity = target.GetInstanceID();
-            if (history.Contains(identity)) return false;
+            if (!history.TryRemember(identity)) return false;
             var mod = ModEntry.Instance;
             bool manualTrace = mod?.TryTraceContact() == true;
             string traceTarget = manualTrace ? target.name : null;
@@ -358,18 +376,8 @@ namespace CupheadHallownest
             var targetBounds = targetCollider.bounds;
 #endif
 
-            var carrier = contact.Collider.transform;
-            var original = carrier.position;
-            try
-            {
-                carrier.position = new Vector3(position.x, position.y, original.z);
-                contact.SetPayload(hit);
+            using (new AttackContact.NativeScope(contact, position, hit))
                 NativeTrigger<T>.Invoke(target, contact.Collider);
-            }
-            finally
-            {
-                if (carrier != null) carrier.position = original;
-            }
 
             bool activated = target != null && NativeTrigger<T>.Activated(target);
             bool removed = targetCollider == null || !targetCollider.isActiveAndEnabled;
@@ -380,9 +388,9 @@ namespace CupheadHallownest
             AthenaProbe.ObserveBreakable(typeof(T).Name, targetName, identity, targetBounds,
                 hit.AttackType, contact.HasNativeContract(), evidence, false, activated || removed);
 #endif
-            if (target != null && !activated && !removed) return false;
-            history.Add(identity);
-            return true;
+            if (target == null || activated || removed) return true;
+            history.Forget(identity);
+            return false;
         }
 
         private static class NativeTrigger<T> where T : MonoBehaviour

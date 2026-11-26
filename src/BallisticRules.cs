@@ -68,6 +68,10 @@ namespace CupheadHallownest
         internal static bool SuperPulseDue(bool executing, int pulses, int limit, float elapsed, float interval) =>
             executing && pulses < limit && elapsed >= pulses * interval;
 
+        private const float LobberExFuseSeconds = 2f;
+        internal static bool LobberFuseElapsed(bool ex, string weapon, float age) =>
+            ex && weapon == "Lobber" && age >= LobberExFuseSeconds;
+
         internal static float LobberAcceleration(float scale, bool ex = false) =>
             -(ex ? 2750f : 3600f) * scale;
 

@@ -25,6 +25,16 @@ namespace CupheadHallownest
             return true;
         }
 
+        internal void Forget(int identity)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                if (identities[i] != identity) continue;
+                identities[i] = identities[--count];
+                return;
+            }
+        }
+
         internal void Add(int identity)
         {
             if (count == identities.Length) Array.Resize(ref identities, count * 2);

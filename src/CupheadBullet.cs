@@ -46,11 +46,20 @@ namespace CupheadHallownest
 
         internal static bool Spawn(ModEntry mod, HeroController owner, Vector3 pos, Vector2 direction, int damage, float speed, float range, bool homing, string weaponName, bool isEX = false, float optionA = 0f, float optionB = 0f, Collider2D muzzleObstruction = null)
         {
-            var bullet = BulletPool.Instance != null ? BulletPool.Instance.Spawn() : null;
+            var pool = BulletPool.Instance;
+            var bullet = pool?.Spawn();
             if (bullet == null) return false;
 
-            bullet.Init(mod, owner, pos, direction, damage, speed, range, homing, weaponName, isEX, optionA, optionB, muzzleObstruction);
-            return true;
+            try
+            {
+                bullet.Init(mod, owner, pos, direction, damage, speed, range, homing, weaponName, isEX, optionA, optionB, muzzleObstruction);
+                return true;
+            }
+            catch
+            {
+                pool.Despawn(bullet);
+                throw;
+            }
         }
 
         private void Awake()
@@ -154,6 +163,13 @@ namespace CupheadHallownest
                 previousPosition = transform.position;
                 lastFixedTime = Time.fixedTime;
                 float age = Time.time - born;
+                if (BallisticRules.LobberFuseElapsed(isEX, weaponName, age))
+                {
+                    // Use the existing EX detonation FX. The evidence gives a timer,
+                    // but no additional blast radius for Hallownest damage.
+                    End();
+                    return;
+                }
                 if (age > 6f || remaining <= 0f) { End(impactSound: false); return; }
 
                 if (CupheadCombatSystem.IsSolid(muzzleObstruction))
@@ -617,15 +633,15 @@ namespace CupheadHallownest
             if (done) return;
             done = true;
 
-            if (effect && mod != null && mod.Atlas != null) ShowImpact(transform.position, impactSound);
-
-            if (BulletPool.Instance != null)
+            try
             {
-                BulletPool.Instance.Despawn(this);
+                if (effect && mod != null && mod.Atlas != null) ShowImpact(transform.position, impactSound);
             }
-            else
+            finally
             {
-                Destroy(gameObject);
+                var pool = BulletPool.Instance;
+                if (pool != null) pool.Despawn(this);
+                else Destroy(gameObject);
             }
         }
 
