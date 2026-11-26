@@ -136,6 +136,14 @@ namespace CupheadHallownest
             return name != null && name.StartsWith("run", StringComparison.Ordinal);
         }
 
+        internal void SetParryPinkFlash(bool enable)
+        {
+            if (replacement != null)
+            {
+                replacement.color = enable ? new Color(1f, 0.45f, 0.78f, 1f) : Color.white;
+            }
+        }
+
         internal void RestartParryPose()
         {
             if (state == "parry") SetState("parry", false, true);

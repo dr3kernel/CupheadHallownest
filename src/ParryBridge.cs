@@ -12,6 +12,7 @@ namespace CupheadHallownest
         private readonly Collider2D body;
         private readonly Rigidbody2D motion;
         private readonly ImpactHistory slapHits = new ImpactHistory(4);
+        private readonly CupheadParryController controller = new CupheadParryController();
         private ParryAttempt attempt;
         private ParryHitStop hitStop;
         private ParryInput replay;
@@ -98,6 +99,7 @@ namespace CupheadHallownest
         internal void ResetScene()
         {
             CancelHitStop();
+            controller.Initialize();
             attempt.Reset();
             previousContact = 0;
             poseUntil = -1f;
@@ -137,6 +139,7 @@ namespace CupheadHallownest
         {
             hitStop.Cancel();
             replay = ParryInput.None;
+            mod.Visual?.SetParryPinkFlash(false);
             RestoreTimeFactor();
         }
 
@@ -158,6 +161,7 @@ namespace CupheadHallownest
             double now = Time.realtimeSinceStartupAsDouble;
             hitStop.Capture(now, mod.Inputs?.ReadParryInput() ?? ParryInput.None);
             if (!hitStop.TryFinish(now, out ParryInput commands)) return;
+            mod.Visual?.SetParryPinkFlash(false);
             RestoreTimeFactor();
             replay |= commands;
 #if ATHENA_VERIFICATION
@@ -183,6 +187,7 @@ namespace CupheadHallownest
             hitStopScene = UnitySceneManager.GetActiveScene().handle;
             double now = Time.realtimeSinceStartupAsDouble;
             hitStop.Begin(now, whetstone);
+            mod.Visual?.SetParryPinkFlash(true);
             SetTimeFactor(0f);
 #if ATHENA_VERIFICATION
             hitStopStarted = now;
@@ -213,6 +218,7 @@ namespace CupheadHallownest
 
         private void BeginPose()
         {
+            controller.StartParry();
             poseUntil = Time.time + mod.Animations.Get("parry").Duration;
             mod.Visual?.RestartParryPose();
             phase = motion != null && motion.velocity.y > 0f ? "rising" : "falling";
@@ -256,6 +262,7 @@ namespace CupheadHallownest
 
             if (grounded)
             {
+                controller.OnGround();
                 attempt.Reset();
                 previousContact = 0;
                 poseUntil = -1f;
@@ -263,10 +270,12 @@ namespace CupheadHallownest
                 return;
             }
 
+            controller.Tick(Time.deltaTime);
             attempt.ObserveSugarBoundary(mod.Charms != null && mod.Charms.HasPSugar, leftGround, endedDash);
             if (!Eligible())
             {
                 attempt.CancelManual();
+                controller.Cancel();
                 poseUntil = -1f;
                 return;
             }
@@ -277,6 +286,7 @@ namespace CupheadHallownest
             var outcome = attempt.Poll(Time.time, target.Found);
             if (outcome == ParryOutcome.Miss)
             {
+                controller.Cancel();
                 mod.ParryLog("MISS");
 #if ATHENA_VERIFICATION
                 AthenaProbe.ObserveParry(attemptId, "miss", phase, "", 0f);
@@ -293,6 +303,9 @@ namespace CupheadHallownest
         {
             string targetName = target.Entity.name;
             bool whetstone = false;
+            Vector3 contactPoint = target.Collider != null ? (Vector3)target.Collider.ClosestPoint(body.bounds.center) :
+                                   (target.Entity != null ? target.Entity.transform.position : hero.transform.position);
+
             if (target.Turret != null)
             {
                 AudioManager.Play("sfx_player_weapon_crackshot_turret_parry");
@@ -311,7 +324,7 @@ namespace CupheadHallownest
                 try
                 {
                     dispatched = InteractionBridge.HitCupheadContact(hero, target.Collider,
-                        target.Collider.ClosestPoint(body.bounds.center), mod.SuperContact, slapHits, hit, false);
+                        contactPoint, mod.SuperContact, slapHits, hit, false);
                 }
                 finally { DispatchingParryDamage = false; }
                 if (axe && dispatched)
@@ -328,6 +341,16 @@ namespace CupheadHallownest
                 motion.velocity = new Vector2(motion.velocity.x, ParryRules.BounceVelocity(mod.MotionScale));
             hero.ResetAirMoves();
 
+            if (whetstone)
+            {
+                CupheadParrySpark.SpawnWhetstoneSpark(contactPoint, mod.Atlas, mod.MotionScale);
+            }
+            else
+            {
+                CupheadParrySpark.SpawnSlapSpark(contactPoint, mod.Atlas, mod.MotionScale);
+            }
+
+            controller.CompleteWindow();
             AudioManager.Play("sfx_player_parry_slap_01");
             if (whetstone) AudioManager.Play("sfx_player_parry_axe_01");
             float before = mod.Super != null ? mod.Super.Meter : 0f;
