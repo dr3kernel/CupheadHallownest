@@ -158,6 +158,7 @@ namespace CupheadHallownest
             if (owner.cState == null || owner.cState.dead || owner.cState.transitioning ||
                 owner.cState.hazardDeath || owner.cState.hazardRespawning) { End(false); return; }
 
+            var activeMod = mod;
             try
             {
                 previousPosition = transform.position;
@@ -240,7 +241,6 @@ namespace CupheadHallownest
             }
             catch (Exception e)
             {
-                var activeMod = mod;
                 End(false);
                 activeMod?.Fail(e);
             }
@@ -655,6 +655,8 @@ namespace CupheadHallownest
             frames = null;
             contact.ProjectileId = 0;
             contact.ProjectileWeapon = null;
+            if (contact.Collider != null) contact.Collider.transform.localPosition = Vector3.zero;
+            contact.SetPayload(default);
             previousPosition = Vector3.zero;
             lastFixedTime = 0f;
             if (renderer != null)

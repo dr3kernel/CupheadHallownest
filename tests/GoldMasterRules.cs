@@ -59,12 +59,22 @@ static partial class AthenaRules
         Require(meter.Cards == 2, "a new profile receives its own meter");
         meter.Clear();
         Require(!meter.IsBound && meter.Cards == 0, "leaving gameplay can drop the profile and remove the HUD");
-        Require(CharmHealthRules.HealthBonus(2, false) == 2 &&
-                CharmHealthRules.HealthBonus(2, true) == 0 &&
+        Require(CharmHealthRules.HealthBonus(2, false, false) == 2 &&
+                CharmHealthRules.HealthBonus(2, true, false) == 0 &&
+                CharmHealthRules.HealthBonus(2, false, true) == 0 &&
                 CharmHealthRules.ClampMasks(7, 5) == 5 && CharmHealthRules.ClampMasks(0, 5) == 0,
-                "Heart bonuses do not undo Joni conversion and release clamps native mask snapshots");
+                "Heart bonuses respect Joni and Pantheon Shell, and release clamps mask snapshots");
         Require(CharmHealthRules.ProtectsContact(true, false) &&
                 !CharmHealthRules.ProtectsContact(true, true) && !CharmHealthRules.ProtectsContact(false, false),
                 "Smoke Bomb and Super II preserve native hazard respawn");
+        var hero = new object();
+        using (new OwnedHitScope<object, object>.Lease(hero, null, false))
+        {
+            using (new OwnedHitScope<object, object>.Lease(null, null, false))
+                Require(!OwnedHitScope<object, object>.Matches(hero, null),
+                    "nested environmental damage can temporarily clear contact protection");
+            Require(OwnedHitScope<object, object>.Matches(hero, null),
+                    "nested hazard unwinding restores only the original contact scope");
+        }
     }
 }

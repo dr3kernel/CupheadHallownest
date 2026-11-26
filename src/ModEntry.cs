@@ -228,7 +228,9 @@ namespace CupheadHallownest
                 var current = HeroController.SilentInstance;
                 if (current == null || (Gameplay != null && !Gameplay(current)))
                 {
-                    Meter.Clear();
+                    // A scene may temporarily have no HeroController although the
+                    // same PlayerData will be rebound in the next room.
+                    if (current != null) Meter.Clear();
                     DisableMode("left gameplay");
                     return;
                 }
@@ -423,12 +425,19 @@ namespace CupheadHallownest
 
         private void OnApplicationPause(bool paused)
         {
-            if (paused) { Parry?.CancelHitStop(); Host?.RestoreGravity(); }
+            if (paused) SuspendApplicationMode();
         }
 
         private void OnApplicationFocus(bool focused)
         {
-            if (!focused) { Parry?.CancelHitStop(); Host?.RestoreGravity(); }
+            if (!focused) SuspendApplicationMode();
+        }
+
+        private void SuspendApplicationMode()
+        {
+            Parry?.CancelHitStop();
+            Host?.RestoreGravity();
+            Weapons?.Suspend();
         }
 
         private void OnApplicationQuit()
@@ -441,6 +450,7 @@ namespace CupheadHallownest
         {
             ready = false;
             DisableMode("plugin unload");
+            Meter.Clear();
             if (harmony != null) harmony.UnpatchSelf();
             if (Pool != null) { Pool.Dispose(); Pool = null; }
             Effects?.Dispose();

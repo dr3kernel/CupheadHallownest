@@ -103,7 +103,8 @@ namespace CupheadHallownest
         }
 
         private int DesiredHealthBonus(PlayerData profile) =>
-            CharmHealthRules.HealthBonus(HasTwinHeart ? 2 : HasHeart ? 1 : 0, profile.GetBool("equippedCharm_27"));
+            CharmHealthRules.HealthBonus(HasTwinHeart ? 2 : HasHeart ? 1 : 0,
+                profile.GetBool("equippedCharm_27"), BossSequenceController.BoundShell);
 
         private static void ApplyHealthDelta(PlayerData profile, int delta)
         {

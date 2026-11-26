@@ -47,8 +47,8 @@ namespace CupheadHallownest
 
     internal static class CharmHealthRules
     {
-        internal static int HealthBonus(int requestedBonus, bool nativeBlueConversion) =>
-            nativeBlueConversion ? 0 : requestedBonus;
+        internal static int HealthBonus(int requestedBonus, bool nativeBlueConversion, bool shellBinding) =>
+            nativeBlueConversion || shellBinding ? 0 : requestedBonus;
 
         internal static int ClampMasks(int current, int maximum) => Math.Min(current, maximum);
 

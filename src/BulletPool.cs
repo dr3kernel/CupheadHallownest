@@ -201,19 +201,27 @@ namespace CupheadHallownest
             active.Add(fx);
             if (active.Count > PeakActive) PeakActive = active.Count;
 
-            fx.transform.position = pos;
-            fx.transform.rotation = Quaternion.Euler(0, 0, angle);
-            fx.gameObject.SetActive(true);
-            fx.Activate(fxFrames, scale, worldSize, impact, unscaled, origin == "projectile", parry, attachment, attachmentOrder);
-            if (parry == ParryEffectKind.Aura)
+            try
             {
-                if (attachmentOrder == 1) auraA = fx;
-                else auraB = fx;
-            }
+                fx.transform.position = pos;
+                fx.transform.rotation = Quaternion.Euler(0, 0, angle);
+                fx.gameObject.SetActive(true);
+                fx.Activate(fxFrames, scale, worldSize, impact, unscaled, origin == "projectile", parry, attachment, attachmentOrder);
+                if (parry == ParryEffectKind.Aura)
+                {
+                    if (attachmentOrder == 1) auraA = fx;
+                    else auraB = fx;
+                }
 #if ATHENA_VERIFICATION
-            AthenaProbe.ObserveOriginEffect(origin, fxFrames[0], pos, worldSize);
+                AthenaProbe.ObserveOriginEffect(origin, fxFrames[0], pos, worldSize);
 #endif
-            return true;
+                return true;
+            }
+            catch
+            {
+                Despawn(fx);
+                throw;
+            }
         }
 
         internal void UpdateParryAttachments()
