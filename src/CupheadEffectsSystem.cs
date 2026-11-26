@@ -49,12 +49,21 @@ namespace CupheadHallownest
 
         internal void ParryAura(CupheadAnimationSystem visual, ParryAuraVariant variant)
         {
-            var frames = variant == ParryAuraVariant.A ? auraA : variant == ParryAuraVariant.B ? auraB : null;
-            if (frames == null || visual == null || !visual.HasRenderer) return;
+            if (visual == null || !visual.HasRenderer) return;
             pool.DespawnParry(auraOnly: true);
+            if (!ParryArt.CanComposeAura(variant, auraA?.Length ?? 0, auraB?.Length ?? 0, pool.AvailableCount)) return;
+
+            // Unity's Time.time is constant across these activations in the same host frame.
+            if (!SpawnAuraLayer(visual, auraA, 1, "parry-aura-a") ||
+                !SpawnAuraLayer(visual, auraB, 2, "parry-aura-b"))
+                pool.DespawnParry(auraOnly: true);
+        }
+
+        private bool SpawnAuraLayer(CupheadAnimationSystem visual, Sprite[] frames, int order, string origin)
+        {
             float scale = visual.PixelScale * frames[0].pixelsPerUnit;
-            pool.Spawn(visual.ParryVisualCenter, frames, 0f, scale, atlas.SequenceExtent(frames) * scale,
-                false, false, "parry-aura", ParryEffectKind.Aura, visual);
+            return pool.Spawn(visual.ParryVisualCenter, frames, 0f, scale, atlas.SequenceExtent(frames) * scale,
+                false, false, origin, ParryEffectKind.Aura, visual, order);
         }
 
         internal void CancelParryEffects(bool auraOnly = false) => pool.DespawnParry(auraOnly);

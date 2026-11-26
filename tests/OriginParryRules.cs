@@ -46,7 +46,13 @@ static partial class AthenaRules
                 aura[1].GetString() == ParryArt.FrameName(ParryArt.AuraA, 1) &&
                 aura[2].GetString() == ParryArt.FrameName(ParryArt.AuraB, 0) &&
                 aura[3].GetString() == ParryArt.FrameName(ParryArt.AuraB, 1) &&
-                default(ParryAuraVariant) == ParryAuraVariant.Disabled, "aura candidates remain distinct and opt-in");
+                ParryArt.CanComposeAura(ParryAuraVariant.Composite, 2, 2, 2), "aura preserves two synchronized layers of two frames");
+        Require(!ParryArt.CanComposeAura(ParryAuraVariant.Disabled, 2, 2, 8) &&
+                !ParryArt.CanComposeAura(ParryAuraVariant.Composite, 2, 1, 8) &&
+                !ParryArt.CanComposeAura(ParryAuraVariant.Composite, 2, 2, 1) &&
+                ParryArt.CanComposeAura(ParryAuraVariant.A, 2, 2, 8) &&
+                ParryArt.CanComposeAura(ParryAuraVariant.B, 2, 2, 8),
+                "composition is atomic and honors the prior aura config values");
 
         using var prefab = Reference("PARRY_PREFAB_REFERENCE.json");
         var root = prefab.RootElement;

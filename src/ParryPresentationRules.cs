@@ -5,7 +5,7 @@ namespace CupheadHallownest
 {
     internal enum ParryGeometryProfile { OriginWithProgression, Compatibility, Original }
     internal enum ParryTargetKind { None, Marked, Turret, Whetstone, NativeHealth, NativeShroom, NativeHazard }
-    internal enum ParryAuraVariant { Disabled, A, B }
+    internal enum ParryAuraVariant { Disabled, A, B, Composite }
 
     internal static class ParryGeometry
     {
@@ -43,6 +43,9 @@ namespace CupheadHallownest
             prefix + (index + 1).ToString("0000", CultureInfo.InvariantCulture);
 
         internal static float Duration(int frames) => frames / (float)FramesPerSecond;
+
+        internal static bool CanComposeAura(ParryAuraVariant variant, int layerAFrames, int layerBFrames, int slots) =>
+            variant != ParryAuraVariant.Disabled && layerAFrames == AuraFrames && layerBFrames == AuraFrames && slots >= 2;
 
         internal static bool CompatiblePair(float baseWidth, float baseHeight, float basePivotX, float basePivotY,
                                             float basePpu, float pinkWidth, float pinkHeight, float pinkPivotX,

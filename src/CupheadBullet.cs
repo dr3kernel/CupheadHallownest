@@ -673,6 +673,7 @@ namespace CupheadHallownest
         private float duration;
         private bool realClock;
         private CupheadAnimationSystem attachment;
+        private int attachmentOrder;
         internal ParryEffectKind ParryKind { get; private set; }
 
         internal void InitComponent(SpriteRenderer renderer)
@@ -688,11 +689,12 @@ namespace CupheadHallownest
 #endif
 
         internal void Activate(Sprite[] fxFrames, float scale, float worldSize, bool impact, bool unscaled, bool projectile,
-                               ParryEffectKind parry, CupheadAnimationSystem visual)
+                               ParryEffectKind parry, CupheadAnimationSystem visual, int order)
         {
             frames = fxFrames;
             ParryKind = parry;
             attachment = visual;
+            attachmentOrder = order;
             if (attachment != null) FollowAttachment();
             realClock = unscaled;
             birth = realClock ? Time.unscaledTime : Time.time;
@@ -722,6 +724,7 @@ namespace CupheadHallownest
         {
             frames = null;
             attachment = null;
+            attachmentOrder = 0;
             ParryKind = ParryEffectKind.None;
             if (sr != null)
             {
@@ -732,7 +735,7 @@ namespace CupheadHallownest
             }
         }
 
-        private void LateUpdate()
+        internal void FollowAttachment()
         {
             if (attachment == null) return;
             if (!attachment.HasRenderer)
@@ -740,15 +743,10 @@ namespace CupheadHallownest
                 VisualFXPool.Instance?.Despawn(this);
                 return;
             }
-            FollowAttachment();
-        }
-
-        private void FollowAttachment()
-        {
             transform.position = attachment.ParryVisualCenter;
             sr.flipX = !attachment.FacingRight;
             sr.sortingLayerID = attachment.SortingLayerId;
-            sr.sortingOrder = attachment.SortingOrder + 1;
+            sr.sortingOrder = attachment.SortingOrder + attachmentOrder;
         }
 
         private void Update()

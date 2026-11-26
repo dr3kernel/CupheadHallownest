@@ -138,6 +138,9 @@ namespace CupheadHallownest
         private readonly GameObject poolRoot;
         private readonly Queue<VisualFX> available = new Queue<VisualFX>();
         private readonly HashSet<VisualFX> active = new HashSet<VisualFX>();
+        private VisualFX auraA, auraB;
+
+        internal int AvailableCount => available.Count;
 
         private const int Capacity = 128;
         private readonly VisualFX[] recycle = new VisualFX[Capacity];
@@ -175,11 +178,11 @@ namespace CupheadHallownest
             return fx;
         }
 
-        internal void Spawn(Vector3 pos, Sprite[] fxFrames, float angle, float scale, float worldSize, bool impact,
+        internal bool Spawn(Vector3 pos, Sprite[] fxFrames, float angle, float scale, float worldSize, bool impact,
                             bool unscaled, string origin, ParryEffectKind parry = ParryEffectKind.None,
-                            CupheadAnimationSystem attachment = null)
+                            CupheadAnimationSystem attachment = null, int attachmentOrder = 1)
         {
-            if (fxFrames == null || fxFrames.Length == 0) return;
+            if (fxFrames == null || fxFrames.Length == 0) return false;
 
             VisualFX fx = null;
             while (available.Count > 0 && fx == null)
@@ -190,7 +193,7 @@ namespace CupheadHallownest
             if (fx == null)
             {
                 SaturationCount++;
-                return;
+                return false;
             }
 
             active.Add(fx);
@@ -199,10 +202,22 @@ namespace CupheadHallownest
             fx.transform.position = pos;
             fx.transform.rotation = Quaternion.Euler(0, 0, angle);
             fx.gameObject.SetActive(true);
-            fx.Activate(fxFrames, scale, worldSize, impact, unscaled, origin == "projectile", parry, attachment);
+            fx.Activate(fxFrames, scale, worldSize, impact, unscaled, origin == "projectile", parry, attachment, attachmentOrder);
+            if (parry == ParryEffectKind.Aura)
+            {
+                if (attachmentOrder == 1) auraA = fx;
+                else auraB = fx;
+            }
 #if ATHENA_VERIFICATION
             AthenaProbe.ObserveOriginEffect(origin, fxFrames[0], pos, worldSize);
 #endif
+            return true;
+        }
+
+        internal void UpdateParryAttachments()
+        {
+            if (auraA != null) auraA.FollowAttachment();
+            if (auraB != null) auraB.FollowAttachment();
         }
 
         internal void Despawn(VisualFX fx)
@@ -211,6 +226,8 @@ namespace CupheadHallownest
             if (active.Remove(fx))
             {
                 ReturnedCount++;
+                if (auraA == fx) auraA = null;
+                if (auraB == fx) auraB = null;
                 fx.gameObject.SetActive(false);
                 fx.Release();
                 fx.transform.SetParent(poolRoot.transform, false);
