@@ -132,7 +132,7 @@ namespace CupheadHallownest
 
         public void PlayCustomState(string customClipName, bool repeats)
         {
-            if (parryFrame.Frozen) return;
+            if (parryFrame.Frozen || !HasRenderer) return;
             ResetEmission();
             customStateActive = true;
             customStateName = customClipName;
@@ -145,7 +145,7 @@ namespace CupheadHallownest
             ResetEmission();
             customStateActive = false;
             customStateName = "";
-            SetState("idle", true, true);
+            if (HasRenderer) SetState("idle", true, true);
         }
 
         private static bool RunState(string name)
