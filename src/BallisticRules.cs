@@ -14,6 +14,21 @@ namespace CupheadHallownest
         internal const float CrackshotCometPixelsPerSecond = 1600f;
         internal const int CrackshotCometDamage = 3;
 
+        // Reuse the port's existing EX budgets and Crackshot cadence for the new behaviors.
+        internal const float ChargeExRadius = 0.75f;
+        internal const float ChargeExExtent = 1.40f;
+        internal const float CrackshotCadence = 0.28f;
+        internal const int TurretShots = 6;
+
+        internal static float OrbitAngle(float initialAngle, float age, float speed, float range) =>
+            initialAngle + age * speed / range * (float)(2 * Math.PI);
+
+        internal static int TurretDamageRemaining(int budget, int shotsRemaining) =>
+            budget * shotsRemaining / TurretShots;
+
+        internal static bool SuperPulseDue(bool executing, int pulses, int limit, float elapsed, float interval) =>
+            executing && pulses < limit && elapsed >= pulses * interval;
+
         // Preserve the acceleration implicit in the old 50 Hz coefficients.
         internal static float LobberAcceleration(float scale) => -38f * 50f * scale;
         internal static float TwistUpAcceleration(float scale, float ramp) => 28f * 50f * scale * (ramp > 0f ? ramp : 1f);

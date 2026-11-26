@@ -1,45 +1,41 @@
-# WEAPON FIDELITY MATRIX — CUPHEADHALLOWNEST V1.4
-**Comparação Direta:** Cuphead v1.3.4 + DLC vs CupheadHallownest v1.4-STABLE  
-**Referência Balística Descompilada:** `WeaponProperties.cs`, `LevelPlayerWeaponManager.cs`  
+# Matriz de armas — Athena Omega
 
----
+Valores de configuração em `ModEntry.cs`, `BallisticRules.cs`, `CupheadBullet.cs` e `SuperManager.cs`. A velocidade das armas usa o fator configurável `k = UnitsPerPixel` (padrão 1/55). Dano é o valor base do port antes das regras nativas. Cadência é o intervalo programado entre disparos. As medidas de jogo, a origem dos coeficientes e as diferenças para o original constam em [Athena Omega — referências](ATHENA_OMEGA_REFERENCIAS.md).
 
-## 1. MATRIZ DE ARMAS PRIMÁRIAS
+## Disparos normais
 
-| Arma | Velocidade (Cuphead) | Velocidade (HK un/s) | Dano Base | Intervalo (s) | Cadência (tiros/s) | Alcance (un) | Dispersão / Comportamento |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **Peashooter** | 2250 px/s | 40.9 un/s | 4.0 | 0.110s | 9.09 | 25.0 | Linear direto, 1 projétil azul reto. |
-| **Spread** | 2250 px/s | 40.9 un/s | 1.2 x 5 | 0.130s | 7.69 | 6.8 | Cone piramidal de 5 projéteis vermelhos, alcance curto. |
-| **Chaser** | 1000 px/s | 18.2 un/s | 2.8 | 0.150s | 6.67 | 22.0 | Projéteis verdes teleguiados ao alvo mais próximo. |
-| **Roundabout** | 1400 px/s | 25.5 un/s | 8.5 | 0.250s | 4.00 | 30.0 | Bumerangue azul celeste: avança, desacelera e retorna com dano aumentado. |
-| **Lobber** | 1200 px/s | 21.8 un/s | 11.6 | 0.330s | 3.03 | 20.0 | Balística parabólica pesada (gravidade 3600 px/s²), quica no chão. |
-| **Charge** | 2500 px/s | 45.5 un/s | 6.0 / 46.0 | 0.20s / 1.0s | Variável | 35.0 | Tiro não carregado (6 de dano) ou carga completa em 1.0s (46 de dano maciço). |
-| **Crackshot** | 1500 px/s | 27.3 un/s | 3.5 / 7.0 | 0.180s | 5.56 | 24.0 | Disparo reto que se estilhaça em estilhaço teleguiado se errar o alvo direto. |
-| **Converge** | 2200 px/s | 40.0 un/s | 3.2 x 3 | 0.160s | 6.25 | 28.0 | Três feixes elétricos penetrantes em leque (alinháveis mirando). |
-| **Twist-Up** | 1300 px/s | 23.6 un/s | 4.2 x 3 | 0.140s | 7.14 | 22.0 | Tornado ascendente curvado para cima em espiral contínua. |
+| Arma | Velocidade inicial | Dano por projétil | Intervalo programado | Alcance e comportamento |
+| --- | ---: | ---: | ---: | --- |
+| Peashooter | 2250 × k | 4 | 0,11 s | 30 un, projétil único, raio 0,35 un e arte com extensão de 1,25 un. |
+| Spread | 2250 × k × fator | 2 | 0,18 s | Cinco projéteis a intervalos de 15°. Alcance `(375 - 20 × índice absoluto) × k`. Fatores de velocidade 1, 0,5 e 0,75. |
+| Chaser | (1000 ± 100) × k | 3 | 0,15 s | Um projétil teleguiado. Alcance de 2,5 s à velocidade inicial. |
+| Roundabout | 1400 × k | 5 | 0,20 s | 30 un de percurso; inverte em um dos quatro limiares da base e aumenta a velocidade de volta em 1,6×. |
+| Lobber | 1200 × k | 7 | 0,35 s | 30 un, gravidade `-38 × 50 × k`, até dois quiques. |
+| Charge | 1050 × k ou 1300 × k | 4 ou 28 | 0,25 s | 30 un. Soltar o botão dispara. Carga completa a partir de 1 s. |
+| Crackshot | 1050 × k | 5, depois 3 | 0,28 s | 30 un. Sem contato antes de 350 × k, troca para cometa, com arte própria e velocidade de 1600 × k. |
+| Converge | 1800 × k | 2 | 0,22 s | Três disparos perfurantes, a 0° e ±25°, alcance máximo de 30 un. |
+| Twist-Up | 630/819/945 × k | 2 | 0,20 s | Três trajetórias ascendentes, com aceleração `28 × 50 × k × rampa` e alcance de 30 un. |
 
----
+## EX e orçamento de dano
 
-## 2. MATRIZ DE ATAQUES ESPECIAIS (EX) — CUSTO: 1 CARTA (20% SUPER METER)
+| Arma | Comportamento no port | Dano configurado |
+| --- | --- | ---: |
+| Peashooter | Mega Peashot, até cinco contatos por projétil | 25 por contato |
+| Spread | Oito projéteis radiais | 6 por projétil |
+| Chaser | Quatro orbes orbitam o herói; uma nova ativação lança os orbes anteriores em homing | 7 por orbe |
+| Roundabout | Bumerangue de maior raio com retorno, 7 contatos na ida e até 5 na volta | 25 por contato |
+| Lobber | Orbe pesado com um quique | 36 no contato |
+| Charge | Radial Barrage, pulso único ao redor do personagem, com alcance de 0,75 un e linha de visão até o alvo | 26 por entidade |
+| Crackshot | P. Turret, deslocamento de implantação, até seis disparos enquanto houver alvo e lançamento por Parry | Orçamento de 30 no conjunto dos disparos e lançamento, 5 por disparo |
+| Converge | Três feixes a 0° e ±15°, até três contatos por feixe | 9 por contato |
+| Twist-Up | Tornado ascendente com aceleração | 25 no contato |
 
-| Arma | Nome do Ataque EX | Dano Total | Comportamento Balístico / Físico | Áudio Autêntico |
-| :--- | :--- | :---: | :--- | :--- |
-| **Peashooter** | Mega Blast | 25 | Grande cometa azul penetrante que atravessa múltiplos inimigos. | `sfx_player_weapon_peashoot_ex` |
-| **Spread** | Eight Way | 32 (4 x 8) | Explosão radial omnidirecional de 8 agulhas gigantes em 360 graus. | `sfx_player_weapon_spread_ex` |
-| **Chaser** | Chaos Orbit | 28 (7 x 4) | 4 orbes verdes protetores orbitam o jogador e disparam contra ameaças. | `sfx_player_weapon_chaser_ex` |
-| **Roundabout** | Jumbo Revolve | 35 | Lâmina gigante giratória que permanece cortando no lugar por 2.5 segundos. | `sfx_player_weapon_roundabout_ex` |
-| **Lobber** | Kablooey | 30 | Orbe explosivo gigante que detona em área ao colidir. | `sfx_player_weapon_bounce_ex` |
-| **Charge** | Rad Barrel | 28 | Explosão instantânea de calor em anel circular ao redor do Xicrinho. | `sfx_player_weapon_charge_ex` |
-| **Crackshot** | P-Splitter | 30 | Projétil que para no ar e atira automaticamente estilhaços teleguiados. | `sfx_player_weapon_crackshot_ex` |
-| **Converge** | Electro Shock | 36 | Raio elétrico de tela inteira que atinge todos os inimigos alinhados. | `sfx_player_weapon_converge_ex` |
-| **Twist-Up** | Cyclone | 34 | Tornado violento que sobe sugando e dilacerando alvos aéreos. | `sfx_player_weapon_twistup_ex` |
+O limite comum de 6 s, o período da órbita calculado da razão alcance/velocidade, o raio derivado do colisor do herói e a divisão inteira do dano da torre são escolhas do port. Roundabout guarda contatos separadamente para ida e volta. Os demais projéteis usam o histórico de cada instância. Os contratos nativos ainda podem recusar um golpe.
 
----
+## Super Arts
 
-## 3. MATRIZ DE SUPER ARTS — CUSTO: 5 CARTAS (100% SUPER METER)
-
-| Super Art | Duração | Dano Total | Mecânica & Efeitos | Áudio Autêntico |
-| :--- | :---: | :---: | :--- | :--- |
-| **Super I: Energy Beam** | 1.20s | 80 (10 ticks x 8) | Feixe horizontal massivo disparado da cabeça, empurrando o jogador para trás. | `sfx_player_super_beam_start_01`, `firing_loop`, `milk_explosion` |
-| **Super II: Invincibility** | 4.80s | 0 | Imunidade dourada absoluta contra todo dano, mantendo mobilidade e ataque normais. | `sfx_player_super_invincibility` |
-| **Super III: Giant Ghost** | 3.50s | 90 (15 ticks x 6) | O corpo do Xicrinho projeta um fantasma gigante giratório que golpeia tudo ao redor. | `sfx_player_super_ghost_base`, `voice_01` |
+| Super | Duração programada | Contrato no port |
+| --- | ---: | --- |
+| Energy Beam | 1,20 s | Até 12 pulsos espaçados em 0,10 s, com dano 14 por entidade/pulso. O traçado para no terreno sólido. |
+| Invincibility | 4,80 s | Restringe o bloqueio ao fluxo de dano do herói que o patch cobre. Morte, saída de cena e desativação encerram a execução. |
+| Giant Ghost | 3,50 s | Até 14 pulsos espaçados em 0,25 s, raio de 3,2 un, dano 6 por entidade/pulso e linha de visão. |

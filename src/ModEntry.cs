@@ -382,7 +382,7 @@ namespace CupheadHallownest
                     break;
 
                 case Weapon.Crackshot:
-                    cadence = 0.28f;
+                    cadence = BallisticRules.CrackshotCadence;
                     CupheadBullet.Spawn(this, h, pos, dir, 5, 1050f * k, 30f, false, "Crackshot", false,
                         BallisticRules.CrackshotSplitPixels * k, BallisticRules.CrackshotCometPixelsPerSecond * k);
                     break;
@@ -439,7 +439,8 @@ namespace CupheadHallownest
                 h.cState.focusing || h.cState.superDashing || Super == null) return;
 
             var collider = h.GetComponent<Collider2D>();
-            if (collider == null || !Super.ConsumeEXCard()) return;
+            int required = weapon == Weapon.Spread ? 8 : weapon == Weapon.Chaser ? 4 : weapon == Weapon.Converge ? 3 : 1;
+            if (collider == null || Pool == null || !Pool.HasCapacity(required) || !Super.CanUseEX()) return;
 
             bool ducking = h.cState.onGround && h.vertical_input < -0.5f;
             Vector2 dir = Aim(h);
@@ -458,8 +459,7 @@ namespace CupheadHallownest
             }
 
             float k = MotionScale;
-            AudioManager.PlayEX(weapon.ToString());
-
+            int activeBefore = Pool.ActiveCount;
             switch (weapon)
             {
                 case Weapon.Spread:
@@ -473,13 +473,14 @@ namespace CupheadHallownest
                     break;
 
                 case Weapon.Chaser:
-                    // Chaser EX: 4 homing projectiles radiating outward
+                    // Launch the previous orbit before placing its replacement.
+                    Pool.ReleaseChaserOrbit(h);
+                    float baseAngle = Mathf.Atan2(dir.y, dir.x);
                     for (int i = 0; i < 4; i++)
                     {
-                        float baseAngle = Mathf.Atan2(dir.y, dir.x);
                         float angle = baseAngle + (i * 90f * Mathf.Deg2Rad);
                         Vector2 swirlDir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-                        CupheadBullet.Spawn(this, h, pos, swirlDir, 7, 1300f * k, 25f, true, "Chaser", true);
+                        CupheadBullet.Spawn(this, h, collider.bounds.center, swirlDir, 7, 1300f * k, 25f, false, "Chaser", true);
                     }
                     break;
 
@@ -494,21 +495,23 @@ namespace CupheadHallownest
                     break;
 
                 case Weapon.Charge:
-                    // Charge EX: Radical Charge explosive burst
-                    CupheadBullet.Spawn(this, h, pos, dir, 26, 1400f * k, 25f, false, "ChargeFull", true);
+                    // Radial Barrage applies once around the hero.
+                    CupheadBullet.Spawn(this, h, collider.bounds.center, dir, 26, 0f, BallisticRules.ChargeExRadius,
+                        false, "ChargeFull", true);
                     break;
 
                 case Weapon.Crackshot:
-                    // Crackshot EX: P-Cutter heavy projectile
-                    CupheadBullet.Spawn(this, h, pos, dir, 30, 950f * k, 25f, false, "Crackshot", true);
+                    // The P. Turret deploys, then fires separately from its anchored position.
+                    CupheadBullet.Spawn(this, h, pos, dir, 30, 950f * k, 25f, false, "Crackshot", true,
+                        BallisticRules.CrackshotSplitPixels * k, BallisticRules.CrackshotCometPixelsPerSecond * k);
                     break;
 
                 case Weapon.Converge:
                     // Converge EX: 3 large electro-bolts in wide formation
                     for (int i = -1; i <= 1; i++)
                     {
-                        float baseAngle = Mathf.Atan2(dir.y, dir.x);
-                        float angle = baseAngle + (i * 15f * Mathf.Deg2Rad);
+                        float boltAngle = Mathf.Atan2(dir.y, dir.x);
+                        float angle = boltAngle + (i * 15f * Mathf.Deg2Rad);
                         Vector2 boltDir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
                         CupheadBullet.Spawn(this, h, pos, boltDir, 9, 1600f * k, 28f, false, "Converge", true);
                     }
@@ -526,6 +529,8 @@ namespace CupheadHallownest
                     break;
             }
 
+            if (Pool.ActiveCount == activeBefore || !Super.ConsumeEXCard()) return;
+            AudioManager.PlayEX(WeaponNames[(int)weapon]);
             if (EnableDiagnostics.Value) Logger.LogInfo("CH_EX_TRIGGERED weapon=" + weapon + " cardsRemaining=" + Super.Cards);
         }
 

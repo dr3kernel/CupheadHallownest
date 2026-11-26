@@ -168,7 +168,7 @@ namespace CupheadHallownest
                 switch (executingSuper)
                 {
                     case SuperType.SuperI_EnergyBeam:
-                        if (pulses < 12 && elapsed >= pulses * 0.10f)
+                        while (BallisticRules.SuperPulseDue(isExecutingSuper, pulses, 12, elapsed, 0.10f))
                         {
                             pulses++;
                             Vector2 origin = hero.transform.position + new Vector3(beamDirection.x * 0.5f, 0.2f, 0f);
@@ -184,12 +184,12 @@ namespace CupheadHallownest
                         if (elapsed >= 4.8f) CancelSuper("completed");
                         break;
                     case SuperType.SuperIII_GiantGhost:
-                        if (pulses < 14 && elapsed >= pulses * 0.25f)
+                        while (BallisticRules.SuperPulseDue(isExecutingSuper, pulses, 14, elapsed, 0.25f))
                         {
                             pulses++;
                             FireGhostTick(hero, hero.transform.position, mod.SuperContact, pulseHits, this);
                         }
-                        if (elapsed >= 3.5f) CancelSuper("completed");
+                        if (isExecutingSuper && elapsed >= 3.5f) CancelSuper("completed");
                         break;
                 }
                 elapsed += Time.fixedDeltaTime;

@@ -49,6 +49,29 @@ namespace CupheadHallownest
             return bullet;
         }
 
+        internal bool HasCapacity(int count) => available.Count >= count;
+
+        internal void ReleaseChaserOrbit(HeroController hero)
+        {
+            foreach (var bullet in active)
+                if (bullet != null) bullet.ReleaseOrbit(hero);
+        }
+
+        internal CupheadBullet FindParryTurret(HeroController hero, Vector2 center, float maxDistanceSquared)
+        {
+            CupheadBullet closest = null;
+            foreach (var bullet in active)
+            {
+                if (bullet == null || !bullet.CanParryTurret(hero)) continue;
+                Vector2 point = bullet.transform.position;
+                float distanceSquared = (point - center).sqrMagnitude;
+                if (distanceSquared >= maxDistanceSquared || !InteractionBridge.HasLineOfSight(center, point)) continue;
+                closest = bullet;
+                maxDistanceSquared = distanceSquared;
+            }
+            return closest;
+        }
+
         internal CupheadBullet Spawn()
         {
             CupheadBullet bullet = null;

@@ -37,6 +37,8 @@ namespace CupheadHallownest
         private struct Target
         {
             internal Collider2D Collider;
+            internal CupheadBullet Turret;
+            internal bool Found => Collider != null || Turret != null;
             internal GameObject Entity;
             internal BounceShroom Shroom;
             internal bool ConsumableProjectile;
@@ -102,7 +104,7 @@ namespace CupheadHallownest
 
             bool nativeJump = CanWallJump(hero) || CanJump(hero);
             bool doubleJump = !nativeJump && pressed && CanDoubleJump(hero);
-            bool target = !nativeJump && (!pressed || doubleJump) && FindParryTarget().Collider != null;
+            bool target = !nativeJump && (!pressed || doubleJump) && FindParryTarget().Found;
             if (!ParryRules.ShouldStart(pressed, sugar, target, nativeJump, doubleJump)) return false;
 
             attempt.Open(Time.time);
@@ -144,7 +146,7 @@ namespace CupheadHallownest
                 return;
             }
             var target = FindParryTarget();
-            var outcome = attempt.Poll(Time.time, target.Collider != null);
+            var outcome = attempt.Poll(Time.time, target.Found);
             if (outcome == ParryOutcome.Miss)
             {
                 mod.ParryLog("MISS");
@@ -170,7 +172,11 @@ namespace CupheadHallownest
             AudioManager.Play("sfx_player_parry_power_increment_p1");
 
             string targetName = target.Entity.name;
-            if (target.Shroom == null)
+            if (target.Turret != null)
+            {
+                target.Turret.LaunchTurret(ModEntry.Aim(hero));
+            }
+            else if (target.Shroom == null)
             {
                 slapHits.Clear();
                 int damage = mod.Charms != null ? mod.Charms.ParryDamage : 8;
@@ -229,7 +235,8 @@ namespace CupheadHallownest
                                            hazard.hazardType == (int)GlobalEnums.HazardType.NON_HAZARD
                 };
             }
-            return best;
+            var turret = mod.Pool?.FindParryTurret(hero, center, bestDist);
+            return turret == null ? best : new Target { Entity = turret.gameObject, Turret = turret };
         }
     }
 }

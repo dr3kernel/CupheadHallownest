@@ -127,7 +127,11 @@ namespace CupheadHallownest
 
         internal static bool HasLineOfSight(Vector2 start, Collider2D target)
         {
-            Vector2 point = target.ClosestPoint(start);
+            return HasLineOfSight(start, target.ClosestPoint(start));
+        }
+
+        internal static bool HasLineOfSight(Vector2 start, Vector2 point)
+        {
             Vector2 offset = point - start;
             float distance = offset.magnitude;
             if (distance <= 0.02f) return true;

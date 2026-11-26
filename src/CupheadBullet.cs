@@ -19,6 +19,12 @@ namespace CupheadHallownest
         private bool done, homing, isEX;
         private string weaponName;
         private HealthManager tracked;
+        private Collider2D orbitBody;
+        private float orbitAngle;
+        private int turretShotsRemaining;
+        private float nextTurretShot;
+        private bool TurretDeploying => isEX && weaponName == "Crackshot" && !altered;
+        private bool TurretAnchored => isEX && weaponName == "Crackshot" && altered && !homing;
         private SpriteRenderer renderer;
         private Sprite[] frames;
         private float born;
@@ -36,12 +42,13 @@ namespace CupheadHallownest
 
         internal void SetContact(AttackContact value) { contact = value; }
 
-        internal static void Spawn(ModEntry mod, HeroController owner, Vector3 pos, Vector2 direction, int damage, float speed, float range, bool homing, string weaponName, bool isEX = false, float optionA = 0f, float optionB = 0f)
+        internal static bool Spawn(ModEntry mod, HeroController owner, Vector3 pos, Vector2 direction, int damage, float speed, float range, bool homing, string weaponName, bool isEX = false, float optionA = 0f, float optionB = 0f)
         {
             var bullet = BulletPool.Instance != null ? BulletPool.Instance.Spawn() : null;
-            if (bullet == null) return;
+            if (bullet == null) return false;
 
             bullet.Init(mod, owner, pos, direction, damage, speed, range, homing, weaponName, isEX, optionA, optionB);
+            return true;
         }
 
         private void Awake()
@@ -68,6 +75,9 @@ namespace CupheadHallownest
             travel = 0f;
             born = Time.time;
             tracked = null;
+            orbitBody = ex && wName == "Chaser" ? owner.GetComponent<Collider2D>() : null;
+            orbitAngle = Mathf.Atan2(direction.y, direction.x);
+            turretShotsRemaining = ex && wName == "Crackshot" ? BallisticRules.TurretShots : 0;
             bounces = wName == "Lobber" ? (ex ? 1 : 2) : 0;
             impacts.Clear();
             pierceCount = ex ? (wName == "Peashooter" ? 5 : wName == "Roundabout" ? 7 : wName == "Converge" ? 3 : 1)
@@ -78,14 +88,14 @@ namespace CupheadHallownest
 
             radius = ex
                 ? ((wName == "Spread" || wName == "Chaser") ? 0.40f :
-                   (wName == "Lobber" || wName == "Roundabout") ? 0.65f : wName == "ChargeFull" ? 0.75f : 0.50f)
+                   (wName == "Lobber" || wName == "Roundabout") ? 0.65f : wName == "ChargeFull" ? BallisticRules.ChargeExRadius : 0.50f)
                 : ((wName == "Spread" || wName == "Chaser") ? 0.28f :
                    wName == "ChargeFull" ? 0.50f : BallisticRules.PeashooterRadius);
 
             float size = ex
                 ? (wName == "Peashooter" ? 2.20f :
                   (wName == "Spread" || wName == "Chaser") ? 0.85f :
-                  (wName == "ChargeFull" || wName == "Lobber") ? 1.40f :
+                  wName == "ChargeFull" ? BallisticRules.ChargeExExtent : wName == "Lobber" ? 1.40f :
                   wName == "Converge" ? 3.00f : 1.50f)
                 : (wName == "Peashooter" ? BallisticRules.PeashooterExtent :
                   wName == "Spread" ? 0.50f :
@@ -101,6 +111,7 @@ namespace CupheadHallownest
             if (renderer != null)
             {
                 renderer.color = Color.white;
+                renderer.enabled = true;
                 var orig = owner.GetComponent<MeshRenderer>();
                 if (orig != null)
                 {
@@ -112,7 +123,8 @@ namespace CupheadHallownest
             contact.SetPayload(InteractionBridge.CreateHit(owner, damage, ex ? AttackTypes.Spell : AttackTypes.Nail, direction));
 
             float muzzleSize = ex ? ScaleSystem.MuzzleFlashEXWorldSize : ScaleSystem.MuzzleFlashWorldSize;
-            SpawnEffect(mod.Atlas.MuzzleFlash(wName), muzzleSize, false);
+            if (!ex || (wName != "ChargeFull" && wName != "CrackshotHoming"))
+                SpawnEffect(mod.Atlas.MuzzleFlash(wName), muzzleSize, false);
 
             initialDirection = direction;
             velocityVector = initialDirection * speed;
@@ -137,14 +149,36 @@ namespace CupheadHallownest
                 float age = Time.time - born;
                 if (age > 6f || remaining <= 0f) { End(); return; }
 
+                if (isEX && weaponName == "ChargeFull")
+                {
+                    Vector2 center = transform.position;
+                    HitArea(center, center, radius);
+                    SpawnEffect(frames, BallisticRules.ChargeExExtent, true);
+                    End(false);
+                    return;
+                }
+                if (orbitBody != null)
+                {
+                    TickOrbit(age);
+                    Animate();
+                    return;
+                }
+                if (TurretAnchored)
+                {
+                    TickTurret();
+                    if (!done) Animate();
+                    return;
+                }
+
                 float dt = Time.fixedDeltaTime;
-                bool stagePending = !altered && (weaponName == "Roundabout" || (weaponName == "Crackshot" && !isEX));
+                bool stagePending = !altered && (weaponName == "Roundabout" || weaponName == "Crackshot");
                 if (stagePending)
                 {
                     float first = BallisticRules.TimeToStage(speed, travel, optionA, dt);
                     if (first > 0f && !Sweep(direction * (speed * first), first, 0f, out _)) return;
                     if (travel + 0.0001f >= optionA) BeginSecondStage();
                     dt -= first;
+                    if (TurretAnchored) return;
                 }
 
                 while (dt > 0.000001f)
@@ -166,11 +200,7 @@ namespace CupheadHallownest
                     dt -= elapsed;
                 }
 
-                if (frames != null && frames.Length > 1 && renderer != null)
-                {
-                    int idx = (int)((Time.time - animationStart) * 24f) % frames.Length;
-                    if (renderer.sprite != frames[idx]) SetFrame(frames[idx]);
-                }
+                Animate();
             }
             catch (Exception e)
             {
@@ -179,11 +209,88 @@ namespace CupheadHallownest
             }
         }
 
+        private void Animate()
+        {
+            if (frames == null || frames.Length <= 1 || renderer == null) return;
+            int index = (int)((Time.time - animationStart) * 24f) % frames.Length;
+            if (renderer.sprite != frames[index]) SetFrame(frames[index]);
+        }
+
+        private void TickOrbit(float age)
+        {
+            Vector2 center = orbitBody.bounds.center;
+            var extents = orbitBody.bounds.extents;
+            float distance = Mathf.Max(extents.x, extents.y) + radius;
+            float angle = BallisticRules.OrbitAngle(orbitAngle, age, speed, remaining);
+            direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+            Vector2 point = center + distance * direction;
+            transform.position = new Vector3(point.x, point.y, transform.position.z);
+            bool clear = InteractionBridge.HasLineOfSight(center, point);
+            if (renderer != null) renderer.enabled = clear;
+            if (clear && HitArea(point, center, radius)) End();
+        }
+
+        internal void ReleaseOrbit(HeroController hero)
+        {
+            if (owner != hero || orbitBody == null) return;
+            orbitBody = null;
+            homing = true;
+            if (renderer != null && !renderer.enabled)
+                transform.position = hero.transform.position;
+            if (renderer != null) renderer.enabled = true;
+        }
+
+        internal bool CanParryTurret(HeroController hero) => owner == hero && !done && TurretAnchored;
+
+        internal void LaunchTurret(Vector2 heading)
+        {
+            homing = true;
+            damage = BallisticRules.TurretDamageRemaining(damage, turretShotsRemaining);
+            speed = optionB;
+            direction = heading.normalized;
+            PointArt(direction);
+            born = Time.time;
+        }
+
+        private void TickTurret()
+        {
+            if (Time.time < nextTurretShot) return;
+            Vector2 start = transform.position;
+            var target = FindHomingTarget(start, requireLineOfSight: true);
+            if (target == null) return;
+            Vector2 heading = ((Vector2)target.transform.position - start).normalized;
+            int nextBudget = BallisticRules.TurretDamageRemaining(damage, turretShotsRemaining - 1);
+            int shotDamage = BallisticRules.TurretDamageRemaining(damage, turretShotsRemaining) - nextBudget;
+            if (!Spawn(mod, owner, transform.position, heading, shotDamage, optionB, remaining, true, "CrackshotHoming", true))
+                return;
+            nextTurretShot = Time.time + BallisticRules.CrackshotCadence;
+            AudioManager.PlayEX("Crackshot");
+            if (--turretShotsRemaining == 0) End();
+        }
+
+        private bool HitArea(Vector2 center, Vector2 origin, float extent)
+        {
+            int count;
+            while ((count = Physics2D.OverlapCircleNonAlloc(center, extent, OverlapBuffer, BulletCollisionMask))
+                    == OverlapBuffer.Length)
+                Array.Resize(ref OverlapBuffer, OverlapBuffer.Length * 2);
+            for (int i = 0; i < count; i++)
+            {
+                var col = OverlapBuffer[i];
+                if (InteractionBridge.BelongsToHero(col, owner) || !InteractionBridge.HasLineOfSight(origin, col)) continue;
+                Vector2 point = col.ClosestPoint(center);
+                var hit = InteractionBridge.CreateHit(owner, damage, AttackTypes.Spell, (point - origin).normalized);
+                if (InteractionBridge.HitCupheadContact(owner, col, point, contact, impacts, hit, false) && orbitBody != null)
+                    return true;
+            }
+            return false;
+        }
+
         private float animationStart;
 
         private void SetAnimation(string key, float size)
         {
-            var animation = mod.Atlas.Projectile(key, isEX);
+            var animation = mod.Atlas.Projectile(key, isEX && key != "CrackshotHoming");
             if (animation == null || animation.Length == 0)
             {
                 if (!altered)
@@ -213,6 +320,10 @@ namespace CupheadHallownest
                 pierceCount = 5;
                 impacts.Clear();
                 if (!isEX) SetAnimation("RoundaboutReturn", 0.65f);
+            }
+            else if (isEX)
+            {
+                nextTurretShot = Time.time;
             }
             else
             {
@@ -258,7 +369,7 @@ namespace CupheadHallownest
                 var hit = CastBuffer[i];
                 var collider = hit.collider;
                 if (InteractionBridge.BelongsToHero(collider, owner)) continue;
-                if (InteractionBridge.HitCupheadContact(owner, collider, hit.centroid, contact, impacts, hitPayload, !isEX,
+                if (!TurretDeploying && InteractionBridge.HitCupheadContact(owner, collider, hit.centroid, contact, impacts, hitPayload, !isEX,
                         rapidProjectile: true) &&
                     --pierceCount <= 0)
                 {
@@ -291,9 +402,12 @@ namespace CupheadHallownest
                 return false;
             }
 
-            if (count == 0 && step > 0f)
+            if (count == 0 && !TurretDeploying)
             {
-                int overlapCount = Physics2D.OverlapCircleNonAlloc(start, radius, OverlapBuffer, BulletCollisionMask);
+                int overlapCount;
+                while ((overlapCount = Physics2D.OverlapCircleNonAlloc(start, radius, OverlapBuffer, BulletCollisionMask))
+                        == OverlapBuffer.Length)
+                    Array.Resize(ref OverlapBuffer, OverlapBuffer.Length * 2);
                 for (int j = 0; j < overlapCount; j++)
                 {
                     var col = OverlapBuffer[j];
@@ -351,23 +465,7 @@ namespace CupheadHallownest
             Vector2 start = transform.position;
             if (tracked == null || tracked.isDead || !tracked.gameObject.activeInHierarchy)
             {
-                tracked = null;
-                float best = 14f;
-                int count;
-                while ((count = Physics2D.OverlapCircleNonAlloc(start, 9f, OverlapBuffer, BulletCollisionMask))
-                        == OverlapBuffer.Length)
-                    Array.Resize(ref OverlapBuffer, OverlapBuffer.Length * 2);
-                for (int i = 0; i < count; i++)
-                {
-                    var c = OverlapBuffer[i];
-                    if (c == null) continue;
-                    var hm = c.GetComponentInParent<HealthManager>();
-                    if (hm != null && !hm.isDead && hm.gameObject.activeInHierarchy)
-                    {
-                        float d = (hm.transform.position - (Vector3)start).magnitude;
-                        if (d < best) { best = d; tracked = hm; }
-                    }
-                }
+                tracked = FindHomingTarget(start, requireLineOfSight: isEX && weaponName.StartsWith("Crackshot", StringComparison.Ordinal));
             }
 
             if (tracked != null)
@@ -376,6 +474,29 @@ namespace CupheadHallownest
                 direction = Vector2.MoveTowards(direction, targetDir, 8f * dt).normalized;
                 if (weaponName == "CrackshotHoming") PointArt(direction);
             }
+        }
+
+        private static HealthManager FindHomingTarget(Vector2 start, bool requireLineOfSight)
+        {
+            HealthManager closest = null;
+            float best = 14f * 14f;
+            int count;
+            while ((count = Physics2D.OverlapCircleNonAlloc(start, 9f, OverlapBuffer, BulletCollisionMask))
+                    == OverlapBuffer.Length)
+                Array.Resize(ref OverlapBuffer, OverlapBuffer.Length * 2);
+            for (int i = 0; i < count; i++)
+            {
+                var col = OverlapBuffer[i];
+                if (col == null) continue;
+                var health = col.GetComponentInParent<HealthManager>();
+                if (health == null || health.isDead || !health.gameObject.activeInHierarchy) continue;
+                float distance = ((Vector2)health.transform.position - start).sqrMagnitude;
+                if (distance >= best || (requireLineOfSight &&
+                    (health.IsInvincible || !InteractionBridge.HasLineOfSight(start, col)))) continue;
+                best = distance;
+                closest = health;
+            }
+            return closest;
         }
 
         private void SetFrame(Sprite frame)
@@ -405,7 +526,7 @@ namespace CupheadHallownest
             if (effect && mod != null && mod.Atlas != null)
             {
                 float impactSize = isEX ? ScaleSystem.ImpactExplosionEXWorldSize : ScaleSystem.ImpactSparkWorldSize;
-                SpawnEffect(mod.Atlas.ImpactEffect(weaponName, isEX), impactSize, true);
+                SpawnEffect(mod.Atlas.ImpactEffect(weaponName, isEX && weaponName != "CrackshotHoming"), impactSize, true);
                 AudioManager.PlayImpact(weaponName, isEX);
             }
 
