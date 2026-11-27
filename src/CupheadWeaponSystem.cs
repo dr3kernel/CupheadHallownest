@@ -123,7 +123,9 @@ namespace CupheadHallownest
             var collider = mod.Host.BodyCollider;
             var shot = Profile.EX;
             if (collider == null || mod.Pool == null || !mod.Pool.HasCapacity(shot.Count) || !mod.Super.CanUseEX()) return;
-            if (!mod.Visual.TryPrepareEmission(ModEntry.Aim(h), out Vector3 muzzle, out Vector2 dir)) return;
+            Vector2 requestedAim = weapon == Weapon.Converge ? Vector2.up : ModEntry.Aim(h);
+            if (!mod.Visual.TryPrepareEmission(requestedAim, out Vector3 muzzle, out Vector2 dir)) return;
+            if (weapon == Weapon.Converge) dir = Vector2.up;
 
             bool centered = weapon == Weapon.Spread || weapon == Weapon.Chaser || weapon == Weapon.Charge;
             Collider2D wall = null;
@@ -215,7 +217,11 @@ namespace CupheadHallownest
                     optionB = (ex ? WeaponProfiles.TurretProjectileSpeed : WeaponProfiles.CrackshotCometSpeed) * scale;
                     break;
                 case Weapon.Converge:
-                    if (!ex) aim = Rotate(aim, (lane - 1) * WeaponProfiles.ConvergeFanDegrees);
+                    if (!ex)
+                    {
+                        float outer = mod.IsAimLocked ? WeaponProfiles.ConvergeLockedFanDegrees : WeaponProfiles.ConvergeFanDegrees;
+                        aim = Rotate(aim, (lane - 1) * outer);
+                    }
                     break;
                 case Weapon.TwistUp:
                     if (!ex)
@@ -227,8 +233,8 @@ namespace CupheadHallownest
                     break;
             }
 
-            int damage = !ex && weapon == Weapon.Charge && mod.UseOriginalChargeDamage.Value
-                ? (int)shot.OriginalDamage : shot.HostDamage;
+            int damage = !ex && weapon == Weapon.Charge
+                ? WeaponProfiles.ChargeDamage(shot, chargeDuration, mod.UseOriginalChargeDamage.Value) : shot.HostDamage;
             var bullet = CupheadBullet.SpawnPooled(mod, hero, origin, aim, damage, speed, range, homing, art,
                 ex, optionA, optionB, wall, deferOrbit: ex && weapon == Weapon.Chaser);
             if (bullet == null) return false;

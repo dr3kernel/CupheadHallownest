@@ -426,9 +426,13 @@ namespace CupheadHallownest
                 speed *= BallisticRules.RoundaboutReturnMultiplier;
                 velocityVector = direction * speed;
                 PointArt(direction);
-                if (!isEX) pierceCount = 5;
+                if (!isEX)
+                {
+                    damage = WeaponProfiles.RoundaboutReturnHostDamage;
+                    pierceCount = 5;
+                    SetAnimation("RoundaboutReturn", 0.65f);
+                }
                 impacts.Clear();
-                if (!isEX) SetAnimation("RoundaboutReturn", 0.65f);
             }
             else if (isEX)
             {

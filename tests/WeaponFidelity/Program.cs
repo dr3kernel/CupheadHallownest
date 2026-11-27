@@ -52,11 +52,13 @@ namespace CupheadHallownest
             Run("partial volley rejection and exception roll back pool and EX card", VolleyRollback);
             Run("failed Chaser replacement leaves the existing orbit active", OrbitRollback);
             Run("Charge buffers release across cooldown and cancels at suspension", ChargeBuffer);
-            Run("source Charge damage uses the recovered full and weak stages", SourceCharge);
+            Run("source Charge uses the recovered weak, medium and full thresholds", SourceCharge);
             Run("held shots keep cadence phase without accumulating missed fire", HeldCadence);
             Run("Spread uses recovered cone and clips radial starts before terrain", SpreadShape);
             Run("Converge range follows the recovered 2000 pixels", ConvergeRange);
+            Run("Converge aim lock narrows the fan and EX follows the vertical axis", ConvergeAim);
             Run("Roundabout crosses turn threshold within a step at 50/120 Hz", RoundaboutStage);
+            Run("Roundabout return delivers calibrated damage through the native Nail contract", RoundaboutReturnDamage);
             Run("Crackshot emits a separate second-stage trace at 290 pixels", CrackshotStage);
             Run("Lobber basic and Twist-Up integrate at 50/120 Hz", FixedSteps);
             Run("Lobber EX has its timed fuse at normal scale without a range cut", LobberFuse);
@@ -140,7 +142,7 @@ namespace CupheadHallownest
                 if (weapon == "Spread" || weapon == "Converge")
                 {
                     Near(m.Trace[0].Direction.y, -m.Trace[count - 1].Direction.y, "symmetric outer shots");
-                    Check(m.Trace[0].Direction.y < -.35f && m.Trace[count / 2].Direction.y == 0f, "distinct fan lanes");
+                    Check(m.Trace[0].Direction.y < -.4f && m.Trace[count / 2].Direction.y == 0f, "distinct fan lanes");
                 }
                 Time.time = period - .001f;
                 m.Weapons.TryShoot(m.Hero);
@@ -262,13 +264,18 @@ namespace CupheadHallownest
         {
             var m = Fixture("Charge");
             m.UseOriginalChargeDamage.Value = true;
-            m.Weapons.HandleAttackInput(m.Hero, true);
-            m.Weapons.HandleAttackInput(m.Hero, false);
-            Time.time = 2f;
-            m.Weapons.HandleAttackInput(m.Hero, true);
-            Time.time = 3f;
-            m.Weapons.HandleAttackInput(m.Hero, false);
-            Check(m.Trace.Select(t => t.Damage).SequenceEqual(new[] { 6, 46 }), "source damages");
+            foreach (float elapsed in new[] { .399f, .40f, .999f, 1f })
+            {
+                // Use a zero-based clock so the test exercises the exact float threshold.
+                Time.time = 0f;
+                m.Weapons.Reset();
+                m.Weapons.HandleAttackInput(m.Hero, true);
+                Time.time = elapsed;
+                m.Weapons.HandleAttackInput(m.Hero, false);
+            }
+            Check(m.Trace.Select(t => t.Damage).SequenceEqual(new[] { 6, 20, 20, 46 }), "source damage tiers");
+            Check(m.Trace.Take(3).All(t => t.Weapon == "Charge") && m.Trace.Last().Weapon == "ChargeFull",
+                "the medium tier preserves the available compatible presentation");
         }
 
         private static void HeldCadence()
@@ -291,7 +298,7 @@ namespace CupheadHallownest
         {
             var m = Fixture("Spread");
             m.Weapons.TryShoot(m.Hero);
-            Near((float)Math.Atan2(m.Trace[0].Direction.y, m.Trace[0].Direction.x) * Mathf.Rad2Deg, -22.5f, "half cone");
+            Near((float)Math.Atan2(m.Trace[0].Direction.y, m.Trace[0].Direction.x) * Mathf.Rad2Deg, -30f, "outermost handoff ray");
             var wall = Target(0, .5f, true);
             Physics2D.Line = (start, end) => end.x > .5f ? new[] { Sample(wall, .5f) } : null;
             m.Weapons.TriggerEXShot(m.Hero);
@@ -306,6 +313,23 @@ namespace CupheadHallownest
             m.Weapons.TryShoot(m.Hero);
             Check(m.Trace.Count == 3, "three converging shots");
             foreach (var sample in m.Trace) Near(sample.Range, 2000f / 55f, "uniform converted range");
+        }
+
+        private static void ConvergeAim()
+        {
+            var m = Fixture("Converge");
+            m.Weapons.TryShoot(m.Hero);
+            float outer = (float)Math.Atan2(m.Trace[0].Direction.y, m.Trace[0].Direction.x) * Mathf.Rad2Deg;
+            Near(outer, -25f, "unlocked outer lane");
+            Input.Held.Add(KeyCode.LeftShift);
+            m.Inputs.PollInput();
+            Time.time = .23f;
+            m.Weapons.TryShoot(m.Hero);
+            var locked = m.Trace[3].Direction;
+            Near((float)Math.Atan2(locked.y, locked.x) * Mathf.Rad2Deg, -10f, "locked outer lane");
+            m.Weapons.TriggerEXShot(m.Hero);
+            Near(m.Trace.Last().Direction.x, 0f, "EX zero horizontal component");
+            Near(m.Trace.Last().Direction.y, 1f, "EX vertical launch");
         }
 
         private static void Step(ModEntry m, float dt)
@@ -334,7 +358,19 @@ namespace CupheadHallownest
             Near(a.Stage.Position.x - a.Start.Position.x, 550f / 55f, "550 px from the actual fixture muzzle");
             Near(a.Stage.Speed, 1400f / 55f * 1.6f, "return speed");
             Near(a.Point.x, b.Point.x, "end position both rates");
-            Check(a.Stage.Damage == 5, "return keeps configured damage rather than multiplying by speed");
+            Check(a.Start.Damage == 5 && a.Stage.Damage == 8, "return applies calibrated 8 independently of speed");
+        }
+
+        private static void RoundaboutReturnDamage()
+        {
+            var m = Fixture("Roundabout");
+            var enemy = Target(1, 10f);
+            Physics2D.Cast = (start, radius, direction, max) =>
+                direction.x < 0f ? new[] { Sample(enemy, 0) } : null;
+            m.Weapons.TryShoot(m.Hero);
+            for (int i = 0; i < 30 && m.Pool.ActiveCount != 0; i++) Step(m, .02f);
+            Check(FixtureCombat.Hits.Single() == (1, 8, AttackTypes.Nail),
+                "return stage applies the new damage through the same native contract");
         }
 
         private static void CrackshotStage()

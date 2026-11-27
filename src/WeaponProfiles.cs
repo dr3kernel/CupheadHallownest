@@ -40,8 +40,9 @@ namespace CupheadHallownest
 
     internal static class WeaponProfiles
     {
-        // Cuphead 1.3.4 parameters from CUPHEAD_ORIGINAL_PARAMETERS.json and PROJECTILE_ASSET_MAP.json.
-        internal const float SpreadConeDegrees = 45f;
+        // Cuphead 1.3.4 references: parameter JSON, projectile asset map and the AGY handoff.
+        // The handoff reports the actual five directions. The older asset map reports a 45-degree cone.
+        internal const float SpreadConeDegrees = 60f;
         internal const float SpreadExRingPixels = 100f;
         internal const float ChaserFlightSeconds = 2.5f;
         internal const float ChaserHomingEaseSeconds = 0.40f;
@@ -59,6 +60,8 @@ namespace CupheadHallownest
         internal const int PeashooterExMaxDamage = 25;
         internal const float PeashooterExPulseDistancePixels = 80f;
         internal const int PeashooterExTargetLimit = 5;
+        internal const float ChargeMediumSeconds = .4f;
+        internal const int ChargeMediumDamage = 20;
         internal const float ChargeFullSeconds = 1f;
         internal const float CrackshotSplitPixels = 290f;
         internal const float CrackshotCometSpeed = 2500f;
@@ -67,6 +70,8 @@ namespace CupheadHallownest
         internal const int TurretParryDamage = 14;
         internal const float TurretProjectileSpeed = 2000f;
         internal const float ChargeExRadiusPixels = 300f;
+        internal const float ConvergeFanDegrees = 25f;
+        internal const float ConvergeLockedFanDegrees = 10f;
         internal const float ConvergeExHeightPixels = 86.5f;
         internal const float ConvergeExDuration = 0.30f;
         internal const int CyclonePulseDamage = 8;
@@ -78,7 +83,8 @@ namespace CupheadHallownest
         internal const float ChargeExExtent = 1.40f;
         internal const float ChaserTurnRate = 8f;
         internal const float ChaserJitterDegrees = 5f;
-        internal const float ConvergeFanDegrees = 25f;
+        internal const int RoundaboutReturnHostDamage = 8;
+        internal const float RoundaboutReturnOriginalDamage = 12.75f;
         internal const float RoundaboutExTurnWorld = .4f;
         internal const float TurretCadenceSeconds = .28f;
         internal const float HomingScanRadius = 9f;
@@ -106,6 +112,13 @@ namespace CupheadHallownest
         };
 
         internal static WeaponProfile At(int weapon) => Profiles[weapon];
+
+        internal static int ChargeDamage(ShotProfile shot, float elapsed, bool original)
+        {
+            if (!original) return shot.HostDamage;
+            if (elapsed >= ChargeMediumSeconds && elapsed < ChargeFullSeconds) return ChargeMediumDamage;
+            return (int)shot.OriginalDamage;
+        }
         internal static float RoundaboutTurnPixels(int shot) => RoundaboutTurn[shot & 3];
         internal static float TwistSpeed(int lane) => TwistUpHorizontal[lane];
         internal static float TwistRamp(int lane) => TwistUpRamp[lane];
