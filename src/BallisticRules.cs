@@ -68,8 +68,18 @@ namespace CupheadHallownest
         internal static bool SuperPulseDue(bool executing, int pulses, int limit, float elapsed, float interval) =>
             executing && pulses < limit && elapsed >= pulses * interval;
 
-        internal static bool LobberFuseElapsed(bool ex, string weapon, float age) =>
-            ex && weapon == "Lobber" && age >= WeaponProfiles.LobberExFuseSeconds;
+        internal static bool LobberFuseElapsed(bool ex, string weapon, float timeOnGround) =>
+            ex && weapon == "Lobber" && timeOnGround >= WeaponProfiles.LobberExFuseSeconds;
+
+        internal static float ReboundOutDistance(float time, float duration, float length) =>
+            length * (float)Math.Sin(Math.Min(1f, time / duration) * Math.PI / 2d);
+
+        internal static float ReboundReturnDistance(float time, float duration, float speed)
+        {
+            float phase = Math.Min(1f, time / duration);
+            float easeArea = duration * (phase - 2f / (float)Math.PI * (float)Math.Sin(phase * Math.PI / 2d));
+            return speed * (easeArea + Math.Max(0f, time - duration));
+        }
 
         internal static float LobberAcceleration(float scale, bool ex = false) =>
             -(ex ? WeaponProfiles.LobberExGravity : WeaponProfiles.LobberGravity) * scale;
@@ -156,8 +166,7 @@ namespace CupheadHallownest
     }
 
 
-    // Timed EX damage budget shared by Cyclone and Jumbo Rebound. Keep the
-    // existing name and method signature used by the native combat adapter.
+    // Cyclone's cumulative damage is tracked independently for each target.
     internal sealed class CycloneHits
     {
         private struct Target
@@ -169,40 +178,82 @@ namespace CupheadHallownest
 
         private Target[] targets = new Target[4];
         private int count;
-        private int pulseDamage = WeaponProfiles.CyclonePulseDamage;
-        private int maxDamage = WeaponProfiles.CycloneMaxDamage;
-        private float interval = WeaponProfiles.CyclonePulseSeconds;
-
         internal void Clear() { count = 0; }
-
-        internal void Reset(bool roundabout)
-        {
-            Clear();
-            pulseDamage = roundabout ? WeaponProfiles.RoundaboutExPulseDamage : WeaponProfiles.CyclonePulseDamage;
-            maxDamage = roundabout ? WeaponProfiles.RoundaboutExMaxDamage : WeaponProfiles.CycloneMaxDamage;
-            interval = roundabout ? WeaponProfiles.RoundaboutExPulseSeconds : WeaponProfiles.CyclonePulseSeconds;
-        }
 
         internal bool TryTake(int id, float time, out int damage)
         {
             for (int i = 0; i < count; i++)
             {
                 if (targets[i].Id != id) continue;
-                if (time < targets[i].NextHit || targets[i].Damage >= maxDamage)
+                if (time < targets[i].NextHit || targets[i].Damage >= WeaponProfiles.CycloneMaxDamage)
                 {
                     damage = 0;
                     return false;
                 }
-                damage = Math.Min(pulseDamage, maxDamage - targets[i].Damage);
+                damage = Math.Min(WeaponProfiles.CyclonePulseDamage, WeaponProfiles.CycloneMaxDamage - targets[i].Damage);
                 targets[i].Damage += damage;
-                targets[i].NextHit = time + interval;
+                targets[i].NextHit = time + WeaponProfiles.CyclonePulseSeconds;
                 return true;
             }
 
             if (count == targets.Length) Array.Resize(ref targets, targets.Length * 2);
-            damage = Math.Min(pulseDamage, maxDamage);
-            targets[count++] = new Target { Id = id, Damage = damage, NextHit = time + interval };
+            damage = WeaponProfiles.CyclonePulseDamage;
+            targets[count++] = new Target { Id = id, Damage = damage, NextHit = time + WeaponProfiles.CyclonePulseSeconds };
             return true;
+        }
+    }
+
+    // One purgeable ledger per pooled Jumbo Rebound. Each target has a cadence,
+    // while the total budget belongs to the projectile.
+    internal sealed class RoundaboutExHits
+    {
+        private struct Target
+        {
+            internal int Id;
+            internal float NextHit;
+        }
+
+        private readonly Target[] targets = new Target[WeaponProfiles.RoundaboutExMaxDamage / WeaponProfiles.RoundaboutExPulseDamage];
+        private int count;
+        private int pendingIndex;
+        private float pendingTime;
+        private int pendingDamage;
+        internal int Remaining { get; private set; }
+
+        internal void Clear()
+        {
+            count = pendingDamage = 0;
+            Remaining = WeaponProfiles.RoundaboutExMaxDamage;
+        }
+
+        internal bool TryReserve(int id, float time, out int damage)
+        {
+            damage = 0;
+            if (pendingDamage != 0 || Remaining == 0) return false;
+            int index = 0;
+            while (index < count && targets[index].Id != id) index++;
+            if (index < count && time < targets[index].NextHit) return false;
+            if (index == count)
+            {
+                if (index == targets.Length) return false;
+                targets[index] = new Target { Id = id };
+            }
+            pendingIndex = index;
+            pendingTime = time;
+            pendingDamage = damage = Math.Min(Remaining, WeaponProfiles.RoundaboutExPulseDamage);
+            return true;
+        }
+
+        internal void Complete(bool accepted)
+        {
+            if (pendingDamage == 0) return;
+            if (accepted)
+            {
+                if (pendingIndex == count) count++;
+                targets[pendingIndex].NextHit = pendingTime + WeaponProfiles.RoundaboutExPulseSeconds;
+                Remaining -= pendingDamage;
+            }
+            pendingDamage = 0;
         }
     }
 

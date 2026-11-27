@@ -40,6 +40,9 @@ namespace CupheadHallownest
         private GUIStyle statusStyle;
         private string cardsLabel;
         private int lastCards = -1;
+        private int lastCardProgress = -1;
+        private string soulLabel;
+        private (int Charge, int Capacity, int Reserve, int ReserveCapacity, bool Limited) lastSoul;
         private bool hasCardFrames;
 
         // Unity keeps the native enabled flags. This component owns only the additional rendering veto.
@@ -91,7 +94,9 @@ namespace CupheadHallownest
                 GameManager.instance == null || GameManager.instance.isPaused || !ModEntry.Applies(hero)) return false;
             var state = hero.cState;
             return state != null && !state.dead && !state.transitioning && !state.hazardDeath &&
-                   !state.hazardRespawning && hero.acceptingInput && !hero.controlReqlinquished;
+                   !state.hazardRespawning && hero.transitionState != GlobalEnums.HeroTransitionState.DROPPING_DOWN &&
+                   (hero.transitionState != GlobalEnums.HeroTransitionState.ENTERING_SCENE ||
+                    hero.gatePosition != GlobalEnums.GatePosition.top);
         }
 
         private bool CanShowHealth(HeroController hero)
@@ -301,6 +306,7 @@ namespace CupheadHallownest
                 if (CanShowHealth(hero)) DrawOriginalHP(hero);
                 DrawOriginalCards(mod.Meter);
                 DrawOriginalWeaponIcon();
+                if (mod.ShowSoulStatus?.Value == true) DrawSoulStatus(hero);
 
                 if (Time.time < notificationExpiry && !string.IsNullOrEmpty(notificationText))
                     DrawNotification(uiScale);
@@ -327,12 +333,16 @@ namespace CupheadHallownest
         {
             if (!hasCardFrames)
             {
-                if (lastCards != meter.Cards)
+                int cards = meter.Cards;
+                int progress = (int)(meter.CardFill(cards) * 100f);
+                if (lastCards != cards || lastCardProgress != progress)
                 {
-                    lastCards = meter.Cards;
-                    cardsLabel = "Super " + lastCards + "/" + SuperMeter.CardCount;
+                    lastCards = cards;
+                    lastCardProgress = progress;
+                    cardsLabel = "Super " + cards + "/" + SuperMeter.CardCount;
+                    if (progress > 0) cardsLabel += "  +" + progress + "%";
                 }
-                GUI.Label(new Rect(152f, 674f, 100f, 30f), cardsLabel, StatusStyle());
+                GUI.Label(new Rect(152f, 674f, 175f, 30f), cardsLabel, StatusStyle());
                 return;
             }
 
@@ -466,6 +476,22 @@ namespace CupheadHallownest
                 capacityLabel = "/ " + lastCapacity;
             }
             GUI.Label(new Rect(x + w + 2f, y, 48f, h), capacityLabel, StatusStyle());
+        }
+
+        private void DrawSoulStatus(HeroController hero)
+        {
+            var data = hero.playerData;
+            if (data == null || data.maxMP < 1) return;
+            var soul = (Charge: data.MPCharge, Capacity: data.maxMP, Reserve: data.MPReserve,
+                ReserveCapacity: data.MPReserveMax, Limited: data.soulLimited || BossSequenceController.BoundSoul);
+            if (soulLabel == null || !lastSoul.Equals(soul))
+            {
+                lastSoul = soul;
+                soulLabel = "SOUL " + soul.Charge + "/" + soul.Capacity;
+                if (soul.ReserveCapacity > 0) soulLabel += "  Reserve " + soul.Reserve + "/" + soul.ReserveCapacity;
+                if (soul.Limited) soulLabel += "  Limited";
+            }
+            GUI.Label(new Rect(152f, 642f, 340f, 27f), soulLabel, StatusStyle());
         }
 
         private GUIStyle StatusStyle() => statusStyle ??

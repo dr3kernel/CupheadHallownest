@@ -45,14 +45,15 @@ namespace CupheadHallownest
             EX("Lobber", 1, 28, 1600);
             EX("Roundabout", 1, 5, 1000);
             EX("Charge", 1, 26, 0);
-            EX("Crackshot", 1, 14, 950);
+            EX("Crackshot", 1, 12, 950);
             EX("Converge", 1, 21, 0);
             EX("TwistUp", 1, 8, 1100);
             Run("capacity rejection for a whole volley spends no card", Capacity);
             Run("partial volley rejection and exception roll back pool and EX card", VolleyRollback);
             Run("failed Chaser replacement leaves the existing orbit active", OrbitRollback);
             Run("Charge buffers release across cooldown and cancels at suspension", ChargeBuffer);
-            Run("source Charge uses the recovered weak, medium and full thresholds", SourceCharge);
+            Run("source Charge uses the recovered binary threshold and speeds", SourceCharge);
+            Run("missing firing art keeps legal volleys available without bypassing native locks", VisualIndependentEmission);
             Run("held shots keep cadence phase without accumulating missed fire", HeldCadence);
             Run("Spread uses recovered cone and clips radial starts before terrain", SpreadShape);
             Run("Converge range follows the recovered 2000 pixels", ConvergeRange);
@@ -61,12 +62,15 @@ namespace CupheadHallownest
             Run("Roundabout return delivers calibrated damage through the native Nail contract", RoundaboutReturnDamage);
             Run("Crackshot emits a separate second-stage trace at 290 pixels", CrackshotStage);
             Run("Lobber basic and Twist-Up integrate at 50/120 Hz", FixedSteps);
-            Run("Lobber EX has its timed fuse at normal scale without a range cut", LobberFuse);
+            Run("Lobber EX arms its fuse on ground and then damages the area", LobberFuse);
+            Run("Lobber EX detonates once on enemy contact", LobberDirect);
             Run("vertical sweeps split at the apex and solve true query contact time", Apex);
             Run("Lobber collides and spends exactly two floor bounces at 50 and 120 Hz", LobberBounces);
             Run("an overlap fallback does not damage across a wall", OverlapWall);
             Run("Chaser retargets a vulnerable visible enemy using the eased turn", Homing);
-            Run("Roundabout EX pulses across both stages with per-entity limit", ReboundPulses);
+            Run("Roundabout EX freezes itself and shares 35 damage across targets", ReboundPulses);
+            Run("Roundabout EX decelerates outward and is caught on return", ReboundReturn);
+            Run("a hit accepted before a native exception still spends one Rebound pulse", ReboundNativeException);
             Run("a synchronous hit cannot consume a freshly recycled projectile", ReentrantImpact);
             Run("an idle P. Turret retries at its host interval", IdleTurret);
             Run("Chaser EX orbits and a new activation releases the old group", Orbit);
@@ -87,10 +91,13 @@ namespace CupheadHallownest
             Run("animation differentiates emission, free air, Parry, dash and cinematic drop", AirPoses);
             Run("HUD owns only its renderer flags and respects cache invalidation", HudPersistence);
             Run("missing and corrupt HUD assets keep the native masks and Soul", HudFallback);
+            Run("HUD shows fractional meter and reflects EX and Super spending", HudMeter);
+            Run("opt-in Soul status preserves native Orb and HUD releases masks in transitions", HudTransitions);
             Run("fatal activation is latched across scene and config changes", FatalActivation);
             Run("matching FSM action receives one scoped Nail carrier", NativeAction);
             Run("two colliders dispatch independently per projectile without bypassing immunity", Immunity);
             Run("Crackshot turret fires independently and Parry changes its role", Turret);
+            Run("P. Turret contact deals twelve once and launch targets an enemy", TurretBody);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -115,6 +122,7 @@ namespace CupheadHallownest
             Time.deltaTime = Time.fixedDeltaTime = .02f;
             Time.frameCount = 0;
             Physics2D.Cast = null;
+            Physics2D.BoxCast = null;
             Physics2D.Overlap = null;
             Physics2D.Line = null;
             FixtureCombat.Hits.Clear();
@@ -273,9 +281,29 @@ namespace CupheadHallownest
                 Time.time = elapsed;
                 m.Weapons.HandleAttackInput(m.Hero, false);
             }
-            Check(m.Trace.Select(t => t.Damage).SequenceEqual(new[] { 6, 20, 20, 46 }), "source damage tiers");
-            Check(m.Trace.Take(3).All(t => t.Weapon == "Charge") && m.Trace.Last().Weapon == "ChargeFull",
-                "the medium tier preserves the available compatible presentation");
+            Check(m.Trace.Select(t => t.Damage).SequenceEqual(new[] { 6, 6, 6, 46 }), "binary source damage");
+            Check(m.Trace.Take(3).All(t => t.Weapon == "Charge") && m.Trace.Last().Weapon == "ChargeFull", "binary art");
+            Near(m.Trace[0].Speed, 1000f * m.MotionScale, "tap projectile speed");
+            Near(m.Trace[3].Speed, 1300f * m.MotionScale, "full charge projectile speed");
+        }
+
+        private static void VisualIndependentEmission()
+        {
+            var m = Fixture();
+            m.Hero.cState.onGround = false;
+            m.Animations.Get("shoot_forward_fire").Frames[0] = null;
+            m.Weapons.TryShoot(m.Hero);
+            m.Weapons.TriggerEXShot(m.Hero);
+            Check(m.Trace.Count == 2 && m.Trace.Any(s => s.EX), "missing art still emits normal and EX");
+            Time.time = .3f;
+            m.Hero.cState.dashing = true;
+            m.Weapons.TryShoot(m.Hero);
+            m.Weapons.TriggerEXShot(m.Hero);
+            Check(m.Trace.Count == 2 && m.Meter.Value == 20f, "dash lock still blocks both");
+            m.Hero.cState.dashing = false;
+            m.Hero.hero_state = GlobalEnums.ActorStates.hard_landing;
+            m.Weapons.TryShoot(m.Hero);
+            Check(m.Trace.Count == 2, "native hard landing still blocks fire");
         }
 
         private static void HeldCadence()
@@ -409,13 +437,41 @@ namespace CupheadHallownest
         {
             var m = Fixture("Lobber");
             m.Weapons.TriggerEXShot(m.Hero);
-            var origin = m.Trace.Single().Position;
+            for (int i = 0; i < 110; i++) Step(m, .02f);
+            Check(m.Pool.ActiveCount == 1, "free flight does not arm the fuse");
+            var floor = Target(0, 0, true);
+            var at = m.Pool.Active[0].transform.position;
+            Physics2D.Cast = (origin, radius, direction, distance) => new[]
+            {
+                new RaycastHit2D { collider = floor, distance = .02f, point = at, centroid = at, normal = Vector2.up }
+            };
+            Step(m, .02f);
+            var anchor = m.Pool.Active[0].transform.position;
+            var target = Target(1, anchor.x);
+            target.transform.position = target.Enemy.transform.position = anchor + new Vector3(.2f, .2f, 0);
+            Physics2D.Overlap = (origin, radius) => new[] { target, target };
             for (int i = 0; i < 98; i++) Step(m, .02f);
-            Check(m.Pool.ActiveCount == 1, "before fuse");
-            Check(((Vector2)(m.Pool.Active[0].transform.position - origin)).magnitude > 25f,
-                "old 25-unit range cannot consume the fuse");
+            Check(m.Pool.ActiveCount == 1 && FixtureCombat.Hits.Count == 0, "no damage before the ground timer");
+            Near(m.Pool.Active[0].transform.position.y, anchor.y, "body stays on ground");
             for (int i = 0; i < 4; i++) Step(m, .02f);
-            Check(m.Pool.ActiveCount == 0 && FixtureCombat.Hits.Count == 0, "fuse closes projectile");
+            Check(m.Pool.ActiveCount == 0 && FixtureCombat.Hits.Single() == (1, 28, AttackTypes.Spell),
+                "detonation applies one 28-damage Spell per enemy");
+        }
+
+        private static void LobberDirect()
+        {
+            var m = Fixture("Lobber");
+            var enemy = Target(1, 2f);
+            var allyInBlast = Target(2, 3f);
+            var behindWall = Target(3, 4f);
+            var wall = Target(0, 3.5f, true);
+            m.Weapons.TriggerEXShot(m.Hero);
+            Physics2D.Cast = (origin, radius, dir, range) => new[] { Sample(enemy, .1f) };
+            Physics2D.Line = (origin, end) => end.x > 3.5f ? new[] { Sample(wall, .1f) } : null;
+            Physics2D.Overlap = (origin, radius) => new[] { enemy, allyInBlast, behindWall };
+            Step(m, .02f);
+            Check(FixtureCombat.Hits.Select(hit => hit.Id).SequenceEqual(new[] { 1, 2 }) &&
+                  FixtureCombat.Hits.All(hit => hit.Damage == 28) && m.Pool.ActiveCount == 0, "direct target deduplicated, wall respected");
         }
 
         private static void Apex()
@@ -497,17 +553,66 @@ namespace CupheadHallownest
 
         private static void ReboundPulses()
         {
-            var a = Fixture("Roundabout");
-            a.MotionScale = .005f;
-            var target = Target(1, 2);
-            Physics2D.Cast = (at, radius, direction, max) => new[] { Sample(target, 0), Sample(target, 0) };
-            a.Weapons.TriggerEXShot(a.Hero);
-            Step(a, .02f);
-            for (int i = 0; i < 8; i++) Step(a, .02f);
-            Check(FixtureCombat.Hits.Count == 1, "duplicate colliders and the turn do not reset damage cadence");
-            for (int i = 0; i < 85; i++) Step(a, .02f);
-            Check(FixtureCombat.Hits.Count == 7 && FixtureCombat.Hits.Sum(x => x.Damage) == 35,
-                "seven 5-damage pulses complete the capped budget");
+            var m = Fixture("Roundabout");
+            m.MotionScale = .005f;
+            var targets = Enumerable.Range(1, 9).Select(i => Target(i, i)).ToArray();
+            var immune = Target(10, 2);
+            immune.Enemy.IsInvincible = true;
+            int index = 0;
+            Physics2D.Cast = (at, radius, direction, distance) => new[]
+            {
+                Sample(immune, 0), Sample(targets[index], 0), Sample(targets[index], 0)
+            };
+            m.Weapons.TriggerEXShot(m.Hero);
+            Step(m, .02f);
+            Check(FixtureCombat.Hits.Count == 1, "immune and duplicate colliders do not spend the budget");
+            Vector3 stopped = m.Pool.Active.Single().transform.position;
+            for (int i = 0; i < 4; i++) Step(m, .02f);
+            Near(m.Pool.Active.Single().transform.position.x, stopped.x, "freeze remains local for 100 ms");
+            Check(FixtureCombat.Hits.Count == 1, "frozen projectile cannot hit");
+            index = 1;
+            for (; index < targets.Length && m.Pool.ActiveCount > 0; index++)
+            {
+                for (int i = 0; i < 6 && m.Pool.ActiveCount > 0; i++) Step(m, .02f);
+            }
+            Check(m.Pool.ActiveCount == 0 && FixtureCombat.Hits.Select(h => h.Id).Distinct().Count() == 7 &&
+                  FixtureCombat.Hits.Sum(h => h.Damage) == 35, "seven accepted pulses share one 35-damage cap");
+        }
+
+        private static void ReboundNativeException()
+        {
+            var m = Fixture("Roundabout");
+            var target = Target(1, 2f);
+            target.Enemy.OnHit = () => throw new InvalidOperationException("after native damage");
+            m.Weapons.TriggerEXShot(m.Hero);
+            var rebound = m.Pool.Active.Single();
+            Physics2D.Cast = (at, radius, dir, distance) => new[] { Sample(target, .04f) };
+            Step(m, .02f);
+            Check(FixtureCombat.Hits.Count == 1, "first pulse landed before the exception");
+            float stopped = rebound.transform.position.x;
+            Step(m, .02f);
+            Check(FixtureCombat.Hits.Count == 1 && rebound.transform.position.x == stopped,
+                "spent pulse still produces local freeze");
+        }
+
+        private static void ReboundReturn()
+        {
+            var m = Fixture("Roundabout");
+            m.Weapons.TriggerEXShot(m.Hero);
+            var rebound = m.Pool.Active.Single();
+            float start = rebound.transform.position.x;
+            Step(m, .02f);
+            float firstAdvance = rebound.transform.position.x - start;
+            float before = rebound.transform.position.x;
+            Step(m, .02f);
+            Check(rebound.transform.position.x - before < firstAdvance, "outbound harmonic step decelerates");
+            float furthest = rebound.transform.position.x;
+            for (int i = 0; i < 70 && m.Pool.ActiveCount != 0; i++)
+            {
+                Step(m, .02f);
+                furthest = Math.Max(furthest, rebound.transform.position.x);
+            }
+            Check(m.Pool.ActiveCount == 0 && rebound.transform.position.x < furthest - .5f, "returns and is caught");
         }
 
         private static void ReentrantImpact()
@@ -593,11 +698,24 @@ namespace CupheadHallownest
         private static void Converge()
         {
             var m = Fixture("Converge");
-            Collider2D near = Target(1, 2), behind = Target(2, 5), wall = Target(0, 3, true);
-            Physics2D.Cast = (at, radius, direction, max) => new[] { Sample(behind, 5), Sample(wall, 3), Sample(near, 2) };
+            Collider2D front = Target(1, 2), behind = Target(2, 5), wall = Target(0, 3, true), below = Target(3, 6);
+            Vector3 anchor = default;
+            int queries = 0;
+            Physics2D.BoxCast = (at, size, angle, dir, length) =>
+            {
+                queries++;
+                Near(size.y, 86.5f / 55f, "beam cross-section");
+                Near(Math.Abs(angle), 90f, "local long axis rotated to world vertical");
+                Near(length + size.x, (dir.y > 0 ? 1100f : 900f) / 55f, "asymmetric local endpoints");
+                Near(at.y - size.x * .5f * dir.y, anchor.y, "cast starts at anchor, not a rounded end");
+                return dir.y > 0 ? new[] { Sample(behind, 5), Sample(wall, 3), Sample(front, 2) } :
+                    new[] { Sample(front, 0), Sample(below, 3) };
+            };
             m.Weapons.TriggerEXShot(m.Hero);
+            anchor = m.Trace.Single().Position;
             for (int i = 0; i < 20; i++) Step(m, .02f);
-            Check(FixtureCombat.Hits.Single() == (1, 21, AttackTypes.Spell), "front target once, hidden target never");
+            Check(queries > 2 && FixtureCombat.Hits.Select(h => h.Id).SequenceEqual(new[] { 1, 3 }) &&
+                  FixtureCombat.Hits.All(h => h.Damage == 21), "each half stops at terrain and shares deduplication");
             Check(m.Pool.ActiveCount == 0, "bounded visual/hitbox life");
         }
 
@@ -1044,6 +1162,65 @@ namespace CupheadHallownest
             finally { directory.Delete(recursive: true); }
         }
 
+        private static void HudMeter()
+        {
+            var hud = new HudScene(soulAvailable: true);
+            hud.Mod.Meter.Set(45f);
+            PaintHud(hud);
+            Check(GUI.Labels.Contains("Super 2/5  +25%"), "fallback retains partial cards");
+            hud.Mod.Weapons.TriggerEXShot(hud.Mod.Hero);
+            PaintHud(hud);
+            Check(GUI.Labels.Contains("Super 1/5  +25%"), "EX subtracts a single card");
+            hud.Mod.Meter.Set(100f);
+            PaintHud(hud);
+            Check(GUI.Labels.Contains("Super 5/5"), "full meter remains distinct");
+            Check(hud.Mod.Super.TriggerSuper(), "full meter selects Super");
+            PaintHud(hud);
+            Check(GUI.Labels.Contains("Super 0/5"), "Super clears all five cards");
+        }
+
+        private static void HudTransitions()
+        {
+            var directory = Directory.CreateTempSubdirectory("origin-transition-hud-");
+            try
+            {
+                var assets = Directory.CreateDirectory(Path.Combine(directory.FullName, "hud"));
+                File.WriteAllBytes(Path.Combine(assets.FullName, "hud_hp_3.png"), new byte[] { 1 });
+                var hud = new HudScene(soulAvailable: true);
+                hud.Mod.AssetRoot = directory.FullName;
+                var hero = hud.Mod.Hero;
+                hero.playerData.MPCharge = 42;
+                hero.playerData.MPReserve = 8;
+                hero.playerData.MPReserveMax = 33;
+                hud.LateUpdate();
+                Check(hud.HealthMask.forceRenderingOff && !hud.SoulOrb.forceRenderingOff, "only replaceable health hidden");
+                PaintHud(hud);
+                Check(!GUI.Labels.Any(text => text.StartsWith("SOUL")), "additional readout is opt-in");
+                hud.Mod.ShowSoulStatus.Value = true;
+                hero.controlReqlinquished = true;
+                hero.acceptingInput = false;
+                PaintHud(hud);
+                Check(GUI.Labels.Contains("/ 5") && GUI.Labels.Contains("SOUL 42/99  Reserve 8/33"),
+                    "input locks do not erase HP, cards or Soul");
+                hero.playerData.soulLimited = true;
+                PaintHud(hud);
+                Check(GUI.Labels.Any(text => text.EndsWith("Limited")) && !hud.SoulOrb.forceRenderingOff, "limit is visible");
+                hero.cState.transitioning = true;
+                hud.LateUpdate();
+                PaintHud(hud);
+                Check(GUI.Labels.Count == 0 && !hud.HealthMask.forceRenderingOff && !hud.SoulOrb.forceRenderingOff,
+                    "native indicators remain when the custom HUD is withheld");
+                hud.Mod.UI.ReleaseAssets();
+            }
+            finally { directory.Delete(recursive: true); }
+        }
+
+        private static void PaintHud(HudScene hud)
+        {
+            GUI.Labels.Clear();
+            typeof(UIManager).GetMethod("OnGUI", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(hud.Mod.UI, null);
+        }
+
         private static void FatalActivation()
         {
             var gate = new ActivationGate();
@@ -1135,6 +1312,28 @@ namespace CupheadHallownest
             var previous = turret.transform.position;
             Step(m, .02f);
             Check(turret.transform.position.x > previous.x, "launched turret moves");
+        }
+
+        private static void TurretBody()
+        {
+            var m = Fixture("Crackshot");
+            var touching = Target(1, 2);
+            var above = Target(2, 7);
+            above.transform.position = above.Enemy.transform.position = new Vector3(7, 4, 0);
+            Physics2D.Cast = (at, r, dir, length) => new[] { Sample(touching, 0), Sample(touching, 0) };
+            m.Weapons.TriggerEXShot(m.Hero);
+            var turret = m.Pool.Active.Single();
+            for (int i = 0; i < 21; i++) Step(m, .02f);
+            Check(FixtureCombat.Hits.Single() == (1, 12, AttackTypes.Spell), "body contact is not missile damage");
+            Physics2D.Overlap = (at, r) => r > 1f ? new[] { above } : new[] { touching };
+            Step(m, .02f);
+            Check(FixtureCombat.Hits.Count == 1 && turret.CanParryTurret(m.Hero), "deployment and anchor deduplicate body contact");
+            var before = turret.transform.position;
+            turret.LaunchTurret(Vector2.left);
+            Physics2D.Cast = null;
+            Physics2D.Overlap = (at, r) => r > 1f ? new[] { above } : null;
+            Step(m, .02f);
+            Check(turret.transform.position.y > before.y, "Parry launches directly toward the nearest eligible target");
         }
 
         private static void ConcurrentShots()

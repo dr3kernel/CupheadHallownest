@@ -33,6 +33,7 @@ namespace CupheadHallownest
         public bool IsInvincible => isExecutingSuper && executingSuper == SuperType.SuperII_Invincibility &&
                                     ModEntry.Applies(hero) && HasLiveHero();
         public bool IsExecuting => isExecutingSuper;
+        internal bool BlocksWeaponEmission => isExecutingSuper && superVisual != null;
         internal bool LocksHorizontalMovement => isExecutingSuper && executingSuper == SuperType.SuperI_EnergyBeam;
 
         internal void Init(ModEntry m, HeroController h)
