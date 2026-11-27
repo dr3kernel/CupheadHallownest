@@ -338,6 +338,10 @@ namespace CupheadHallownest
             else
             {
                 bullet = new CupheadBullet();
+                var visual = new GameObject("Visual");
+                visual.transform.SetParent(bullet.transform, false);
+                visual.AddComponent<SpriteRenderer>();
+                typeof(CupheadBullet).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(bullet, null);
                 bullet.SetContact(new AttackContact(new GameObject()));
             }
             Active.Add(bullet);

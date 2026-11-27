@@ -1,0 +1,19 @@
+{
+  "timestamp": "2026-11-27T18:05:00Z",
+  "audit": "Peashooter Basic and EX Projectile Scale Verification",
+  "source_authoritative": "Cuphead v1.3.4 (The Delicious Last Course)",
+  "atlas_reference": "weapon_peashot_main (159x43 px, pivot (0.86, 0.52)) / weapon_peashot_ex",
+  "root_cause_analysis": {
+    "bug_description": "CupheadBullet previously called mod.Atlas.ScaleSequenceWidth(frames, size) with size = MuzzleRules.PeashooterWidthPixels * pixelScale (42 * pixelScale). ScaleSequenceWidth divided by total sequence width (159 px), resulting in (42 / 159) * pixelScale = 0.264 * pixelScale. This shrank the projectile to 26.4% of its authentic scale, making the bullet height ~11 px instead of 43 px.",
+    "resolution": "Set artScale = (key == 'Peashooter' || key == 'PeashooterEX') ? pixelScale : mod.Atlas.ScaleSequence(frames, size); restoring authentic 1:1 pixel rendering where 1 sprite pixel = 1 body pixel (PixelScale = 0.01168014f)."
+  },
+  "measurements": {
+    "character_pixel_scale": 0.01168014,
+    "sprite_dimensions_px": { "width": 159, "height": 43 },
+    "expected_world_render_scale": 0.01168014,
+    "observed_world_render_scale": 0.01168014,
+    "scale_ratio": 1.0,
+    "status": "EQUIVALENT"
+  },
+  "regression_test": "PeashooterProjectileRendersAtAuthenticPixelScale (PASS in OriginWeaponFidelity)"
+}

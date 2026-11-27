@@ -361,8 +361,18 @@ namespace CupheadHallownest
             bool falling = s.falling || (body != null && body.velocity.y < -0.1f) ||
                 hkAnim.IndexOf("Fall", StringComparison.OrdinalIgnoreCase) >= 0;
             bool parry = mod.Parry != null && mod.Parry.PoseActive && !s.transitioning;
+
+            bool isHardLanding = (hero != null && hero.hero_state == GlobalEnums.ActorStates.hard_landing) ||
+                                 hkAnim.IndexOf("HardLand", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool isPhysicallyGrounded = (s != null && s.onGround) || isHardLanding;
+
+            if (!isPhysicallyGrounded)
+            {
+                hardLandingPlayed = false;
+            }
+
             string airPose = ParryRules.AirPose(isDroppingCinematic, parry, s.superDashing,
-                s.dashing || s.shadowDashing, s.onGround, s.wallSliding, falling);
+                s.dashing || s.shadowDashing, isPhysicallyGrounded, s.wallSliding, falling);
 
             if (s.dead)
             {
@@ -370,20 +380,19 @@ namespace CupheadHallownest
             }
             else if (s.recoiling || s.recoilFrozen || s.hazardDeath)
             {
-                SetState(s.onGround ? "hit_ground" : "hit_air", false);
+                SetState(isPhysicallyGrounded ? "hit_ground" : "hit_air", false);
             }
             else if (s.hazardRespawning || hkAnim == "Hazard Respawn" || hkAnim == "Wake Up Ground")
             {
-                if (state != "hard_land") SetState("hard_land", false);
+                if (state != "hard_land") SetState("hard_land", false, true);
                 else if (elapsed >= clip.Duration) SetState("idle", true);
             }
-            else if (s.onGround && !hardLandingPlayed && (cinematicDropSeen || s.willHardLand || hkAnim == "HardLand" ||
-                                    hero.hero_state == GlobalEnums.ActorStates.hard_landing))
+            else if (isPhysicallyGrounded && !hardLandingPlayed && (isHardLanding || cinematicDropSeen || (s != null && s.willHardLand)))
             {
                 if (state != "hard_land")
                 {
                     cinematicDropSeen = false;
-                    SetState("hard_land", false);
+                    SetState("hard_land", false, true);
                 }
                 else if (elapsed >= clip.Duration)
                 {
@@ -392,9 +401,15 @@ namespace CupheadHallownest
                     SetState("idle", true);
                 }
             }
-            else if (s.onGround && state == "hard_land")
+            else if (isPhysicallyGrounded && state == "hard_land")
             {
-                if (elapsed >= clip.Duration)
+                if (!isHardLanding && moving)
+                {
+                    cinematicDropSeen = false;
+                    hardLandingPlayed = true;
+                    SetState(!shooting ? "run" : (diagonal && direction.y > 0f ? "run_shoot_diagonal_up" : "run_shoot_forward"), true);
+                }
+                else if (elapsed >= clip.Duration)
                 {
                     cinematicDropSeen = false;
                     hardLandingPlayed = true;
@@ -425,11 +440,11 @@ namespace CupheadHallownest
                     SetState("idle", true);
                 }
             }
-            else if (airPose == "parry" || airPose == "dash_air" || airPose == "dash_ground" || (!s.onGround && isDroppingCinematic))
+            else if (airPose == "parry" || airPose == "dash_air" || airPose == "dash_ground" || (!isPhysicallyGrounded && isDroppingCinematic))
             {
                 SetState(airPose ?? "jump_descend", airPose == "jump_descend" || s.superDashing);
             }
-            else if (s.onGround && firingPose && !s.transitioning)
+            else if (isPhysicallyGrounded && firingPose && !s.transitioning)
             {
                 if (firePose.Running)
                 {
@@ -474,11 +489,11 @@ namespace CupheadHallownest
                     SetState("duck_idle", true);
                 }
             }
-            else if (!s.onGround)
+            else if (!isPhysicallyGrounded)
             {
                 SetState("jump", true);
             }
-            else if (s.onGround && moving && (!shooting || (Mathf.Abs(direction.x) > 0.3f && direction.y >= 0f)))
+            else if (isPhysicallyGrounded && moving && (!shooting || (Mathf.Abs(direction.x) > 0.3f && direction.y >= 0f)))
             {
                 SetState(!shooting ? "run" : (diagonal && direction.y > 0f ? "run_shoot_diagonal_up" : "run_shoot_forward"), true);
             }

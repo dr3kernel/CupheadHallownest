@@ -119,6 +119,8 @@ namespace CupheadHallownest
             Run("aerial somersault sphere jump pose is preserved across all 8 shooting angles in midair", AerialSomersaultShootingAngles);
             Run("native hero audio suppression prevents dual playback on dash and hurt", NativeHeroAudioSuppression);
             Run("grounded consecutive shots actively cycle finger firing animation and restart recoil frames on cadence", GroundedConsecutiveShootingFingerCycle);
+            Run("landing from high fall immediately breaks sphere into hard land without delay", LandingFromHighFallBreaksSphereImmediately);
+            Run("peashooter projectile renders at authentic 1:1 pixel scale matching Cuphead body", PeashooterProjectileRendersAtAuthenticPixelScale);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -1907,6 +1909,75 @@ namespace CupheadHallownest
             var duckSpr2 = CurrentSprite(m);
             Check(duckSpr2 != null && duckSpr2.name == "duck_shooting_fire:0",
                 $"consecutive ducking emission must restart from frame 0 (was {duckSpr2?.name})");
+        }
+
+        private static void LandingFromHighFallBreaksSphereImmediately()
+        {
+            var m = Fixture();
+            m.Hero.hero_state = GlobalEnums.ActorStates.idle;
+            m.Hero.cState.onGround = false;
+            m.Hero.cState.falling = true;
+            m.Hero.cState.willHardLand = true;
+            m.Hero.GetComponent<Rigidbody2D>().velocity = new Vector2(0f, -12f);
+            m.Visual.Tick();
+            Check(StateIs(m, "jump_descend"), "airborne fall must show somersault sphere jump_descend");
+
+            // Frame of impact: HK switches hero_state to hard_landing, but cState.onGround is still false
+            m.Hero.hero_state = GlobalEnums.ActorStates.hard_landing;
+            m.Hero.cState.onGround = false;
+            m.Visual.Tick();
+            Check(StateIs(m, "hard_land"), "ground impact must immediately break somersault sphere and start hard_land");
+
+            // Advance through hard_land animation
+            Time.time += 1.5f;
+            Time.deltaTime = 0.5f;
+            Time.frameCount += 30;
+            m.Hero.hero_state = GlobalEnums.ActorStates.idle;
+            m.Hero.cState.onGround = true;
+            m.Hero.cState.falling = false;
+            m.Hero.cState.willHardLand = false;
+            m.Visual.Tick();
+            Check(StateIs(m, "idle"), "after hard_land duration player must settle into idle");
+
+            // Normal fall & landing (not hard landing) must also immediately transition to idle without delay
+            m.Hero.cState.onGround = false;
+            m.Hero.cState.falling = true;
+            m.Hero.GetComponent<Rigidbody2D>().velocity = new Vector2(0f, -5f);
+            m.Visual.Tick();
+            Check(StateIs(m, "jump_descend"), "normal fall must show jump_descend");
+
+            // Normal ground contact
+            m.Hero.cState.falling = false;
+            m.Hero.cState.onGround = true;
+            m.Hero.GetComponent<Rigidbody2D>().velocity = Vector2.zero;
+            m.Visual.Tick();
+            Check(StateIs(m, "idle"), "normal ground contact must immediately transition to idle, no residual sphere");
+        }
+
+        private static void PeashooterProjectileRendersAtAuthenticPixelScale()
+        {
+            var m = Fixture("Peashooter");
+            m.Weapons.TryShoot(m.Hero);
+            Check(m.Pool.Active.Count > 0, "spawned peashooter bullet must exist in pool");
+            var bullet = m.Pool.Active.Last();
+            var rendField = typeof(CupheadBullet).GetField("renderer", BindingFlags.Instance | BindingFlags.NonPublic);
+            var rend = (SpriteRenderer)rendField.GetValue(bullet);
+            Check(rend != null, "bullet sprite renderer must exist");
+            float expectedScale = m.Visual.PixelScale;
+            float actualScale = rend.transform.localScale.x;
+            Check(Mathf.Abs(actualScale - expectedScale) < 0.0001f,
+                $"peashooter bullet localScale.x must match 1:1 PixelScale {expectedScale:F6} (was {actualScale:F6})");
+
+            // Test EX bullet scale as well
+            m.Meter.Set(20f);
+            m.Weapons.TriggerEXShot(m.Hero);
+            var exBullet = m.Pool.Active.Last();
+            Check(exBullet != null, "spawned peashooter EX bullet must exist");
+            var exRend = (SpriteRenderer)rendField.GetValue(exBullet);
+            Check(exRend != null, "ex bullet renderer must exist");
+            float actualExScale = exRend.transform.localScale.x;
+            Check(Mathf.Abs(actualExScale - expectedScale) < 0.0001f,
+                $"peashooter EX bullet localScale.x must match 1:1 PixelScale {expectedScale:F6} (was {actualExScale:F6})");
         }
     }
 }

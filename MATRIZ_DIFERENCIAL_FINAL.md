@@ -4,8 +4,8 @@
 **Baseline Obrigatória:** `fea955e4300e0968496028554bd63e0edd91c1b1`  
 **Branch:** `feat/origin-absolute-fidelity-runtime`  
 **Referência Comparativa:** Instalação Legítima de Cuphead v1.3.4 Windows (The Delicious Last Course)  
-**DLL de Produção (SHA-256):** `487F58FAAFEC7F0772D20E104245F3FDC6B2FA86CBD33855868C6571EF6DFA7B`  
-**Status dos Testes:** 85 testes aprovados (82 baseline + 3 novas regressões, 0 falhas)
+**DLL de Produção (SHA-256):** `40FD0259F592BBC58C2C15490E508DFECB93EA0034750AB95086C79F37AA9B06`  
+**Status dos Testes:** 87 testes aprovados (82 baseline + 5 novas regressões comprovadas, 0 falhas)
 
 ---
 
@@ -18,10 +18,10 @@
 | **Queda Livre / Gravidade** | **ADAPTAÇÃO NECESSÁRIA** | $g = 5991.78\text{ px/s}^2$, $v_{\text{term}} = 1620\text{ px/s}$ | $108.94\text{ un/s}^2$, $v_{\text{term}} = 29.45\text{ un/s}$ | Gravidade de Cuphead ativa em queda livre; transições e wall-jump respeitam colisores de Hallownest. |
 | **Dash Terrestre / Aéreo** | **EQUIVALENTE** | $1100\text{ px/s}$, $0.30\text{s}$, freio $0.21\text{s}$ | $20.0\text{ un/s}$, $0.30\text{s}$, freio $0.21\text{s}$ | Curva `easeOutSine` a partir de 0,21s. Desbloqueio antecipado seguro. |
 | **Mira em 8 Direções** | **EQUIVALENTE** | 8 ângulos discretos, Shift trava | 8 ângulos discretos (D-Pad/Analógico) | Sem dependência de mouse. No solo, agachar mira reto; Shift libera 8 direções. |
-| **Cambalhota em Esfera** | **EQUIVALENTE** | Rolo de 8 quadros a 30 FPS contínuo | Rolo de 8 quadros (`jump`/`jump_descend`) | Preservado durante disparo em todos os 8 ângulos no ar. |
+| **Cambalhota e Aterrissagem** | **EQUIVALENTE** | Rolo de 8 quadros contínuo no ar; quebra imediata ao tocar o solo em queda curta/longa, executando ajeitamento de calças (intro_a/hard_land) sem esfera residual | Rolo de 8 quadros (`jump`/`jump_descend`) com quebra imediata no solo | Desacoplado de `cState.onGround` em hard landing; sem giro residual em esfera no chão. Transição limpa para idle/run. |
 | **Parry Hit-Stop** | **EQUIVALENTE** | Normal: $0.185\text{s}$; Whetstone: $0.13875\text{s}$ | $0.185\text{s}$ / $0.13875\text{s}$ | `GenericTimeScale = 0f` desacoplado, sem acúmulo de congelamento. |
 | **Parry Impulso Vertical** | **EQUIVALENTE** | $+1620\text{ px/s}$ | $+29.45\text{ un/s}$ ($1620 / 55$) | Impulso integral no ápice do contato com rearmamento instantâneo. |
-| **Arma 1: Peashooter** | **EQUIVALENTE** | Dano 4, cadência 0.11s, vel 2250 px/s | Dano 4, cadência 0.11s, vel 40.91 un/s | EX: 3 pulsos, 25 dano total, freeze local 0.05s. |
+| **Arma 1: Peashooter** | **EQUIVALENTE** | Dano 4, cadência 0.11s, vel 2250 px/s, escala 1:1 (159x43 px) | Dano 4, cadência 0.11s, vel 40.91 un/s, escala 1:1 (PixelScale = 0.01168) | EX: 3 pulsos, 25 dano total, freeze local 0.05s. Escala corrigida (eliminado encolhimento de 26%). |
 | **Arma 2: Spread** | **EQUIVALENTE** | 5 espículas, dano 1.24, alcance 375 px | 5 espículas ($0^\circ, \pm 15^\circ, \pm 30^\circ$), dano 1.24 | EX: 8 espículas radiais a 500 px/s, raio 100 px. |
 | **Arma 3: Chaser** | **EQUIVALENTE** | Homing 1000 px/s, rampa 0.50s em lock | Homing 1000 px/s, rampa 0.50s cadência | EX: 4 orbes defensivos de 7.0 dano orbitando a 100 px. |
 | **Arma 4: Lobber** | **EQUIVALENTE** | $g = 3600\text{ px/s}^2$, 2 quiques, dano 11.6 | Balística 50/120 Hz, 2 quiques | EX: 28 dano, fusível de 2.0s no chão, detonação direta. |
@@ -51,4 +51,4 @@
 
 ## 3. Conclusão da Homologação
 
-Todas as divergências identificadas foram comprovadas contra o binário de Cuphead v1.3.4 e corrigidas cirurgicamente. A suíte de 84 testes unitários e de integração garante que nenhuma funcionalidade estável foi regredida.
+Todas as divergências identificadas foram comprovadas contra o binário de Cuphead v1.3.4 e corrigidas cirurgicamente. A suíte de 87 testes unitários e de integração garante que nenhuma funcionalidade estável foi regredida.

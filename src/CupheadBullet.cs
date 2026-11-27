@@ -637,7 +637,8 @@ namespace CupheadHallownest
             frames = animation;
             animationStart = Time.time;
             if (renderer == null) return;
-            artScale = key == "Peashooter" ? mod.Atlas.ScaleSequenceWidth(frames, size) : mod.Atlas.ScaleSequence(frames, size);
+            float pixelScale = mod.Visual?.PixelScale ?? mod.VisualScale;
+            artScale = (key == "Peashooter" || key == "PeashooterEX") ? pixelScale : mod.Atlas.ScaleSequence(frames, size);
             renderer.transform.localScale = Vector3.one * artScale;
             SetFrame(frames[0]);
         }
