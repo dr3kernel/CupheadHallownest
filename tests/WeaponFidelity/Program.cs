@@ -77,6 +77,8 @@ namespace CupheadHallownest
             Run("Charge EX hits visible entity only once, excluding blocked one", Radial);
             Run("Converge EX stops at an earlier solid and has a bounded life", Converge);
             Run("Peashooter EX hits one entity through multiple colliders, recycles history", PeaPulses);
+            Run("Peashooter EX keeps all pulses until a target accepts damage", () => ImmunePulses("Peashooter", 25, 3));
+            Run("Twist-Up EX keeps all pulses until a target accepts damage", () => ImmunePulses("TwistUp", 37, 5));
             Run("Peashooter EX admits five targets and completes their pending pulses", PeaLastTarget);
             Run("Twist-Up EX refreshes the same entity up to its damage cap", Cyclone);
             Run("Energy Beam consumes full meter, blocks on terrain, releases pose and lock", Beam);
@@ -743,6 +745,22 @@ namespace CupheadHallownest
             var perTarget = FixtureCombat.Hits.GroupBy(hit => hit.Id).ToArray();
             Check(perTarget.Length == 5 && perTarget.All(hits => hits.Sum(h => h.Damage) == 25),
                 "admitted entities still receive all three pulses, sixth entity is excluded");
+        }
+
+        private static void ImmunePulses(string weapon, int totalDamage, int pulseCount)
+        {
+            var m = Fixture(weapon);
+            m.MotionScale = .002f;
+            var target = Target(1, 2);
+            target.Enemy.IsInvincible = true;
+            Physics2D.Cast = (at, radius, direction, max) => new[] { Sample(target, 0), Sample(target, 0) };
+            m.Weapons.TriggerEXShot(m.Hero);
+            for (int i = 0; i < 80; i++) Step(m, .02f);
+            Check(FixtureCombat.Hits.Count == 0 && target.Enemy.hp == 500, "no damage through immunity");
+            target.Enemy.IsInvincible = false;
+            for (int i = 0; i < 80; i++) Step(m, .02f);
+            Check(FixtureCombat.Hits.Count == pulseCount && target.Enemy.hp == 500 - totalDamage,
+                "refused pulses did not spend budget or reserve the identity");
         }
 
         private static void Cyclone()

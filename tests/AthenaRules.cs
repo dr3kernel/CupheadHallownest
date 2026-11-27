@@ -12,6 +12,20 @@ static partial class AthenaRules
         Console.WriteLine("PASS " + name);
     }
 
+    static bool AcceptPea(PeashooterExPulses ledger, int id, float distance, float gap, out int damage, out bool first)
+    {
+        if (!ledger.TryReserve(id, distance, gap, out damage, out first)) return false;
+        ledger.Complete(true);
+        return true;
+    }
+
+    static bool AcceptCyclone(CycloneHits ledger, int id, float time, out int damage)
+    {
+        if (!ledger.TryReserve(id, time, out damage)) return false;
+        ledger.Complete(true);
+        return true;
+    }
+
     static float Integrate(float v, float acceleration, int count)
     {
         float y = 0, dt = 0.5f / count;
@@ -247,15 +261,15 @@ static partial class AthenaRules
                 "Crackshot splits at 290 px even when the boundary is inside a physics step");
         var pea = new PeashooterExPulses();
         float gap = BallisticRules.PeashooterExPulseDistancePixels * Scale;
-        Require(pea.TryTake(101, 0f, gap, out int first, out bool firstEntity) && firstEntity &&
-                !pea.TryTake(101, 0f, gap, out _, out _) && pea.TryTake(101, gap, gap, out int second, out firstEntity)
-                && !firstEntity && pea.TryTake(101, gap * 2, gap, out int third, out _) &&
-                first + second + third == 25 && !pea.TryTake(101, gap * 4f, gap, out _, out _),
+        Require(AcceptPea(pea, 101, 0f, gap, out int first, out bool firstEntity) && firstEntity &&
+                !AcceptPea(pea, 101, 0f, gap, out _, out _) && AcceptPea(pea, 101, gap, gap, out int second, out firstEntity)
+                && !firstEntity && AcceptPea(pea, 101, gap * 2, gap, out int third, out _) &&
+                first + second + third == 25 && !AcceptPea(pea, 101, gap * 4f, gap, out _, out _),
                 "Peashooter EX deduplicates overlap and spaces up to three pulses per entity with a cap of 25");
-        Require(pea.TryTake(102, gap * 2, gap, out int other, out firstEntity) && firstEntity && other == 8,
+        Require(AcceptPea(pea, 102, gap * 2, gap, out int other, out firstEntity) && firstEntity && other == 8,
                 "Peashooter EX damage caps are scoped to each enemy");
         pea.Clear();
-        Require(pea.TryTake(101, 0f, gap, out _, out firstEntity) && firstEntity, "recycled EX starts with an empty history");
+        Require(AcceptPea(pea, 101, 0f, gap, out _, out firstEntity) && firstEntity, "recycled EX starts with an empty history");
 
         int pulses = 0, totalDamage = 0;
         while (BallisticRules.SuperPulseDue(true, pulses, BallisticRules.BeamPulseCount, 1.25f, BallisticRules.BeamInterval))
@@ -344,11 +358,11 @@ static partial class AthenaRules
         for (int i = 0; i < 5; i++)
         {
             float t = i * 0.31f;
-            if (!cyclone.TryTake(7, t, out int amount) || cyclone.TryTake(7, t + 0.03f, out _))
+            if (!AcceptCyclone(cyclone, 7, t, out int amount) || AcceptCyclone(cyclone, 7, t + 0.03f, out _))
                 throw new InvalidOperationException("Cyclone must only apply once within an interval");
             cycloneTotal += amount;
         }
-        Require(cycloneTotal == 37 && !cyclone.TryTake(7, 2f, out _) && cyclone.TryTake(8, 2f, out _),
+        Require(cycloneTotal == 37 && !AcceptCyclone(cyclone, 7, 2f, out _) && AcceptCyclone(cyclone, 8, 2f, out _),
             "Cyclone caps repeated damage independently for each target");
 
         TestIdleAnimationTimeline();
