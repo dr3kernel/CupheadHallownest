@@ -30,6 +30,7 @@ namespace CupheadHallownest
         // Spin animation cycle (anim_hud_card_cuphead_spin_a at 24 FPS)
         // Order: 0001 -> 0002 -> 0003 -> 0004 -> 0005 -> 0006 -> 0005 -> 0004 -> 0003 -> 0002
         private static readonly int[] SpinCycle = new int[] { 0, 1, 2, 3, 4, 5, 4, 3, 2, 1 };
+        private readonly float[] displayedFills = new float[SuperMeter.CardCount];
 
         private int lastHealth = 3;
         private float healthChangeTime = -100f;
@@ -92,12 +93,13 @@ namespace CupheadHallownest
         private bool CanDraw(HeroController hero)
         {
             if (mod == null || !mod.Active || !mod.EnableHUD.Value || !mod.Meter.IsBound ||
-                GameManager.instance == null || GameManager.instance.isPaused || !ModEntry.Applies(hero)) return false;
+                GameManager.instance == null || GameManager.instance.isPaused ||
+                GameManager.instance.IsInSceneTransition || GameManager.instance.IsLoadingSceneTransition ||
+                !ModEntry.Applies(hero)) return false;
             var state = hero.cState;
             return state != null && !state.dead && !state.transitioning && !state.hazardDeath &&
                    !state.hazardRespawning && hero.transitionState != GlobalEnums.HeroTransitionState.DROPPING_DOWN &&
-                   (hero.transitionState != GlobalEnums.HeroTransitionState.ENTERING_SCENE ||
-                    hero.gatePosition != GlobalEnums.GatePosition.top);
+                   hero.transitionState != GlobalEnums.HeroTransitionState.ENTERING_SCENE;
         }
 
         private bool CanShowHealth(HeroController hero)
@@ -256,6 +258,7 @@ namespace CupheadHallownest
             cardFrames = hpTextures = null;
             hpFlash1 = hpFlash2 = null;
             weaponIcons.Clear();
+            Array.Clear(displayedFills, 0, displayedFills.Length);
         }
 
         private static void DestroyTexture(Texture2D texture)
@@ -372,13 +375,17 @@ namespace CupheadHallownest
             {
                 for (int i = 0; i < SuperMeter.CardCount; i++)
                 {
-                    float fill = meter.CardFill(i);
+                    float targetFill = meter.CardFill(i);
+                    float dt = Time.deltaTime > 0f ? Time.deltaTime : 0.02f;
+                    displayedFills[i] = Mathf.Lerp(displayedFills[i], targetFill, dt * 10f);
+                    if (Mathf.Abs(displayedFills[i] - targetFill) < 0.005f) displayedFills[i] = targetFill;
+                    float fill = displayedFills[i];
                     float x = startX + i * spacing;
 
                     // Slot background: dim card back frame (hud_ch_card_flip_0006)
                     if (cardFrames[5] != null)
                     {
-                        GUI.color = new Color(0.25f, 0.22f, 0.20f, 0.65f);
+                        GUI.color = new Color(0.25f, 0.22f, 0.20f, 0.50f);
                         GUI.DrawTexture(new Rect(x, baseY, cardW, cardH), cardFrames[5]);
                     }
 
@@ -387,7 +394,7 @@ namespace CupheadHallownest
                     if (fill < 1f)
                     {
                         // Vertical slide-in during charge (LevelHUDPlayerSuperCard Y_DIFF = -30f)
-                        float slideY = baseY + (1f - fill) * 16f;
+                        float slideY = baseY + (1f - fill) * 30f;
                         float visibleH = cardH * fill;
 
                         GUI.color = Color.white;
@@ -406,7 +413,7 @@ namespace CupheadHallownest
 
                         if (superReady)
                         {
-                            float pulse = Mathf.PingPong(Time.time * 4f, 1f);
+                            float pulse = Mathf.PingPong(Time.unscaledTime * 4f, 1f);
                             GUI.color = Color.Lerp(Color.white, new Color(1f, 0.88f, 0.30f, 1f), pulse);
                         }
                         else

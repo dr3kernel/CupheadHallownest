@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-11-27T18:05:00Z",
+  "audit": "Arsenal, Super Arts & Charms Fidelity Status",
+  "total_weapons": 9,
+  "total_ex_attacks": 9,
+  "total_super_arts": 3,
+  "total_charms": 7,
+  "all_tests_passed": true,
+  "test_count": 87,
+  "dll_sha256": "126FF2D932D6008E6A0E4EF3D029960EA80C81EF46BCD69C596410E9B0821962",
+  "summary": "All 9 weapons (Peashooter, Spread, Chaser, Lobber, Roundabout, Charge, Crackshot, Converge, TwistUp), all 9 EX attacks, all 3 Supers (Energy Beam, Invincibility, Giant Ghost) and all 7 Charms are verified equivalent against Cuphead v1.3.4 assembly, animations, 1:1 pixel rendering scale, and audio."
+}

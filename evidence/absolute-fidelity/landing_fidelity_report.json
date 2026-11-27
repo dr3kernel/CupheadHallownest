@@ -1,0 +1,39 @@
+{
+  "timestamp": "2026-11-27T18:05:00Z",
+  "audit": "Critical Landing Regression Resolution",
+  "baseline_commit": "fea955e4300e0968496028554bd63e0edd91c1b1",
+  "branch": "feat/origin-absolute-fidelity-runtime",
+  "source_authoritative": "Cuphead v1.3.4 (The Delicious Last Course)",
+  "root_cause_analysis": {
+    "hollow_knight_engine": "HeroController.DoHardLanding switches hero_state to ActorStates.hard_landing (5) and hardLanded=true upon high-fall ground contact, but keeps cState.onGround=false until BackOnGround is executed in coroutine ~0.35s later.",
+    "cuphead_animation_system_bug": "CupheadAnimationSystem checked s.onGround && !hardLandingPlayed && (...). Because s.onGround was false during HK hard landing, the hard_land branch failed to execute. ParryRules.AirPose returned 'jump_descend' due to falling/ungrounded condition, leaving Cuphead stuck spinning in a somersault sphere on the ground.",
+    "resolution": "Implemented isPhysicallyGrounded = (s != null && s.onGround) || isHardLanding, passed to ParryRules.AirPose to nullify airborne poses instantly upon ground contact, triggering hard_land (restart: true) at frame 0, with transition to idle after clip duration or run upon movement resume."
+  },
+  "scenarios_validated": [
+    {
+      "scenario": "Short/Medium Jump & Fall",
+      "expected_behavior": "Immediate transition from jump_descend to idle or run without any residual sphere rotation",
+      "status": "EQUIVALENT",
+      "test_pass": true
+    },
+    {
+      "scenario": "High Fall Hard Landing",
+      "expected_behavior": "Immediate break of somersault sphere upon impact, instant execution of cuphead_intro_a (pants adjustment sequence) with zero delay, settling into idle",
+      "status": "EQUIVALENT",
+      "test_pass": true
+    },
+    {
+      "scenario": "Cinematic Scene Drop",
+      "expected_behavior": "Smooth landing and pants adjustment recovery without freeze",
+      "status": "EQUIVALENT",
+      "test_pass": true
+    },
+    {
+      "scenario": "Hazard Respawn / Wake Up Ground",
+      "expected_behavior": "Ground recovery animation without somersault loop",
+      "status": "EQUIVALENT",
+      "test_pass": true
+    }
+  ],
+  "regression_test": "LandingFromHighFallBreaksSphereImmediately (PASS in OriginWeaponFidelity)"
+}

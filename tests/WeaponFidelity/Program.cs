@@ -18,7 +18,10 @@ namespace CupheadHallownest
             typeof(CupheadSuperSystem).GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic);
         private static readonly FieldInfo PoseState = typeof(CupheadAnimationSystem)
             .GetField("state", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly FieldInfo ReplacementField = typeof(CupheadAnimationSystem)
+            .GetField("replacement", BindingFlags.Instance | BindingFlags.NonPublic);
         private static bool StateIs(ModEntry m, string pose) => (string)PoseState.GetValue(m.Visual) == pose;
+        private static Sprite CurrentSprite(ModEntry m) => ((SpriteRenderer)ReplacementField.GetValue(m.Visual))?.sprite;
         private static int passed, failed;
 
         private static int Main(string[] args)
@@ -123,6 +126,10 @@ namespace CupheadHallownest
             Run("aerial somersault sphere jump pose is preserved across all 8 shooting angles in midair", AerialSomersaultShootingAngles);
             Run("native hero audio suppression prevents dual playback on dash and hurt", NativeHeroAudioSuppression);
             Run("reentrant P. Turret Parry stops body hits and cannot emit another pellet", TurretReentrantParry);
+            Run("grounded consecutive shots actively cycle finger firing animation and restart recoil frames on cadence", GroundedConsecutiveShootingFingerCycle);
+            Run("landing from high fall immediately breaks sphere into hard land without delay", LandingFromHighFallBreaksSphereImmediately);
+            Run("all nine weapons and EX projectiles render at authentic 1:1 pixel scale matching Cuphead body", AllWeaponsProjectilesRenderAtAuthenticPixelScale);
+            Run("save load intro plays authentic pants-pulling animation once and restores complete controls", SaveLoadIntroPlaysPantsPullAndRestoresControls);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -1990,6 +1997,210 @@ namespace CupheadHallownest
             // JUMP should be intercepted (TryPlayVariation plays cuphead sfx and returns false if played)
             bool jumpAllowed = (bool)prefix.Invoke(null, new object[] { audioCtrl, GlobalEnums.HeroSounds.JUMP });
             Check(!jumpAllowed, "native JUMP sound must be intercepted by Cuphead jump audio");
+        }
+
+        private static void GroundedConsecutiveShootingFingerCycle()
+        {
+            var m = Fixture();
+            m.Hero.cState.onGround = true;
+
+            // Shot 1: Standing forward emission starts at frame 0
+            bool shot1 = m.Visual.TryPrepareEmission(Vector2.right, out _, out _);
+            Check(shot1, "first emission must succeed");
+            Check(StateIs(m, "shoot_forward_fire"), "state must be shoot_forward_fire on first emission");
+            var spr1 = CurrentSprite(m);
+            Check(spr1 != null && spr1.name == "shoot_forward_fire:0",
+                $"first emission must start on frame 0 (was {spr1?.name})");
+
+            // Advance time past frame 0 into recoil frame (index 1)
+            Time.time += 0.05f;
+            Time.deltaTime = 0.05f;
+            Time.frameCount++;
+            m.Visual.Tick();
+            Check(StateIs(m, "shoot_forward_fire"), "state must remain shoot_forward_fire during active recoil");
+            var spr2 = CurrentSprite(m);
+            Check(spr2 != null && spr2.name == "shoot_forward_fire:1",
+                $"recoil frame must be shoot_forward_fire:1 (was {spr2?.name})");
+
+            // Advance time past recoil into settle frame (index 2)
+            Time.time += 0.05f;
+            Time.deltaTime = 0.05f;
+            Time.frameCount++;
+            m.Visual.Tick();
+            var spr3 = CurrentSprite(m);
+            Check(spr3 != null && spr3.name == "shoot_forward_fire:2",
+                $"settle frame must be shoot_forward_fire:2 (was {spr3?.name})");
+
+            // Shot 2: Consecutive emission must immediately restart from frame 0
+            Time.time += 0.02f;
+            Time.deltaTime = 0.02f;
+            Time.frameCount++;
+            bool shot2 = m.Visual.TryPrepareEmission(Vector2.right, out _, out _);
+            Check(shot2, "consecutive emission must succeed");
+            Check(StateIs(m, "shoot_forward_fire"), "state must remain shoot_forward_fire on consecutive emission");
+            var spr4 = CurrentSprite(m);
+            Check(spr4 != null && spr4.name == "shoot_forward_fire:0",
+                $"consecutive emission must actively restart from frame 0 (was {spr4?.name})");
+
+            // Ducking emission test
+            m.Hero.vertical_input = -1f;
+            bool duckShot1 = m.Visual.TryPrepareEmission(Vector2.right, out _, out _);
+            Check(duckShot1, "ducking emission must succeed");
+            Check(StateIs(m, "duck_shooting_fire"), "state must be duck_shooting_fire");
+            var duckSpr1 = CurrentSprite(m);
+            Check(duckSpr1 != null && duckSpr1.name == "duck_shooting_fire:0",
+                $"ducking emission must start on frame 0 (was {duckSpr1?.name})");
+
+            // Consecutive ducking shot must also restart from frame 0
+            Time.time += 0.06f;
+            Time.deltaTime = 0.06f;
+            Time.frameCount++;
+            m.Visual.Tick();
+            bool duckShot2 = m.Visual.TryPrepareEmission(Vector2.right, out _, out _);
+            Check(duckShot2, "consecutive ducking emission must succeed");
+            var duckSpr2 = CurrentSprite(m);
+            Check(duckSpr2 != null && duckSpr2.name == "duck_shooting_fire:0",
+                $"consecutive ducking emission must restart from frame 0 (was {duckSpr2?.name})");
+        }
+
+        private static void LandingFromHighFallBreaksSphereImmediately()
+        {
+            var m = Fixture();
+            m.Hero.hero_state = GlobalEnums.ActorStates.idle;
+            m.Hero.cState.onGround = false;
+            m.Hero.cState.falling = true;
+            m.Hero.cState.willHardLand = true;
+            m.Hero.GetComponent<Rigidbody2D>().velocity = new Vector2(0f, -12f);
+            m.Visual.Tick();
+            Check(StateIs(m, "jump_descend"), "airborne fall must show somersault sphere jump_descend");
+
+            // Frame of impact: HK switches hero_state to hard_landing, but cState.onGround is still false
+            m.Hero.hero_state = GlobalEnums.ActorStates.hard_landing;
+            m.Hero.cState.onGround = false;
+            m.Visual.Tick();
+            Check(StateIs(m, "hard_land"), "ground impact must immediately break somersault sphere and start hard_land");
+
+            // Advance through hard_land animation
+            Time.time += 1.5f;
+            Time.deltaTime = 0.5f;
+            Time.frameCount += 30;
+            m.Hero.hero_state = GlobalEnums.ActorStates.idle;
+            m.Hero.cState.onGround = true;
+            m.Hero.cState.falling = false;
+            m.Hero.cState.willHardLand = false;
+            m.Visual.Tick();
+            Check(StateIs(m, "idle"), "after hard_land duration player must settle into idle");
+
+            // Normal fall & landing (not hard landing) must also immediately transition to idle without delay
+            m.Hero.cState.onGround = false;
+            m.Hero.cState.falling = true;
+            m.Hero.GetComponent<Rigidbody2D>().velocity = new Vector2(0f, -5f);
+            m.Visual.Tick();
+            Check(StateIs(m, "jump_descend"), "normal fall must show jump_descend");
+
+            // Normal ground contact
+            m.Hero.cState.falling = false;
+            m.Hero.cState.onGround = true;
+            m.Hero.GetComponent<Rigidbody2D>().velocity = Vector2.zero;
+            m.Visual.Tick();
+            Check(StateIs(m, "idle"), "normal ground contact must immediately transition to idle, no residual sphere");
+        }
+
+        private static void AllWeaponsProjectilesRenderAtAuthenticPixelScale()
+        {
+            string[] weapons = { "Peashooter", "Spread", "Chaser", "Lobber", "Roundabout", "Crackshot", "Converge", "TwistUp" };
+            var rendField = typeof(CupheadBullet).GetField("renderer", BindingFlags.Instance | BindingFlags.NonPublic);
+
+            foreach (var weapon in weapons)
+            {
+                var m = Fixture(weapon);
+                m.Weapons.TryShoot(m.Hero);
+                Check(m.Pool.Active.Count > 0, $"spawned {weapon} bullet must exist in pool");
+                var bullet = m.Pool.Active.Last();
+                var rend = (SpriteRenderer)rendField.GetValue(bullet);
+                Check(rend != null, $"bullet sprite renderer must exist for {weapon}");
+                float expectedScale = m.Visual.PixelScale;
+                float actualScale = rend.transform.localScale.x;
+                Check(Mathf.Abs(actualScale - expectedScale) < 0.0001f,
+                    $"{weapon} bullet localScale.x must match 1:1 PixelScale {expectedScale:F6} (was {actualScale:F6})");
+
+                // Test EX bullet scale as well
+                m.Meter.Set(20f);
+                m.Weapons.TriggerEXShot(m.Hero);
+                var exBullet = m.Pool.Active.Last();
+                Check(exBullet != null, $"spawned {weapon} EX bullet must exist");
+                var exRend = (SpriteRenderer)rendField.GetValue(exBullet);
+                Check(exRend != null, $"ex bullet renderer must exist for {weapon}");
+                float actualExScale = exRend.transform.localScale.x;
+                Check(Mathf.Abs(actualExScale - expectedScale) < 0.0001f,
+                    $"{weapon} EX bullet localScale.x must match 1:1 PixelScale {expectedScale:F6} (was {actualExScale:F6})");
+            }
+
+            // Charge weapon
+            {
+                var m = Fixture("Charge");
+                m.Weapons.HandleAttackInput(m.Hero, true);
+                Time.time = .98f;
+                m.Weapons.HandleAttackInput(m.Hero, false);
+                Check(m.Pool.Active.Count > 0, "spawned charge bullet must exist in pool");
+                var bullet = m.Pool.Active.Last();
+                var rend = (SpriteRenderer)rendField.GetValue(bullet);
+                Check(rend != null, "charge bullet renderer must exist");
+                float expectedScale = m.Visual.PixelScale;
+                float actualScale = rend.transform.localScale.x;
+                Check(Mathf.Abs(actualScale - expectedScale) < 0.0001f,
+                    $"Charge bullet localScale.x must match 1:1 PixelScale {expectedScale:F6} (was {actualScale:F6})");
+
+                m.Meter.Set(20f);
+                m.Weapons.TriggerEXShot(m.Hero);
+                var exBullet = m.Pool.Active.Last();
+                Check(exBullet != null, "spawned charge EX bullet must exist");
+                var exRend = (SpriteRenderer)rendField.GetValue(exBullet);
+                Check(exRend != null, "charge ex bullet renderer must exist");
+                float actualExScale = exRend.transform.localScale.x;
+                Check(Mathf.Abs(actualExScale - expectedScale) < 0.0001f,
+                    $"Charge EX bullet localScale.x must match 1:1 PixelScale {expectedScale:F6} (was {actualExScale:F6})");
+            }
+        }
+
+        private static void SaveLoadIntroPlaysPantsPullAndRestoresControls()
+        {
+            var m = Fixture("Peashooter");
+            ModEntry.PendingSaveLoadIntro = true;
+            m.Hero.controlReqlinquished = true;
+            m.Hero.acceptingInput = false;
+            m.Hero.animCtrl.animator.CurrentClip.name = "Bench Sit";
+
+            // 1. While scene is transitioning/loading, intro must wait and not interrupt camera/scene initialization
+            m.Hero.transitionState = GlobalEnums.HeroTransitionState.ENTERING_SCENE;
+            m.Hero.cState.transitioning = true;
+            m.Visual.Tick();
+            Check(ModEntry.PendingSaveLoadIntro, "intro must wait until scene initialization is fully safe");
+
+            // 2. Safe scene post-initialization arrived
+            m.Hero.transitionState = GlobalEnums.HeroTransitionState.WAITING_TO_TRANSITION;
+            m.Hero.cState.transitioning = false;
+            m.Visual.Tick();
+
+            // Must enter hard_land (the intro pants-pulling animation) rather than duck_idle
+            Check(StateIs(m, "hard_land"), "save load must play hard_land pants-pulling animation, not duck_idle");
+            Check(!m.Hero.controlReqlinquished, "must regain control during intro");
+            Check(m.Hero.acceptingInput, "must accept input");
+
+            // Advance past intro duration (0.708s)
+            Time.time += 1.0f;
+            Time.deltaTime = 0.8f;
+            m.Hero.cState.onGround = true;
+            m.Visual.Tick();
+
+            // Must transition naturally to idle and clear pending flag
+            Check(StateIs(m, "idle"), "after pants-pulling animation finishes, must transition to idle");
+            Check(!ModEntry.PendingSaveLoadIntro, "pending save intro flag must be cleared");
+
+            // Verify subsequent bench sitting during normal gameplay works as expected
+            m.Hero.animCtrl.animator.CurrentClip.name = "Bench Sit";
+            m.Visual.Tick();
+            Check(StateIs(m, "duck_idle"), "normal bench sitting during gameplay must transition to duck_idle");
         }
     }
 }

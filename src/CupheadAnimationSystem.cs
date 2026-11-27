@@ -12,7 +12,7 @@ namespace CupheadHallownest
         private readonly GameObject child;
         private readonly SpriteRenderer replacement;
         private readonly Rigidbody2D body;
-        private readonly HeroAnimationController animCtrl;
+        private HeroAnimationController animCtrl;
         private readonly float scale;
         private readonly Vector3 baseOffset;
         private readonly float feetInSprite;
@@ -229,7 +229,7 @@ namespace CupheadHallownest
             if (!parryOwnsPose && s.onGround)
             {
                 bool isPoseChange = state != firePose.Clip;
-                SetState(firePose.Clip, firePose.Running, isPoseChange && !firePose.Running);
+                SetState(firePose.Clip, firePose.Running, !firePose.Running || isPoseChange);
             }
             var firingClip = parryOwnsPose || !s.onGround ? mod.Animations.Get(firePose.Clip) : clip;
             int index = firePose.Running ? firingClip.SampleIndex(elapsed) : firePose.EmissionIndex;
@@ -238,7 +238,7 @@ namespace CupheadHallownest
 
             emissionFrame = Time.frameCount;
             float cadence = mod.Weapons?.CurrentCadence ?? 0.15f;
-            fireUntil = Time.time + (firePose.Running ? Mathf.Max(cadence + 0.05f, 0.15f) : firingClip.Duration);
+            fireUntil = Time.time + (firePose.Running ? Mathf.Max(cadence + 0.05f, 0.15f) : Mathf.Max(firingClip.Duration, cadence));
             fireDirection = heading;
             if (!parryOwnsPose && s.onGround) PresentFrame(sprite);
             UpdateTransformAndVisibility(s, heading);
@@ -303,7 +303,16 @@ namespace CupheadHallownest
 
             if (!paused && clip != null && (state == "idle" || emissionFrame != Time.frameCount || state == "parry" || !s.onGround))
             {
-                elapsed += Mathf.Max(0f, Time.deltaTime);
+                float animSpeed = 1f;
+                if (state != null && state.EndsWith("_fire", StringComparison.Ordinal) && clip.Duration > 0f)
+                {
+                    float currentCadence = mod.Weapons?.CurrentCadence ?? 0.15f;
+                    if (currentCadence > 0.01f && currentCadence < clip.Duration)
+                    {
+                        animSpeed = clip.Duration / currentCadence;
+                    }
+                }
+                elapsed += Mathf.Max(0f, Time.deltaTime * animSpeed);
                 if (loop) elapsed = Mathf.Repeat(elapsed, clip.Duration);
                 else elapsed = Mathf.Min(elapsed, clip.Duration);
             }
@@ -321,7 +330,7 @@ namespace CupheadHallownest
             }
 
             UpdateMoving();
-            bool firingPose = !paused && Time.time < fireUntil && (mod.Shooting || emissionFrame == Time.frameCount) &&
+            bool firingPose = !paused && Time.time < fireUntil &&
                               !s.transitioning && !s.dead && !s.hazardDeath;
             bool shooting = mod.Shooting || firingPose;
             Vector2 direction = firingPose ? fireDirection : ModEntry.Aim(hero);
@@ -332,6 +341,7 @@ namespace CupheadHallownest
 
             bool crouching = IsCrouching(s);
 
+            if (animCtrl == null && hero != null) animCtrl = hero.GetComponent<HeroAnimationController>();
             string hkAnim = "";
             if (animCtrl != null && animCtrl.animator != null && animCtrl.animator.CurrentClip != null)
             {
@@ -352,8 +362,18 @@ namespace CupheadHallownest
             bool falling = s.falling || (body != null && body.velocity.y < -0.1f) ||
                 hkAnim.IndexOf("Fall", StringComparison.OrdinalIgnoreCase) >= 0;
             bool parry = mod.Parry != null && mod.Parry.PoseActive && !s.transitioning;
+
+            bool isHardLanding = (hero != null && hero.hero_state == GlobalEnums.ActorStates.hard_landing) ||
+                                 hkAnim.IndexOf("HardLand", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool isPhysicallyGrounded = (s != null && s.onGround) || isHardLanding;
+
+            if (!isPhysicallyGrounded)
+            {
+                hardLandingPlayed = false;
+            }
+
             string airPose = ParryRules.AirPose(isDroppingCinematic, parry, s.superDashing,
-                s.dashing || s.shadowDashing, s.onGround, s.wallSliding, falling);
+                s.dashing || s.shadowDashing, isPhysicallyGrounded, s.wallSliding, falling);
 
             if (s.dead)
             {
@@ -361,20 +381,55 @@ namespace CupheadHallownest
             }
             else if (s.recoiling || s.recoilFrozen || s.hazardDeath)
             {
-                SetState(s.onGround ? "hit_ground" : "hit_air", false);
+                SetState(isPhysicallyGrounded ? "hit_ground" : "hit_air", false);
             }
             else if (s.hazardRespawning || hkAnim == "Hazard Respawn" || hkAnim == "Wake Up Ground")
             {
-                if (state != "hard_land") SetState("hard_land", false);
+                if (state != "hard_land") SetState("hard_land", false, true);
                 else if (elapsed >= clip.Duration) SetState("idle", true);
             }
-            else if (s.onGround && !hardLandingPlayed && (cinematicDropSeen || s.willHardLand || hkAnim == "HardLand" ||
-                                    hero.hero_state == GlobalEnums.ActorStates.hard_landing))
+            else if (ModEntry.PendingSaveLoadIntro && s != null && !s.transitioning &&
+                     hero != null && hero.transitionState != GlobalEnums.HeroTransitionState.ENTERING_SCENE &&
+                     hero.transitionState != GlobalEnums.HeroTransitionState.DROPPING_DOWN &&
+                     (GameManager.instance == null || (!GameManager.instance.IsInSceneTransition && !GameManager.instance.IsLoadingSceneTransition)))
+            {
+                if (state != "hard_land")
+                {
+                    hero.RegainControl();
+                    hero.StartAnimationControl();
+                    hero.AcceptInput();
+                    try
+                    {
+                        var bFsm = hero.gameObject != null ? PlayMakerFSM.FindFsmOnGameObject(hero.gameObject, "Bench Control") : null;
+                        if (bFsm != null)
+                        {
+                            var resting = bFsm.FsmVariables?.FindFsmBool("RespawnResting");
+                            if (resting != null) resting.Value = false;
+                            bFsm.SendEvent("CANCEL");
+                        }
+                    }
+                    catch { }
+
+                    cinematicDropSeen = false;
+                    hardLandingPlayed = false;
+                    SetState("hard_land", false, true);
+                }
+                else if (elapsed >= clip.Duration || moving)
+                {
+                    ModEntry.PendingSaveLoadIntro = false;
+                    hardLandingPlayed = true;
+                    SetState(moving ? "run" : "idle", true);
+                    hero.RegainControl();
+                    hero.StartAnimationControl();
+                    hero.AcceptInput();
+                }
+            }
+            else if (isPhysicallyGrounded && !hardLandingPlayed && (isHardLanding || cinematicDropSeen || (s != null && s.willHardLand)))
             {
                 if (state != "hard_land")
                 {
                     cinematicDropSeen = false;
-                    SetState("hard_land", false);
+                    SetState("hard_land", false, true);
                 }
                 else if (elapsed >= clip.Duration)
                 {
@@ -383,9 +438,15 @@ namespace CupheadHallownest
                     SetState("idle", true);
                 }
             }
-            else if (s.onGround && state == "hard_land")
+            else if (isPhysicallyGrounded && state == "hard_land")
             {
-                if (elapsed >= clip.Duration)
+                if (!isHardLanding && moving)
+                {
+                    cinematicDropSeen = false;
+                    hardLandingPlayed = true;
+                    SetState(!shooting ? "run" : (diagonal && direction.y > 0f ? "run_shoot_diagonal_up" : "run_shoot_forward"), true);
+                }
+                else if (elapsed >= clip.Duration)
                 {
                     cinematicDropSeen = false;
                     hardLandingPlayed = true;
@@ -416,13 +477,30 @@ namespace CupheadHallownest
                     SetState("idle", true);
                 }
             }
-            else if (airPose == "parry" || airPose == "dash_air" || airPose == "dash_ground" || (!s.onGround && isDroppingCinematic))
+            else if (airPose == "parry" || airPose == "dash_air" || airPose == "dash_ground" || (!isPhysicallyGrounded && isDroppingCinematic))
             {
                 SetState(airPose ?? "jump_descend", airPose == "jump_descend" || s.superDashing);
             }
-            else if (s.onGround && firingPose && !s.transitioning)
+            else if (isPhysicallyGrounded && firingPose && !s.transitioning)
             {
-                SetState(firePose.Clip, firePose.Running);
+                if (firePose.Running)
+                {
+                    SetState(firePose.Clip, true);
+                }
+                else if (elapsed < clip.Duration)
+                {
+                    SetState(firePose.Clip, false);
+                }
+                else if (crouching)
+                {
+                    if (mod.Shooting) SetState("duck_shooting_hold", true);
+                    else SetState("duck_idle", true);
+                }
+                else
+                {
+                    if (mod.Shooting) SetState("shoot_" + suffix + "_hold", true);
+                    else SetState("idle", true);
+                }
             }
             else if (airPose != null)
             {
@@ -448,11 +526,11 @@ namespace CupheadHallownest
                     SetState("duck_idle", true);
                 }
             }
-            else if (!s.onGround)
+            else if (!isPhysicallyGrounded)
             {
                 SetState("jump", true);
             }
-            else if (s.onGround && moving && (!shooting || (Mathf.Abs(direction.x) > 0.3f && direction.y >= 0f)))
+            else if (isPhysicallyGrounded && moving && (!shooting || (Mathf.Abs(direction.x) > 0.3f && direction.y >= 0f)))
             {
                 SetState(!shooting ? "run" : (diagonal && direction.y > 0f ? "run_shoot_diagonal_up" : "run_shoot_forward"), true);
             }

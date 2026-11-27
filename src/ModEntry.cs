@@ -69,6 +69,7 @@ namespace CupheadHallownest
 
         public enum Weapon { Peashooter, Spread, Chaser, Roundabout, Lobber, Charge, Crackshot, Converge, TwistUp }
         public Weapon CurrentWeapon => Weapons?.CurrentWeapon ?? Weapon.Peashooter;
+        internal static bool PendingSaveLoadIntro { get; set; }
 
         private static readonly AccessTools.FieldRef<HeroController, bool> Gameplay =
             AccessTools.FieldRefAccess<HeroController, bool>("isGameplayScene");
@@ -365,6 +366,10 @@ namespace CupheadHallownest
         {
             if (!CanAutoAttach || !isActiveAndEnabled || h == null || h.cState == null ||
                 GameManager.instance == null || (Gameplay != null && !Gameplay(h))) return;
+            if (GameManager.instance.RespawningHero)
+            {
+                PendingSaveLoadIntro = true;
+            }
             Attach(h);
             Active = true;
             Logger.LogInfo("CH_HERO_SPAWNED_ATTACH " + h.name);
@@ -479,6 +484,24 @@ namespace CupheadHallownest
                     ModEntry.Instance.Visual?.SuppressHostRenderer();
             }
             catch { }
+        }
+    }
+
+    [HarmonyPatch(typeof(GameManager), "LoadGame")]
+    internal static class GameManagerLoadGamePatch
+    {
+        private static void Postfix()
+        {
+            ModEntry.PendingSaveLoadIntro = true;
+        }
+    }
+
+    [HarmonyPatch(typeof(GameManager), "StartNewGame")]
+    internal static class GameManagerStartNewGamePatch
+    {
+        private static void Postfix()
+        {
+            ModEntry.PendingSaveLoadIntro = true;
         }
     }
 

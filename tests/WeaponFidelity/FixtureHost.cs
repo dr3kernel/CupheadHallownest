@@ -8,7 +8,7 @@ namespace GlobalEnums
     public enum CollisionSide { Left }
     public enum HazardType { NON_HAZARD }
     public enum HeroSounds { JUMP, WALLJUMP, DASH, TAKE_HIT }
-    public enum HeroTransitionState { WAITING, DROPPING_DOWN, ENTERING_SCENE }
+    public enum HeroTransitionState { WAITING_TO_TRANSITION, EXITING_SCENE, WAITING_TO_ENTER_LEVEL, ENTERING_SCENE, DROPPING_DOWN, WAITING }
     public enum GatePosition { other, top }
     public enum ActorStates { idle, hard_landing }
 }
@@ -53,6 +53,9 @@ public sealed class GameManager
 {
     public static GameManager instance;
     public bool isPaused;
+    public bool RespawningHero;
+    public bool IsInSceneTransition;
+    public bool IsLoadingSceneTransition;
 }
 
 public sealed class HeroAudioController : MonoBehaviour { }
@@ -66,16 +69,22 @@ public sealed class HeroAnimationController : MonoBehaviour
 public sealed class HeroController : MonoBehaviour
 {
     public bool acceptingInput = true, controlReqlinquished;
+    public void RegainControl() { controlReqlinquished = false; }
+    public void StartAnimationControl() { }
+    public void AcceptInput() { acceptingInput = true; }
     public HeroControllerStates cState = new HeroControllerStates();
     public PlayerState playerData = new PlayerState();
     public InputHandler inputHandler = new InputHandler();
     public readonly Collider2D Body;
+    public readonly HeroAnimationController animCtrl;
     public HeroController()
     {
         Body = gameObject.AddComponent<Collider2D>();
         Body.bounds.extents = new Vector3(.5f, .75f, 0f);
         gameObject.AddComponent<MeshRenderer>();
         gameObject.AddComponent<Rigidbody2D>();
+        animCtrl = gameObject.AddComponent<HeroAnimationController>();
+        animCtrl.animator = new HeroAnimationController.AnimationFixture { CurrentClip = new HeroAnimationController.AnimationClipFixture { name = "Idle" } };
     }
     public GlobalEnums.HeroTransitionState transitionState;
     public GlobalEnums.GatePosition gatePosition;
@@ -125,6 +134,7 @@ namespace CupheadHallownest
     {
         internal enum Weapon { Peashooter, Spread, Chaser, Roundabout, Lobber, Charge, Crackshot, Converge, TwistUp }
         internal static ModEntry Instance;
+        internal static bool PendingSaveLoadIntro { get; set; }
         internal readonly HeroController Hero = new HeroController();
         internal readonly SuperMeter Meter = new SuperMeter();
         internal bool IsAimLocked => Inputs.IsAimLocked;
@@ -339,6 +349,10 @@ namespace CupheadHallownest
             else
             {
                 bullet = new CupheadBullet();
+                var visual = new GameObject("Visual");
+                visual.transform.SetParent(bullet.transform, false);
+                visual.AddComponent<SpriteRenderer>();
+                typeof(CupheadBullet).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(bullet, null);
                 bullet.SetContact(new AttackContact(new GameObject()));
             }
             Active.Add(bullet);

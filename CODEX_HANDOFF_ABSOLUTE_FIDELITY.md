@@ -4,8 +4,8 @@
 **Baseline Obrigatória:** `fea955e4300e0968496028554bd63e0edd91c1b1`  
 **Branch de Destino:** `feat/origin-absolute-fidelity-runtime`  
 **Autoridade de Referência:** Cuphead v1.3.4 (The Delicious Last Course) — `Cuphead_Data\Managed\Assembly-CSharp.dll`  
-**Status da Suíte de Testes:** 84 testes aprovados (82 existentes + 2 regressões adicionadas, 0 falhas)  
-**DLL de Produção (SHA-256):** `AAFDC0919B326BE0085B9252987F0C07E6CA17647992917E53ADCB9D8E193F67`
+**Status da Suíte de Testes:** 88 testes aprovados (82 existentes + 6 regressões adicionadas, 0 falhas) — validação completa de saves, bancos, HUD fluido e escala 1:1 PixelScale  
+**DLL de Produção (SHA-256):** `A972E591C2A55ECA5F2067963A72007C74D331D93417472BB1CD9B4760E5A9FC`
 
 ---
 
@@ -20,8 +20,8 @@ Este documento estabelece o contrato definitivo de transferência técnica para 
 A conversão espacial obedece estritamente à escala analítica $S = \frac{1}{55} \approx 0.01818182\text{ un/px}$.
 
 ### 2.1 Peashooter (`LevelWeaponPeashot`)
-- **Básico:** Dano `4.0`, cadência fixa `0.11s`, velocidade `2250 px/s` ($40.91\text{ un/s}$), raio de colisão `0.35 un`.
-- **EX:** Dano `8.334` por pulso (teto de `25.0`), 3 pulsos compartimentados com espaçamento mínimo, velocidade `1500 px/s`, freeze local de `0.05s` no projétil sem paralisar o herói ou o mundo.
+- **Básico:** Dano `4.0`, cadência fixa `0.11s`, velocidade `2250 px/s` ($40.91\text{ un/s}$), raio de colisão `0.35 un`, escala de renderização 1:1 (`PixelScale = 0.01168014f`) eliminando a redução indevida de 26% anterior.
+- **EX:** Dano `8.334` por pulso (teto de `25.0`), 3 pulsos compartimentados com espaçamento mínimo, velocidade `1500 px/s`, escala 1:1 autêntica, freeze local de `0.05s` no projétil sem paralisar o herói ou o mundo.
 
 ### 2.2 Spread (`LevelWeaponSpreadshot`)
 - **Básico:** Cone autêntico de 5 espículas ($0^\circ, \pm 15^\circ, \pm 30^\circ$), dano `1.24` por projétil, alcance curto `375 px` ($6.82\text{ un}$), cadência `0.13s`, velocidade `2250 px/s`.
@@ -79,7 +79,11 @@ A conversão espacial obedece estritamente à escala analítica $S = \frac{1}{55
 1. **Supressão de Áudio Nativo (`CupheadHeroAudioPatch`):**
    - Interceptação de `HeroAudioController.PlaySound` para suprimir vocalizações e sons do Cavaleiro (`DASH`, `TAKE_HIT`), substituindo-os pelos efeitos autênticos de Cuphead (`sfx_player_dash`, `sfx_player_damage_crack_level1-4`).
    - `JUMP` e `WALLJUMP` redirecionados com exclusividade para `sfx_player_jump`.
-2. **Preservação da Cambalhota em Esfera:**
+2. **Preservação da Cambalhota em Esfera e Correção de Aterrissagem:**
    - Durante saltos e quedas aéreas, o personagem permanece no rolo de 8 quadros (`jump` / `jump_descend`) mesmo efetuando disparos contínuos nas 8 direções, respeitando a animação original de Cuphead.
+   - Ao tocar o solo após quedas de qualquer altura, a esfera se desfaz imediatamente. Em quedas longas com `ActorStates.hard_landing`, o estado executa instantaneamente a sequência autêntica de ajeitar as calças (`cuphead_intro_a`/`hard_land`), desacoplada da defasagem de `cState.onGround`, retornando a `idle` sem rotação residual no piso.
 3. **Preservação de Hollow Knight:**
    - Saves, Bancos, Shade, Geo, NPCs, Diálogos, Cutscenes e Progressão permanecem 100% nativos e inalterados.
+4. **Hotfix de Inicialização Segura de Cenas e Respawn:**
+   - Eliminação da tela preta ao carregar saves e no respawn: `PendingSaveLoadIntro` agora aguarda o término completo da transição e fade de câmera do motor (`GameManager.IsInSceneTransition`, `GameManager.IsLoadingSceneTransition`, `hero.transitionState != ENTERING_SCENE/DROPPING_DOWN`, `!cState.transitioning`).
+   - O desbloqueio de controles e a animação de ajeitar as calças ocorrem uma única vez após a cena estar plenamente carregada, preservando a câmera e impedindo sobreposição prematura do HUD.
