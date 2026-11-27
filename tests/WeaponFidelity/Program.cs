@@ -120,7 +120,7 @@ namespace CupheadHallownest
             Run("native hero audio suppression prevents dual playback on dash and hurt", NativeHeroAudioSuppression);
             Run("grounded consecutive shots actively cycle finger firing animation and restart recoil frames on cadence", GroundedConsecutiveShootingFingerCycle);
             Run("landing from high fall immediately breaks sphere into hard land without delay", LandingFromHighFallBreaksSphereImmediately);
-            Run("peashooter projectile renders at authentic 1:1 pixel scale matching Cuphead body", PeashooterProjectileRendersAtAuthenticPixelScale);
+            Run("all nine weapons and EX projectiles render at authentic 1:1 pixel scale matching Cuphead body", AllWeaponsProjectilesRenderAtAuthenticPixelScale);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -1954,30 +1954,61 @@ namespace CupheadHallownest
             Check(StateIs(m, "idle"), "normal ground contact must immediately transition to idle, no residual sphere");
         }
 
-        private static void PeashooterProjectileRendersAtAuthenticPixelScale()
+        private static void AllWeaponsProjectilesRenderAtAuthenticPixelScale()
         {
-            var m = Fixture("Peashooter");
-            m.Weapons.TryShoot(m.Hero);
-            Check(m.Pool.Active.Count > 0, "spawned peashooter bullet must exist in pool");
-            var bullet = m.Pool.Active.Last();
+            string[] weapons = { "Peashooter", "Spread", "Chaser", "Lobber", "Roundabout", "Crackshot", "Converge", "TwistUp" };
             var rendField = typeof(CupheadBullet).GetField("renderer", BindingFlags.Instance | BindingFlags.NonPublic);
-            var rend = (SpriteRenderer)rendField.GetValue(bullet);
-            Check(rend != null, "bullet sprite renderer must exist");
-            float expectedScale = m.Visual.PixelScale;
-            float actualScale = rend.transform.localScale.x;
-            Check(Mathf.Abs(actualScale - expectedScale) < 0.0001f,
-                $"peashooter bullet localScale.x must match 1:1 PixelScale {expectedScale:F6} (was {actualScale:F6})");
 
-            // Test EX bullet scale as well
-            m.Meter.Set(20f);
-            m.Weapons.TriggerEXShot(m.Hero);
-            var exBullet = m.Pool.Active.Last();
-            Check(exBullet != null, "spawned peashooter EX bullet must exist");
-            var exRend = (SpriteRenderer)rendField.GetValue(exBullet);
-            Check(exRend != null, "ex bullet renderer must exist");
-            float actualExScale = exRend.transform.localScale.x;
-            Check(Mathf.Abs(actualExScale - expectedScale) < 0.0001f,
-                $"peashooter EX bullet localScale.x must match 1:1 PixelScale {expectedScale:F6} (was {actualExScale:F6})");
+            foreach (var weapon in weapons)
+            {
+                var m = Fixture(weapon);
+                m.Weapons.TryShoot(m.Hero);
+                Check(m.Pool.Active.Count > 0, $"spawned {weapon} bullet must exist in pool");
+                var bullet = m.Pool.Active.Last();
+                var rend = (SpriteRenderer)rendField.GetValue(bullet);
+                Check(rend != null, $"bullet sprite renderer must exist for {weapon}");
+                float expectedScale = m.Visual.PixelScale;
+                float actualScale = rend.transform.localScale.x;
+                Check(Mathf.Abs(actualScale - expectedScale) < 0.0001f,
+                    $"{weapon} bullet localScale.x must match 1:1 PixelScale {expectedScale:F6} (was {actualScale:F6})");
+
+                // Test EX bullet scale as well
+                m.Meter.Set(20f);
+                m.Weapons.TriggerEXShot(m.Hero);
+                var exBullet = m.Pool.Active.Last();
+                Check(exBullet != null, $"spawned {weapon} EX bullet must exist");
+                var exRend = (SpriteRenderer)rendField.GetValue(exBullet);
+                Check(exRend != null, $"ex bullet renderer must exist for {weapon}");
+                float actualExScale = exRend.transform.localScale.x;
+                Check(Mathf.Abs(actualExScale - expectedScale) < 0.0001f,
+                    $"{weapon} EX bullet localScale.x must match 1:1 PixelScale {expectedScale:F6} (was {actualExScale:F6})");
+            }
+
+            // Charge weapon
+            {
+                var m = Fixture("Charge");
+                m.Weapons.HandleAttackInput(m.Hero, true);
+                Time.time = .98f;
+                m.Weapons.HandleAttackInput(m.Hero, false);
+                Check(m.Pool.Active.Count > 0, "spawned charge bullet must exist in pool");
+                var bullet = m.Pool.Active.Last();
+                var rend = (SpriteRenderer)rendField.GetValue(bullet);
+                Check(rend != null, "charge bullet renderer must exist");
+                float expectedScale = m.Visual.PixelScale;
+                float actualScale = rend.transform.localScale.x;
+                Check(Mathf.Abs(actualScale - expectedScale) < 0.0001f,
+                    $"Charge bullet localScale.x must match 1:1 PixelScale {expectedScale:F6} (was {actualScale:F6})");
+
+                m.Meter.Set(20f);
+                m.Weapons.TriggerEXShot(m.Hero);
+                var exBullet = m.Pool.Active.Last();
+                Check(exBullet != null, "spawned charge EX bullet must exist");
+                var exRend = (SpriteRenderer)rendField.GetValue(exBullet);
+                Check(exRend != null, "charge ex bullet renderer must exist");
+                float actualExScale = exRend.transform.localScale.x;
+                Check(Mathf.Abs(actualExScale - expectedScale) < 0.0001f,
+                    $"Charge EX bullet localScale.x must match 1:1 PixelScale {expectedScale:F6} (was {actualExScale:F6})");
+            }
         }
     }
 }

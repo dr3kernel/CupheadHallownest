@@ -4,8 +4,8 @@
 **Baseline Obrigatória:** `fea955e4300e0968496028554bd63e0edd91c1b1`  
 **Branch de Destino:** `feat/origin-absolute-fidelity-runtime`  
 **Autoridade de Referência:** Cuphead v1.3.4 (The Delicious Last Course) — `Cuphead_Data\Managed\Assembly-CSharp.dll`  
-**Status da Suíte de Testes:** 87 testes aprovados (82 existentes + 5 regressões adicionadas, 0 falhas)  
-**DLL de Produção (SHA-256):** `40FD0259F592BBC58C2C15490E508DFECB93EA0034750AB95086C79F37AA9B06`
+**Status da Suíte de Testes:** 87 testes aprovados (82 existentes + 5 regressões adicionadas, 0 falhas) — escala 1:1 PixelScale validada em todas as 9 armas e 9 EX  
+**DLL de Produção (SHA-256):** `126FF2D932D6008E6A0E4EF3D029960EA80C81EF46BCD69C596410E9B0821962`
 
 ---
 

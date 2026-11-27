@@ -1,0 +1,79 @@
+{
+  "timestamp": "2026-11-27T18:35:00Z",
+  "audit": "Full Arsenal 1:1 Pixel Scale Verification (9 Weapons + 9 EX)",
+  "source_authoritative": "Cuphead v1.3.4 (The Delicious Last Course) Asset Bundles (atlas_player, atlas_weaponcharms_dlc)",
+  "pixel_scale_ratio": 0.01168014,
+  "weapons_audited": [
+    {
+      "name": "Peashooter",
+      "basic_sequence": "weapon_peashot_main",
+      "ex_sequence": "weapon_peashot_EX_loop",
+      "render_scale": 0.01168014,
+      "status": "EQUIVALENT"
+    },
+    {
+      "name": "Spread",
+      "basic_sequence": "spread_small_idle",
+      "ex_sequence": "spread_ex_idle",
+      "render_scale": 0.01168014,
+      "status": "EQUIVALENT"
+    },
+    {
+      "name": "Chaser",
+      "basic_sequence": "weapon_homing",
+      "ex_sequence": "weapon_homing_ex",
+      "render_scale": 0.01168014,
+      "status": "EQUIVALENT"
+    },
+    {
+      "name": "Lobber",
+      "basic_sequence": "weapon_lobber_loop",
+      "ex_sequence": "weapon_lobber_EX_loop",
+      "render_scale": 0.01168014,
+      "status": "EQUIVALENT"
+    },
+    {
+      "name": "Roundabout",
+      "basic_sequence": "roundabout_loopA",
+      "return_sequence": "roundabout_loopB",
+      "ex_sequence": "weapon_roundabout_EX_loop",
+      "render_scale": 0.01168014,
+      "status": "EQUIVALENT"
+    },
+    {
+      "name": "Charge",
+      "basic_sequence": "weapon_charge_level1",
+      "full_sequence": "weapon_charge_large_loop",
+      "ex_sequence": "weapons_charge_EX",
+      "render_scale": 0.01168014,
+      "status": "EQUIVALENT"
+    },
+    {
+      "name": "Crackshot",
+      "basic_sequence": "crack_bullet_a",
+      "homing_sequence": "crack_comet_a",
+      "ex_sequence": "crackshot_ex_idle",
+      "render_scale": 0.01168014,
+      "status": "EQUIVALENT"
+    },
+    {
+      "name": "Converge",
+      "basic_sequence": "weapon_wide_bullet_a",
+      "ex_sequence": "weapon_wide_EX",
+      "render_scale": 0.01168014,
+      "status": "EQUIVALENT"
+    },
+    {
+      "name": "TwistUp",
+      "basic_sequence": "weapon_upshot_bullet_a",
+      "ex_sequence": "weapon_upshot_EX",
+      "render_scale": 0.01168014,
+      "status": "EQUIVALENT"
+    }
+  ],
+  "root_cause_analysis": {
+    "issue": "CupheadBullet previously applied ScaleSequence(frames, size) to all weapons other than Peashooter, dividing arbitrary bounding-box sizes (0.50f, 0.65f, etc.) by pixel bounds and severely shrinking projectiles (e.g. Spread to 23%, Lobber to 33%, Charge to 31%).",
+    "fix": "Standardized artScale = pixelScale (0.01168014f) across all authentic MDHR atlas projectiles. Sprites are drawn to authentic proportions in the source atlas, matching Cuphead body pixel scale 1:1."
+  },
+  "verification_suite": "AllWeaponsProjectilesRenderAtAuthenticPixelScale in OriginWeaponFidelity (PASS)"
+}

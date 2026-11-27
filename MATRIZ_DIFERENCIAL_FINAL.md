@@ -4,8 +4,8 @@
 **Baseline Obrigatória:** `fea955e4300e0968496028554bd63e0edd91c1b1`  
 **Branch:** `feat/origin-absolute-fidelity-runtime`  
 **Referência Comparativa:** Instalação Legítima de Cuphead v1.3.4 Windows (The Delicious Last Course)  
-**DLL de Produção (SHA-256):** `40FD0259F592BBC58C2C15490E508DFECB93EA0034750AB95086C79F37AA9B06`  
-**Status dos Testes:** 87 testes aprovados (82 baseline + 5 novas regressões comprovadas, 0 falhas)
+**DLL de Produção (SHA-256):** `126FF2D932D6008E6A0E4EF3D029960EA80C81EF46BCD69C596410E9B0821962`  
+**Status dos Testes:** 87 testes aprovados (82 baseline + 5 novas regressões comprovadas, 0 falhas) — agora cobrindo escala 1:1 PixelScale em todas as 9 armas e 9 EX
 
 ---
 
