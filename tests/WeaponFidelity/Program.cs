@@ -113,6 +113,8 @@ namespace CupheadHallownest
             Run("Chaser executes 0.50s aim lock cadence ramp with instantaneous release reset", ChaserLockCadenceRamp);
             Run("P. Turret executes authentic 37x35 px hover oscillation in frequency, amplitude and phase", TurretHoverOscillation);
             Run("P. Turret parry detects contact at horizontal and vertical extremes and rejects anchor mismatch", TurretParryOscillationContact);
+            Run("aerial somersault sphere jump pose is preserved across all 8 shooting angles in midair", AerialSomersaultShootingAngles);
+            Run("native hero audio suppression prevents dual playback on dash and hurt", NativeHeroAudioSuppression);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -1788,6 +1790,55 @@ namespace CupheadHallownest
             turret.LaunchTurret(Vector2.right);
             Near(turret.transform.position.y, realPosV.y, "turret launch origin matches instantaneous vertical oscillation");
             Near(turret.transform.position.x, realPosV.x, "turret launch origin matches instantaneous horizontal oscillation");
+        }
+
+        private static void AerialSomersaultShootingAngles()
+        {
+            var m = Fixture();
+            m.Hero.cState.onGround = false;
+            m.Host.AttackAllowed = true;
+            m.Weapons.HandleAttackInput(m.Hero, true);
+
+            Vector2[] angles = new[]
+            {
+                new Vector2(1f, 0f), new Vector2(-1f, 0f),
+                new Vector2(0f, 1f), new Vector2(0f, -1f),
+                new Vector2(1f, 1f).normalized, new Vector2(-1f, 1f).normalized,
+                new Vector2(1f, -1f).normalized, new Vector2(-1f, -1f).normalized
+            };
+
+            foreach (var angle in angles)
+            {
+                m.Hero.move_input = angle.x;
+                m.Hero.vertical_input = angle.y;
+                m.Hero.cState.facingRight = angle.x >= 0f;
+                m.Hero.cState.falling = false;
+                m.Visual.Tick();
+                Check(StateIs(m, "jump"), $"rising midair shot at angle {angle} must preserve somersault sphere pose");
+
+                m.Hero.cState.falling = true;
+                m.Visual.Tick();
+                Check(StateIs(m, "jump_descend"), $"falling midair shot at angle {angle} must preserve descending somersault sphere pose");
+            }
+        }
+
+        private static void NativeHeroAudioSuppression()
+        {
+            var m = Fixture();
+            var audioCtrl = m.Hero.gameObject.AddComponent<HeroAudioController>();
+            var prefix = typeof(CupheadHeroAudioPatch).GetMethod("Prefix", BindingFlags.NonPublic | BindingFlags.Static);
+            Check(prefix != null, "CupheadHeroAudioPatch.Prefix must exist");
+
+            // When Cuphead is active on the hero, DASH and TAKE_HIT must return false (suppressed)
+            bool dashAllowed = (bool)prefix.Invoke(null, new object[] { audioCtrl, GlobalEnums.HeroSounds.DASH });
+            Check(!dashAllowed, "native DASH sound must be suppressed when Cuphead is active");
+
+            bool hitAllowed = (bool)prefix.Invoke(null, new object[] { audioCtrl, GlobalEnums.HeroSounds.TAKE_HIT });
+            Check(!hitAllowed, "native TAKE_HIT sound must be suppressed when Cuphead is active");
+
+            // JUMP should be intercepted (TryPlayVariation plays cuphead sfx and returns false if played)
+            bool jumpAllowed = (bool)prefix.Invoke(null, new object[] { audioCtrl, GlobalEnums.HeroSounds.JUMP });
+            Check(!jumpAllowed, "native JUMP sound must be intercepted by Cuphead jump audio");
         }
     }
 }

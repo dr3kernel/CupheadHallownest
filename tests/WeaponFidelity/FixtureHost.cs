@@ -7,7 +7,7 @@ namespace GlobalEnums
 {
     public enum CollisionSide { Left }
     public enum HazardType { NON_HAZARD }
-    public enum HeroSounds { JUMP, WALLJUMP }
+    public enum HeroSounds { JUMP, WALLJUMP, DASH, TAKE_HIT }
     public enum HeroTransitionState { WAITING, DROPPING_DOWN, ENTERING_SCENE }
     public enum GatePosition { other, top }
     public enum ActorStates { idle, hard_landing }
