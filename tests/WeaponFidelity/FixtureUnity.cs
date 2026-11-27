@@ -127,10 +127,15 @@ namespace UnityEngine
         public Transform Find(string name) => Children.Find(child => child.gameObject.name == name);
         public T[] GetComponentsInChildren<T>(bool includeInactive) where T : class
         {
-            RendererScans++;
             var list = new List<T>();
-            CollectChildren(list);
+            GetComponentsInChildren(includeInactive, list);
             return list.ToArray();
+        }
+        public void GetComponentsInChildren<T>(bool includeInactive, List<T> list) where T : class
+        {
+            RendererScans++;
+            list.Clear();
+            CollectChildren(list);
         }
         private void CollectChildren<T>(List<T> list) where T : class
         {
@@ -190,7 +195,11 @@ namespace UnityEngine
     {
         public MissingComponentException(string text) : base(text) { }
     }
-    public static class Object { public static void Destroy(GameObject go) { go.SetActive(false); } }
+    public static class Object
+    {
+        public static void Destroy(GameObject go) { go.SetActive(false); }
+        public static void Destroy(Texture2D texture) { texture.Destroyed = true; }
+    }
     public struct Color
     {
         private float r, g, b, a;
@@ -199,7 +208,7 @@ namespace UnityEngine
         public static Color Lerp(Color x, Color y, float t) => new Color(Mathf.Lerp(x.r, y.r, t),
             Mathf.Lerp(x.g, y.g, t), Mathf.Lerp(x.b, y.b, t), Mathf.Lerp(x.a, y.a, t));
     }
-    public class Renderer : MonoBehaviour { }
+    public class Renderer : MonoBehaviour { public bool forceRenderingOff; }
     public class SpriteRenderer : Renderer
     {
         public Sprite sprite;
@@ -212,7 +221,6 @@ namespace UnityEngine
     {
         public int sortingLayerID, sortingOrder;
         public Bounds bounds;
-        public bool forceRenderingOff;
     }
 
     public struct Bounds

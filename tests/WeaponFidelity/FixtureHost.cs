@@ -96,10 +96,13 @@ public sealed class HeroControllerStates
     public bool facingRight = true;
 }
 
+public static class BossSequenceController { public static bool BoundShell; }
+
 public sealed class PlayerState
 {
     public bool hasSuperDash, hasSpell, hasDreamNail, canDash;
-    public int health = 3;
+    public int health = 3, maxHealth = 5, healthBlue;
+    public bool GetBool(string name) => false;
 }
 
 public sealed class InputHandler { public readonly Actions inputActions = new Actions(); }
@@ -133,6 +136,8 @@ namespace CupheadHallownest
         internal readonly OriginalAtlas Atlas = new OriginalAtlas();
         internal readonly CupheadEffectsSystem Effects = new CupheadEffectsSystem();
         internal UIManager UI;
+        internal string AssetRoot = "fixture-no-game";
+        internal readonly Setting<string> HudAssetDirectory = new Setting<string>();
         internal readonly Setting<bool> EnableHUD = new Setting<bool> { Value = true };
         internal readonly Setting<bool> SuppressNativeHUD = new Setting<bool> { Value = true };
         internal readonly CupheadCharmSystem Charms = new CupheadCharmSystem();

@@ -41,12 +41,12 @@ namespace CupheadHallownest
         internal ConfigEntry<bool> EnableDiagnostics;
         internal ConfigEntry<bool> EnableHUD;
         internal ConfigEntry<bool> SuppressNativeHUD;
+        internal ConfigEntry<string> HudAssetDirectory;
+        internal string AssetRoot { get; private set; }
         internal ConfigEntry<KeyCode> CupheadGamepadModifier;
         internal ConfigEntry<float> SpatialScale;
-        internal ConfigEntry<int> DamageConfig;
-        internal ConfigEntry<float> SpeedConfig, RangeConfig, IntervalConfig;
-
-        internal bool manuallyDisabled = false;
+        private readonly ActivationGate activation = new ActivationGate();
+        private bool CanAutoAttach => activation.CanAttach(ready, AutoActivate?.Value == true);
 
         internal CupheadWeaponSystem Weapons { get; private set; }
         internal bool Shooting => Weapons?.Shooting == true;
@@ -93,26 +93,25 @@ namespace CupheadHallownest
                 VisualSize = Config.Bind("OriginalVisual", "SizeMultiplier", 1f, "Scale multiplier for Cuphead sprite visual.");
                 VisualY = Config.Bind("OriginalVisual", "VerticalOffset", 0f, "Vertical offset in world units.");
                 EnableHUD = Config.Bind("UI", "EnableHUD", true, "Show on-screen Cuphead weapon and card status.");
-                SuppressNativeHUD = Config.Bind("UI", "SuppressNativeHUD", true, "Suppress Hollow Knight's native health masks and soul orb HUD when Cuphead HUD is active.");
+                SuppressNativeHUD = Config.Bind("UI", "SuppressNativeHUD", true,
+                    "Suppress ordinary Hollow Knight health masks only when the Cuphead HUD can display their information. The Soul orb remains native.");
+                HudAssetDirectory = Config.Bind("UI", "HudAssetDirectory", "",
+                    "Local directory of extracted HUD sprites. Empty uses the hud subdirectory of asset-root.txt. Relative paths use the same asset root.");
                 traceManualCombat = Config.Bind("Debug", "TraceManualCombat", false,
                     "Write bounded observations to the normal plugin log. Does not automate inputs or access save files.");
                 EnableDiagnostics = Config.Bind("Debug", "EnableDiagnostics", false, "Enable verbose projectile and hit logs in console.");
                 CupheadGamepadModifier = Config.Bind("Input", "CupheadGamepadModifier", KeyCode.JoystickButton9,
                     "Hold this button with Cast, Dream Nail or Super Dash to use the Cuphead action after unlocking the native ability.");
-                DamageConfig = Config.Bind("Combat", "BaseDamage", 4, "Base damage per projectile.");
-                SpeedConfig = Config.Bind("Combat", "BaseSpeed", 22f, "Base projectile speed.");
-                RangeConfig = Config.Bind("Combat", "BaseRange", 25f, "Base projectile range.");
-                IntervalConfig = Config.Bind("Combat", "BaseInterval", 0.15f, "Base firing interval.");
 
                 var pluginFolder = Path.Combine(Paths.PluginPath, "CupheadHallownest");
-                string assetRoot = File.ReadAllText(Path.Combine(pluginFolder, "asset-root.txt")).Trim();
+                AssetRoot = File.ReadAllText(Path.Combine(pluginFolder, "asset-root.txt")).Trim();
 
                 // 1. Initialize Asset Atlas
-                Atlas = new OriginalAtlas(assetRoot);
+                Atlas = new OriginalAtlas(AssetRoot);
                 Logger.LogInfo("CH_ATLAS_LOADED sprites=" + Atlas.Count);
 
                 // 2. Initialize Audio Manager (with 173 pre-decoded in-memory clips)
-                Audio = new CupheadAudioSystem(assetRoot);
+                Audio = new CupheadAudioSystem(AssetRoot);
                 Logger.LogInfo("CH_AUDIO_LOADED");
                 string missingParryClips = Audio.MissingParryClips();
                 if (!string.IsNullOrEmpty(missingParryClips)) Logger.LogWarning("CH_PARRY_AUDIO " + missingParryClips);
@@ -140,13 +139,9 @@ namespace CupheadHallownest
                 Charms = new CupheadCharmSystem(this);
                 Logger.LogInfo("CH_CHARMS_READY");
 
-                // Initialize HUD once on ModEntry persistent GameObject
-                if (EnableHUD.Value)
-                {
-                    UI = gameObject.GetComponent<UIManager>();
-                    if (UI == null) UI = gameObject.AddComponent<UIManager>();
-                    UI.Init(this);
-                }
+                UI = gameObject.GetComponent<UIManager>();
+                if (UI == null) UI = gameObject.AddComponent<UIManager>();
+                UI.Init(this);
 
                 // 6. Harmony Patches
                 harmony = new Harmony(Id);
@@ -162,6 +157,7 @@ namespace CupheadHallownest
             catch (Exception e)
             {
                 ready = false;
+                if (UI != null) TryCleanup(UI.ReleaseAssets);
                 if (harmony != null) harmony.UnpatchSelf();
                 if (Pool != null) { Pool.Dispose(); Pool = null; }
                 Effects?.Dispose();
@@ -181,23 +177,13 @@ namespace CupheadHallownest
 
         private void Update()
         {
-            if (!ready) return;
+            if (!ready || activation.Faulted) return;
             try
             {
                 CheckScene();
 
                 // Autonomous permanent activation on gameplay load (instant visual binding from frame 0)
-                if (!Active)
-                {
-                    var candidate = HeroController.SilentInstance;
-                    if (candidate != null && candidate.cState != null && GameManager.instance != null &&
-                        (Gameplay == null || Gameplay(candidate)))
-                    {
-                        Attach(candidate);
-                        Active = true;
-                        Logger.LogInfo("CH_AUTO_ACTIVATED | Cuphead permanent true character port active!");
-                    }
-                }
+                if (!Active) OnHeroSpawned(HeroController.SilentInstance);
 
                 if (!Active) return;
                 Parry?.AdvanceHitStop();
@@ -241,6 +227,7 @@ namespace CupheadHallownest
         private void Attach(HeroController h)
         {
             if (h == hero && Visual != null) return;
+            UI?.ResetNativeHud();
             Parry?.ResetScene();
             Host?.RestoreGravity();
             Super?.CancelSuper("hero changed");
@@ -260,16 +247,8 @@ namespace CupheadHallownest
             if (Super == null) Super = h.gameObject.AddComponent<CupheadSuperSystem>();
             Super.Init(this, h);
 
-            if (EnableHUD.Value && UI == null)
-            {
-                UI = gameObject.GetComponent<UIManager>();
-                if (UI == null) UI = gameObject.AddComponent<UIManager>();
-                UI.Init(this);
-            }
-
             Weapons.Reset();
             Visual = new CupheadAnimationSystem(hero, this);
-            UpdateNativeHUDVisibility(true);
             Logger.LogInfo("CH_HERO_BOUND " + h.name);
         }
 
@@ -350,6 +329,7 @@ namespace CupheadHallownest
         {
             Scene current = UnitySceneManager.GetActiveScene();
             if (current.handle == lastScene.handle) return;
+            UI?.ResetNativeHud();
             Super?.CancelSuper("scene changed");
             Host?.RestoreGravity();
             Weapons?.Reset();
@@ -358,55 +338,16 @@ namespace CupheadHallownest
             Parry?.ResetScene();
             Visual?.ResetScene();
             Charms?.ResetScene();
-            if (Active) UpdateNativeHUDVisibility(true);
             if (Active && EnableDiagnostics.Value) Logger.LogInfo("CH_SCENE " + lastScene.name + " -> " + current.name);
             lastScene = current;
         }
 
-        internal void UpdateNativeHUDVisibility(bool cupheadActive)
-        {
-            try
-            {
-                if (GameCameras.instance == null) return;
-                bool suppress = cupheadActive && EnableHUD.Value && SuppressNativeHUD.Value;
-
-                // 1. Suppress native Health masks
-                Transform healthTransform = null;
-                if (GameCameras.instance.hudCanvas != null)
-                    healthTransform = GameCameras.instance.hudCanvas.transform.Find("Health");
-                if (healthTransform == null && GameCameras.instance.soulOrbFSM != null && GameCameras.instance.soulOrbFSM.transform.parent != null)
-                    healthTransform = GameCameras.instance.soulOrbFSM.transform.parent.Find("Health");
-
-                if (healthTransform != null)
-                {
-                    var renderers = healthTransform.GetComponentsInChildren<Renderer>(true);
-                    for (int i = 0; i < renderers.Length; i++)
-                    {
-                        renderers[i].enabled = !suppress;
-                    }
-                }
-
-                // 2. Suppress native Soul Orb and HUD Frame
-                if (GameCameras.instance.soulOrbFSM != null)
-                {
-                    var renderers = GameCameras.instance.soulOrbFSM.GetComponentsInChildren<Renderer>(true);
-                    for (int i = 0; i < renderers.Length; i++)
-                    {
-                        renderers[i].enabled = !suppress;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                if (EnableDiagnostics.Value) Logger.LogWarning("CH_NATIVE_HUD_SUPPRESS_ERR: " + ex.Message);
-            }
-        }
-
         internal void Fail(Exception e)
         {
+            if (!activation.TryFault()) return;
             Logger.LogError("CH_RUNTIME_FAILED: " + e);
-            manuallyDisabled = true;
             DisableMode("runtime error");
+            if (UI != null) TryCleanup(UI.ReleaseAssets);
         }
 
         internal void Log(string msg)
@@ -416,8 +357,8 @@ namespace CupheadHallownest
 
         internal void OnHeroSpawned(HeroController h)
         {
-            if (h == null || !ready || !isActiveAndEnabled ||
-                h.cState == null || !Gameplay(h)) return;
+            if (!CanAutoAttach || !isActiveAndEnabled || h == null || h.cState == null ||
+                GameManager.instance == null || (Gameplay != null && !Gameplay(h))) return;
             Attach(h);
             Active = true;
             Logger.LogInfo("CH_HERO_SPAWNED_ATTACH " + h.name);
@@ -425,24 +366,30 @@ namespace CupheadHallownest
 
         private void DisableMode(string why)
         {
-            Parry?.CancelHitStop();
-            Host?.RestoreGravity();
-            Super?.CancelSuper(why);
-            Super = null;
-            Charms?.ReleaseHealthBonus();
             Active = false;
             wasPaused = false;
-            Weapons?.Reset();
-            if (Pool != null) Pool.DespawnAll();
-            if (FXPool != null) FXPool.DespawnAll();
-            if (Visual != null) Visual.Dispose();
+            if (UI != null) TryCleanup(UI.ResetNativeHud);
+            if (Parry != null) TryCleanup(Parry.CancelHitStop);
+            if (Host != null) TryCleanup(Host.RestoreGravity);
+            if (Super != null) TryCleanup(() => Super.CancelSuper(why));
+            Super = null;
+            if (Charms != null) TryCleanup(Charms.ReleaseHealthBonus);
+            if (Weapons != null) TryCleanup(Weapons.Reset);
+            if (Pool != null) TryCleanup(Pool.DespawnAll);
+            if (FXPool != null) TryCleanup(FXPool.DespawnAll);
+            if (Visual != null) TryCleanup(Visual.Dispose);
             Visual = null;
             Parry = null;
             Inputs = null;
             Host = null;
             hero = null;
-            UpdateNativeHUDVisibility(false);
             Logger.LogInfo("CH_DISABLED " + why);
+        }
+
+        private void TryCleanup(Action cleanup)
+        {
+            try { cleanup(); }
+            catch (Exception error) { Logger.LogError("CH_CLEANUP_FAILED: " + error); }
         }
 
         private void OnDisable()
@@ -496,10 +443,7 @@ namespace CupheadHallownest
         {
             try
             {
-                if (ModEntry.Instance != null && ModEntry.Instance.AutoActivate.Value)
-                {
-                    ModEntry.Instance.OnHeroSpawned(__instance);
-                }
+                ModEntry.Instance?.OnHeroSpawned(__instance);
             }
             catch (Exception error) { ModEntry.Instance?.Fail(error); }
         }
@@ -512,10 +456,7 @@ namespace CupheadHallownest
         {
             try
             {
-                if (ModEntry.Instance != null && ModEntry.Instance.AutoActivate.Value)
-                {
-                    ModEntry.Instance.OnHeroSpawned(__instance);
-                }
+                ModEntry.Instance?.OnHeroSpawned(__instance);
             }
             catch (Exception error) { ModEntry.Instance?.Fail(error); }
         }

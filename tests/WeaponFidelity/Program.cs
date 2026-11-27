@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.IO;
 using System.Reflection;
 using UnityEngine;
 using HutongGames.PlayMaker;
@@ -67,7 +68,9 @@ namespace CupheadHallownest
             Run("ordinary shots preserve distinct simultaneous projectile identities", ConcurrentShots);
             Run("aim lock affects native horizontal speeds only on the ground", AimLockMotion);
             Run("animation differentiates emission, free air, Parry, dash and cinematic drop", AirPoses);
-            Run("HUD re-suppresses an already-cached renderer without a second hierarchy scan", HudPersistence);
+            Run("HUD owns only its renderer flags and respects cache invalidation", HudPersistence);
+            Run("missing and corrupt HUD assets keep the native masks and Soul", HudFallback);
+            Run("fatal activation is latched across scene and config changes", FatalActivation);
             Run("matching FSM action receives one scoped Nail carrier", NativeAction);
             Run("two colliders dispatch independently per projectile without bypassing immunity", Immunity);
             Run("Crackshot turret fires independently and Parry changes its role", Turret);
@@ -646,19 +649,78 @@ namespace CupheadHallownest
 
         private static void HudPersistence()
         {
-            var hud = new HudScene(soulAvailable: true);
-            hud.LateUpdate();
-            Check(!hud.HealthMask.enabled && !hud.SoulOrb.enabled, "initial suppression");
-            hud.HealthMask.enabled = hud.SoulOrb.enabled = true;
-            Time.time = .02f;
-            hud.LateUpdate();
-            Check(!hud.HealthMask.enabled && !hud.SoulOrb.enabled, "same cached renderer re-suppressed");
-            Check(hud.Health.transform.RendererScans == 1 && hud.Soul.transform.RendererScans == 1,
-                "no second hierarchy discovery while caches exist and deadline has not passed");
-            Time.time = .51f;
-            hud.LateUpdate();
-            Check(hud.Health.transform.RendererScans == 2 && hud.Soul.transform.RendererScans == 2,
-                "elapsed deadline rebuilds both arrays");
+            var directory = Directory.CreateTempSubdirectory("origin-hud-");
+            try
+            {
+                var assets = Directory.CreateDirectory(Path.Combine(directory.FullName, "override"));
+                File.WriteAllBytes(Path.Combine(assets.FullName, "hud_hp_3.png"), new byte[] { 1 });
+                var hud = new HudScene(soulAvailable: false);
+                hud.Mod.AssetRoot = directory.FullName;
+                hud.Mod.HudAssetDirectory.Value = "override";
+                var preHidden = hud.Health.AddComponent<Renderer>();
+                preHidden.forceRenderingOff = true;
+                hud.LateUpdate();
+                var loaded = ImageConversion.LastDecoded;
+                Check(hud.HealthMask.forceRenderingOff && hud.HealthMask.enabled, "hide via independent flag");
+                Check(hud.SoulOrb.enabled && !hud.SoulOrb.forceRenderingOff, "Soul belongs to the host");
+                hud.HealthMask.enabled = false;
+                Time.unscaledTime = .02f;
+                hud.LateUpdate();
+                Check(hud.Health.transform.RendererScans == 1, "no polling when a Soul root is missing");
+                Time.unscaledTime = .51f;
+                hud.LateUpdate();
+                Check(hud.Health.transform.RendererScans == 2, "refresh reuses storage on its own interval");
+                hud.Mod.Hero.playerData.healthBlue = 1;
+                hud.LateUpdate();
+                Check(!hud.HealthMask.forceRenderingOff && !hud.HealthMask.enabled && preHidden.forceRenderingOff,
+                    "native flags restored individually during blue health");
+                hud.Mod.Hero.playerData.healthBlue = 0;
+                hud.LateUpdate();
+                Check(hud.HealthMask.forceRenderingOff, "plain health owns the mask again");
+                hud.Mod.SuppressNativeHUD.Value = false;
+                hud.LateUpdate();
+                Check(!hud.HealthMask.forceRenderingOff, "opt-out restores immediately");
+                hud.Mod.SuppressNativeHUD.Value = true;
+                hud.LateUpdate();
+                GameCameras.instance = new GameCameras { hudCanvas = new GameObject("Other canvas") };
+                hud.LateUpdate();
+                Check(!hud.HealthMask.forceRenderingOff && preHidden.forceRenderingOff, "new camera releases old hierarchy");
+                hud.Mod.UI.ReleaseAssets();
+                Check(loaded.Destroyed, "loaded texture destroyed");
+            }
+            finally { directory.Delete(recursive: true); }
+        }
+
+        private static void HudFallback()
+        {
+            var directory = Directory.CreateTempSubdirectory("origin-missing-hud-");
+            try
+            {
+                var hud = new HudScene(soulAvailable: true);
+                hud.Mod.AssetRoot = directory.FullName;
+                hud.LateUpdate();
+                hud.LateUpdate();
+                Check(!hud.HealthMask.forceRenderingOff && !hud.SoulOrb.forceRenderingOff &&
+                      hud.Health.transform.RendererScans == 0, "missing assets leave the host HUD alone");
+                GUI.LastLabel = null;
+                typeof(UIManager).GetMethod("OnGUI", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(hud.Mod.UI, null);
+                Check(GUI.LastLabel == "Super 2/5", "card count remains readable");
+                var assets = Directory.CreateDirectory(Path.Combine(directory.FullName, "bad"));
+                File.WriteAllBytes(Path.Combine(assets.FullName, "hud_hp_3.png"), new byte[] { 0 });
+                hud.Mod.HudAssetDirectory.Value = assets.FullName;
+                hud.LateUpdate();
+                Check(ImageConversion.LastDecoded.Destroyed && !hud.HealthMask.forceRenderingOff, "decode failure releases texture");
+            }
+            finally { directory.Delete(recursive: true); }
+        }
+
+        private static void FatalActivation()
+        {
+            var gate = new ActivationGate();
+            Check(!gate.CanAttach(false, true) && !gate.CanAttach(true, false), "readiness and policy gate both hooks");
+            Check(gate.CanAttach(true, true), "ordinary gameplay activates");
+            Check(gate.TryFault() && !gate.TryFault(), "fault reports once");
+            Check(!gate.CanAttach(false, false) && !gate.CanAttach(true, true), "fault outlives menu and config cycles");
         }
 
         private static void HudObservations()

@@ -26,13 +26,22 @@ namespace UnityEngine
         public static readonly Texture2D whiteTexture = new Texture2D(1, 1, TextureFormat.RGBA32, false);
         public readonly int width, height;
         public FilterMode filterMode;
+        public bool Destroyed;
         public Texture2D(int width, int height, TextureFormat format, bool mipmaps)
         {
             this.width = width;
             this.height = height;
         }
     }
-    public static class ImageConversion { public static bool LoadImage(Texture2D texture, byte[] bytes) => true; }
+    public static class ImageConversion
+    {
+        internal static Texture2D LastDecoded;
+        public static bool LoadImage(Texture2D texture, byte[] bytes, bool markNonReadable = false)
+        {
+            LastDecoded = texture;
+            return bytes.Length > 0 && bytes[0] != 0;
+        }
+    }
     public struct Rect { public Rect(float x, float y, float width, float height) { } }
     public struct Matrix4x4 { public static Matrix4x4 TRS(Vector3 p, Quaternion q, Vector3 s) => default; }
     public sealed class GUIStyle
@@ -49,12 +58,13 @@ namespace UnityEngine
     public static class GUI
     {
         internal static int DrawCalls;
+        internal static string LastLabel;
         public static Color color;
         public static Matrix4x4 matrix;
         public static readonly Skin skin = new Skin();
         public sealed class Skin { public readonly GUIStyle label = new GUIStyle(); }
         public static void DrawTexture(Rect rect, Texture2D texture) { DrawCalls++; }
         public static void DrawTextureWithTexCoords(Rect rect, Texture2D texture, Rect uv) { DrawCalls++; }
-        public static void Label(Rect rect, string label, GUIStyle style) { }
+        public static void Label(Rect rect, string label, GUIStyle style) { LastLabel = label; }
     }
 }
