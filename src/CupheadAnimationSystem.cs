@@ -35,6 +35,7 @@ namespace CupheadHallownest
         private MuzzleRules.Pose firePose;
         private float fireUntil = -100f;
         private Vector2 fireDirection;
+        private bool pendingSaveLoadIntro, playingSaveLoadIntro;
         private bool lastVisible = true;
         private int stateChanges;
 
@@ -254,8 +255,11 @@ namespace CupheadHallownest
             return true;
         }
 
+        internal void QueueSaveLoadIntro() => pendingSaveLoadIntro = true;
+
         internal void ResetScene()
         {
+            pendingSaveLoadIntro = playingSaveLoadIntro = false;
             cinematicDropSeen = false;
             hardLandingPlayed = false;
             powerupPlayed = false;
@@ -375,6 +379,18 @@ namespace CupheadHallownest
             string airPose = ParryRules.AirPose(isDroppingCinematic, parry, s.superDashing,
                 s.dashing || s.shadowDashing, isPhysicallyGrounded, s.wallSliding, falling);
 
+            var game = GameManager.instance;
+            bool canPresentIntro = !paused && s.onGround && !s.transitioning &&
+                hero.transitionState == GlobalEnums.HeroTransitionState.WAITING_TO_TRANSITION &&
+                hero.acceptingInput && !hero.controlReqlinquished &&
+                !game.IsInSceneTransition && !game.IsLoadingSceneTransition &&
+                !MuzzleRules.IsBenchPose(hkAnim) && hero.playerData?.atBench != true;
+
+            if (s.dead || s.hazardDeath || s.hazardRespawning)
+                pendingSaveLoadIntro = playingSaveLoadIntro = false;
+            else if (!paused && (!canPresentIntro || state != "hard_land"))
+                playingSaveLoadIntro = false;
+
             if (s.dead)
             {
                 SetState("death_legacy", false);
@@ -388,41 +404,21 @@ namespace CupheadHallownest
                 if (state != "hard_land") SetState("hard_land", false, true);
                 else if (elapsed >= clip.Duration) SetState("idle", true);
             }
-            else if (ModEntry.PendingSaveLoadIntro && s != null && !s.transitioning &&
-                     hero != null && hero.transitionState != GlobalEnums.HeroTransitionState.ENTERING_SCENE &&
-                     hero.transitionState != GlobalEnums.HeroTransitionState.DROPPING_DOWN &&
-                     (GameManager.instance == null || (!GameManager.instance.IsInSceneTransition && !GameManager.instance.IsLoadingSceneTransition)))
+            else if (playingSaveLoadIntro && (canPresentIntro || paused))
             {
-                if (state != "hard_land")
+                if (elapsed >= clip.Duration)
                 {
-                    hero.RegainControl();
-                    hero.StartAnimationControl();
-                    hero.AcceptInput();
-                    try
-                    {
-                        var bFsm = hero.gameObject != null ? PlayMakerFSM.FindFsmOnGameObject(hero.gameObject, "Bench Control") : null;
-                        if (bFsm != null)
-                        {
-                            var resting = bFsm.FsmVariables?.FindFsmBool("RespawnResting");
-                            if (resting != null) resting.Value = false;
-                            bFsm.SendEvent("CANCEL");
-                        }
-                    }
-                    catch { }
-
-                    cinematicDropSeen = false;
-                    hardLandingPlayed = false;
-                    SetState("hard_land", false, true);
-                }
-                else if (elapsed >= clip.Duration || moving)
-                {
-                    ModEntry.PendingSaveLoadIntro = false;
+                    playingSaveLoadIntro = false;
                     hardLandingPlayed = true;
-                    SetState(moving ? "run" : "idle", true);
-                    hero.RegainControl();
-                    hero.StartAnimationControl();
-                    hero.AcceptInput();
+                    SetState("idle", true);
                 }
+            }
+            else if (pendingSaveLoadIntro && canPresentIntro)
+            {
+                pendingSaveLoadIntro = false;
+                playingSaveLoadIntro = true;
+                cinematicDropSeen = false;
+                SetState("hard_land", false, true);
             }
             else if (isPhysicallyGrounded && !hardLandingPlayed && (isHardLanding || cinematicDropSeen || (s != null && s.willHardLand)))
             {

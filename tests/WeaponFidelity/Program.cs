@@ -129,7 +129,8 @@ namespace CupheadHallownest
             Run("grounded consecutive shots actively cycle finger firing animation and restart recoil frames on cadence", GroundedConsecutiveShootingFingerCycle);
             Run("landing from high fall immediately breaks sphere into hard land without delay", LandingFromHighFallBreaksSphereImmediately);
             Run("all nine weapons and EX projectiles render at authentic 1:1 pixel scale matching Cuphead body", AllWeaponsProjectilesRenderAtAuthenticPixelScale);
-            Run("save load intro plays authentic pants-pulling animation once and restores complete controls", SaveLoadIntroPlaysPantsPullAndRestoresControls);
+            Run("spawn intro waits for scene and bench control and plays once", SaveLoadIntroWaitsForNativeControl);
+            Run("keyboard routes A to Soul healing, V to EX and B to Super", KeyboardHealExAndSuper);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -2163,44 +2164,75 @@ namespace CupheadHallownest
             }
         }
 
-        private static void SaveLoadIntroPlaysPantsPullAndRestoresControls()
+        private static void SaveLoadIntroWaitsForNativeControl()
         {
             var m = Fixture("Peashooter");
-            ModEntry.PendingSaveLoadIntro = true;
-            m.Hero.controlReqlinquished = true;
-            m.Hero.acceptingInput = false;
-            m.Hero.animCtrl.animator.CurrentClip.name = "Bench Sit";
+            for (int i = 0; i < 20; i++)
+            {
+                m.Visual.ResetScene();
+                m.Visual.QueueSaveLoadIntro();
+                m.Hero.controlReqlinquished = true;
+                m.Hero.acceptingInput = false;
+                m.Hero.cState.onGround = true;
+                m.Hero.animCtrl.animator.CurrentClip.name = "Bench Sit";
+                m.Hero.transitionState = GlobalEnums.HeroTransitionState.ENTERING_SCENE;
+                m.Hero.cState.transitioning = true;
+                m.Visual.Tick();
+                Check(!StateIs(m, "hard_land"), "intro leaves entry and its fade under native control");
 
-            // 1. While scene is transitioning/loading, intro must wait and not interrupt camera/scene initialization
-            m.Hero.transitionState = GlobalEnums.HeroTransitionState.ENTERING_SCENE;
-            m.Hero.cState.transitioning = true;
+                m.Hero.transitionState = GlobalEnums.HeroTransitionState.WAITING_TO_TRANSITION;
+                m.Hero.cState.transitioning = false;
+                m.Visual.Tick();
+                Check(StateIs(m, "duck_idle") && m.Hero.controlReqlinquished && !m.Hero.acceptingInput,
+                      "bench still owns control after entry finishes");
+
+                m.Hero.controlReqlinquished = false;
+                m.Hero.acceptingInput = true;
+                m.Hero.animCtrl.animator.CurrentClip.name = "Idle";
+                GameManager.instance.IsLoadingSceneTransition = true;
+                m.Visual.Tick();
+                Check(!StateIs(m, "hard_land"), "camera transition still blocks the intro");
+                GameManager.instance.IsLoadingSceneTransition = false;
+                m.Visual.Tick();
+                Check(StateIs(m, "hard_land"), "native control and settled scene allow the intro");
+
+                Time.deltaTime = 1f;
+                m.Visual.Tick();
+                Check(StateIs(m, "idle"), "intro goes to idle after its complete duration");
+                m.Visual.Tick();
+                Check(StateIs(m, "idle"), "intro fires once per native entry");
+            }
+            m.Visual.QueueSaveLoadIntro();
+            m.Visual.ResetScene();
             m.Visual.Tick();
-            Check(ModEntry.PendingSaveLoadIntro, "intro must wait until scene initialization is fully safe");
+            Check(StateIs(m, "idle"), "scene reset discards a stale intro");
+        }
 
-            // 2. Safe scene post-initialization arrived
-            m.Hero.transitionState = GlobalEnums.HeroTransitionState.WAITING_TO_TRANSITION;
-            m.Hero.cState.transitioning = false;
-            m.Visual.Tick();
-
-            // Must enter hard_land (the intro pants-pulling animation) rather than duck_idle
-            Check(StateIs(m, "hard_land"), "save load must play hard_land pants-pulling animation, not duck_idle");
-            Check(!m.Hero.controlReqlinquished, "must regain control during intro");
-            Check(m.Hero.acceptingInput, "must accept input");
-
-            // Advance past intro duration (0.708s)
-            Time.time += 1.0f;
-            Time.deltaTime = 0.8f;
+        private static void KeyboardHealExAndSuper()
+        {
+            var m = Fixture("Peashooter");
             m.Hero.cState.onGround = true;
-            m.Visual.Tick();
+            m.Hero.playerData.MPCharge = 66;
+            Input.Down.Add(KeyCode.A);
+            Input.Held.Add(KeyCode.A);
+            m.Inputs.PollInput();
+            Check(m.Hero.playerData.health == 4 && m.Hero.playerData.MPCharge == 33, "A heals one mask for one native Focus cost");
+            Check(m.Inputs.UsesCupheadChord("CanCast") && m.Inputs.UsesCupheadChord("CanFocus"), "A reserves the key from native casting and Focus");
+            Input.Down.Clear();
+            m.Inputs.PollInput();
+            Check(m.Hero.playerData.health == 4 && m.Hero.playerData.MPCharge == 33, "holding A does not charge a second time");
+            Input.Held.Clear();
 
-            // Must transition naturally to idle and clear pending flag
-            Check(StateIs(m, "idle"), "after pants-pulling animation finishes, must transition to idle");
-            Check(!ModEntry.PendingSaveLoadIntro, "pending save intro flag must be cleared");
+            m.Meter.Set(100);
+            Input.Down.Add(KeyCode.V);
+            m.Inputs.PollInput();
+            Check(m.Trace.Single().EX && !m.Super.IsExecuting && m.Meter.Value == 80, "V spends one card on the equipped EX with a full meter");
+            Input.Down.Clear();
 
-            // Verify subsequent bench sitting during normal gameplay works as expected
-            m.Hero.animCtrl.animator.CurrentClip.name = "Bench Sit";
-            m.Visual.Tick();
-            Check(StateIs(m, "duck_idle"), "normal bench sitting during gameplay must transition to duck_idle");
+            m.Meter.Set(100);
+            Input.Down.Add(KeyCode.B);
+            m.Inputs.PollInput();
+            Check(m.Super.IsExecuting && m.Trace.Count == 1, "B starts the Super without firing an EX");
         }
     }
 }

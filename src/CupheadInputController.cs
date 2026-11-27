@@ -13,12 +13,15 @@ namespace CupheadHallownest
         private readonly ModEntry mod;
         private readonly HeroController hero;
         private InputHandler handler;
+        private bool checkingHeal;
 
         // Configurable Keybindings (Default classic layout)
         public KeyCode KeyJump = KeyCode.Z;
         public KeyCode KeyShoot = KeyCode.X;
         public KeyCode KeyDash = KeyCode.C;
-        public KeyCode KeySpecial = KeyCode.V;
+        public KeyCode KeyEX = KeyCode.V;
+        public KeyCode KeySuper = KeyCode.B;
+        public KeyCode KeyHeal = KeyCode.A;
         public KeyCode KeyLockAim = KeyCode.LeftShift;
         public KeyCode KeyLockAimAlt = KeyCode.RightShift;
         public KeyCode KeySwitchWeapon = KeyCode.Tab;
@@ -40,7 +43,8 @@ namespace CupheadHallownest
         internal bool IsInputAllowed()
         {
             if (hero == null || hero.cState == null) return false;
-            if (GameManager.instance == null || GameManager.instance.isPaused) return false;
+            var game = GameManager.instance;
+            if (game == null || game.isPaused || game.IsInSceneTransition || game.IsLoadingSceneTransition) return false;
 
             var s = hero.cState;
             if (s.dead || s.hazardDeath || s.hazardRespawning || s.transitioning) return false;
@@ -106,22 +110,20 @@ namespace CupheadHallownest
             bool bufferedShot = mod.Parry?.TakeBufferedInput(ParryInput.Shoot) == true;
             mod.Weapons.HandleAttackInput(hero, shootActive || bufferedShot);
 
-            // 3. EX Attack / Super Art (V key or Gamepad Cast button)
-            bool specialDownKeyboard = Input.GetKeyDown(KeySpecial);
+            if (Input.GetKeyDown(KeyHeal)) TryHeal();
 
-            if (specialDownKeyboard || specialDownGamepad)
+            if (Input.GetKeyDown(KeySuper))
             {
-                if (mod.Super != null)
-                {
-                    if (mod.Super.CanUseSuper())
-                    {
-                        mod.Super.TriggerSuper();
-                    }
-                    else if (mod.Super.CanUseEX())
-                    {
-                        mod.Weapons.TriggerEXShot(hero);
-                    }
-                }
+                mod.Super?.TriggerSuper();
+            }
+            else if (Input.GetKeyDown(KeyEX))
+            {
+                mod.Weapons.TriggerEXShot(hero);
+            }
+            else if (specialDownGamepad && !Input.GetKeyDown(KeyHeal) && mod.Super != null)
+            {
+                if (mod.Super.CanUseSuper()) mod.Super.TriggerSuper();
+                else mod.Weapons.TriggerEXShot(hero);
             }
 
             // 4. Switch Weapon (Tab key or Gamepad Dream Nail button)
@@ -144,9 +146,34 @@ namespace CupheadHallownest
             }
         }
 
+        private void TryHeal()
+        {
+            var player = hero.playerData;
+            if (player == null || player.atBench || player.equippedCharm_27 ||
+                player.health >= player.CurrentMaxHealth || hero.cState.casting || hero.cState.focusing) return;
+            int cost = player.GetInt("focusMP_amount");
+            if (cost <= 0 || player.MPCharge < cost) return;
+
+            checkingHeal = true;
+            try
+            {
+                if (!hero.CanFocus()) return;
+            }
+            finally { checkingHeal = false; }
+
+            hero.TakeMP(cost);
+            hero.AddHealth(1);
+        }
+
         internal bool UsesCupheadChord(string nativeAction)
         {
-            if (!GamepadModifierHeld || handler == null || !IsInputAllowed()) return false;
+            if (!IsInputAllowed()) return false;
+            if (nativeAction == "CanCast" || nativeAction == "CanFocus")
+            {
+                if (checkingHeal && nativeAction == "CanFocus") return false;
+                if (Input.GetKey(KeyHeal) || Input.GetKey(KeyEX) || Input.GetKey(KeySuper)) return true;
+            }
+            if (!GamepadModifierHeld || handler == null) return false;
             var actions = handler.inputActions;
             if (actions == null) return false;
 
@@ -187,7 +214,7 @@ namespace CupheadHallownest
             if (x == 0f && y == 0f)
             {
                 if (Input.GetKey(KeyCode.RightArrow) || Input.GetKey(KeyCode.D)) x += 1f;
-                if (Input.GetKey(KeyCode.LeftArrow) || Input.GetKey(KeyCode.A)) x -= 1f;
+                if (Input.GetKey(KeyCode.LeftArrow)) x -= 1f;
                 if (Input.GetKey(KeyCode.UpArrow) || Input.GetKey(KeyCode.W)) y += 1f;
                 if (Input.GetKey(KeyCode.DownArrow) || Input.GetKey(KeyCode.S)) y -= 1f;
             }

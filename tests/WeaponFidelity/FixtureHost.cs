@@ -72,6 +72,9 @@ public sealed class HeroController : MonoBehaviour
     public void RegainControl() { controlReqlinquished = false; }
     public void StartAnimationControl() { }
     public void AcceptInput() { acceptingInput = true; }
+    public bool CanFocus() => cState.onGround && acceptingInput && !controlReqlinquished;
+    public void TakeMP(int amount) { playerData.MPCharge -= amount; }
+    public void AddHealth(int amount) { playerData.health += amount; }
     public HeroControllerStates cState = new HeroControllerStates();
     public PlayerState playerData = new PlayerState();
     public InputHandler inputHandler = new InputHandler();
@@ -111,6 +114,9 @@ public static class BossSequenceController { public static bool BoundShell, Boun
 
 public sealed class PlayerState
 {
+    public bool atBench;
+    public int CurrentMaxHealth => maxHealth;
+    public int GetInt(string name) => name == "focusMP_amount" ? 33 : 0;
     public bool hasSuperDash, hasSpell, hasDreamNail, canDash;
     public int health = 3, maxHealth = 5, healthBlue;
     public int maxMP = 99, MPCharge, MPReserve, MPReserveMax;
@@ -134,7 +140,6 @@ namespace CupheadHallownest
     {
         internal enum Weapon { Peashooter, Spread, Chaser, Roundabout, Lobber, Charge, Crackshot, Converge, TwistUp }
         internal static ModEntry Instance;
-        internal static bool PendingSaveLoadIntro { get; set; }
         internal readonly HeroController Hero = new HeroController();
         internal readonly SuperMeter Meter = new SuperMeter();
         internal bool IsAimLocked => Inputs.IsAimLocked;

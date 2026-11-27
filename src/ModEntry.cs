@@ -69,7 +69,9 @@ namespace CupheadHallownest
 
         public enum Weapon { Peashooter, Spread, Chaser, Roundabout, Lobber, Charge, Crackshot, Converge, TwistUp }
         public Weapon CurrentWeapon => Weapons?.CurrentWeapon ?? Weapon.Peashooter;
-        internal static bool PendingSaveLoadIntro { get; set; }
+        private HeroController respawnHero;
+        private int respawnSceneHandle;
+        private bool respawnEntryComplete;
 
         private static readonly AccessTools.FieldRef<HeroController, bool> Gameplay =
             AccessTools.FieldRefAccess<HeroController, bool>("isGameplayScene");
@@ -215,6 +217,13 @@ namespace CupheadHallownest
                     return;
                 }
                 if (current != hero) Attach(current);
+                if (respawnEntryComplete)
+                {
+                    if (respawnHero == current && respawnSceneHandle == lastScene.handle)
+                        Visual?.QueueSaveLoadIntro();
+                    respawnHero = null;
+                    respawnEntryComplete = false;
+                }
                 Meter.Bind(current.playerData);
 
                 Inputs?.PollInput();
@@ -336,6 +345,11 @@ namespace CupheadHallownest
         {
             Scene current = UnitySceneManager.GetActiveScene();
             if (current.handle == lastScene.handle) return;
+            if (respawnSceneHandle != current.handle)
+            {
+                respawnHero = null;
+                respawnEntryComplete = false;
+            }
             UI?.ResetNativeHud();
             Super?.CancelSuper("scene changed");
             Host?.RestoreGravity();
@@ -366,18 +380,30 @@ namespace CupheadHallownest
         {
             if (!CanAutoAttach || !isActiveAndEnabled || h == null || h.cState == null ||
                 GameManager.instance == null || (Gameplay != null && !Gameplay(h))) return;
-            if (GameManager.instance.RespawningHero)
-            {
-                PendingSaveLoadIntro = true;
-            }
             Attach(h);
             Active = true;
             Logger.LogInfo("CH_HERO_SPAWNED_ATTACH " + h.name);
         }
 
+        internal void TrackNativeRespawn(HeroController h)
+        {
+            if (!CanAutoAttach || !isActiveAndEnabled) return;
+            respawnHero = h;
+            respawnSceneHandle = UnitySceneManager.GetActiveScene().handle;
+            respawnEntryComplete = false;
+        }
+
+        internal void OnNativeEntryComplete(HeroController h)
+        {
+            if (respawnHero == h && respawnSceneHandle == UnitySceneManager.GetActiveScene().handle)
+                respawnEntryComplete = true;
+        }
+
         private void DisableMode(string why)
         {
             Active = false;
+            respawnHero = null;
+            respawnEntryComplete = false;
             wasPaused = false;
             if (UI != null) TryCleanup(UI.ResetNativeHud);
             if (Parry != null) TryCleanup(Parry.CancelHitStop);
@@ -487,21 +513,22 @@ namespace CupheadHallownest
         }
     }
 
-    [HarmonyPatch(typeof(GameManager), "LoadGame")]
-    internal static class GameManagerLoadGamePatch
+    [HarmonyPatch(typeof(HeroController), "Respawn")]
+    internal static class HeroRespawnIntroPatch
     {
-        private static void Postfix()
+        // Respawn returns an iterator. Native entry completes later when Unity runs it.
+        private static void Postfix(HeroController __instance)
         {
-            ModEntry.PendingSaveLoadIntro = true;
+            ModEntry.Instance?.TrackNativeRespawn(__instance);
         }
     }
 
-    [HarmonyPatch(typeof(GameManager), "StartNewGame")]
-    internal static class GameManagerStartNewGamePatch
+    [HarmonyPatch(typeof(HeroController), "FinishedEnteringScene")]
+    internal static class HeroEntryCompleteIntroPatch
     {
-        private static void Postfix()
+        private static void Postfix(HeroController __instance)
         {
-            ModEntry.PendingSaveLoadIntro = true;
+            ModEntry.Instance?.OnNativeEntryComplete(__instance);
         }
     }
 

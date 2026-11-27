@@ -308,7 +308,7 @@ namespace UnityEngine
 
     public enum KeyCode
     {
-        None, Z, X, C, V, LeftShift, RightShift, Tab, F7, F9, Space, LeftControl,
+        None, Z, X, C, V, B, LeftShift, RightShift, Tab, F7, F9, Space, LeftControl,
         RightArrow, D, LeftArrow, A, UpArrow, W, DownArrow, S
     }
 
