@@ -179,7 +179,8 @@ namespace CupheadHallownest
                         if (isExecutingSuper && elapsed >= BallisticRules.BeamDuration)
                         {
                             CancelSuper("completed");
-                            CupheadAudioSystem.Play("sfx_player_superbeam_milk_explosion_01");
+                            CupheadAudioSystem.TryPlayVariation("sfx_player_super_beam_end_ground");
+                            CupheadAudioSystem.TryPlayVariation("sfx_player_superbeam_milk_explosion");
                         }
                         break;
                     case SuperType.SuperII_Invincibility:
@@ -228,6 +229,16 @@ namespace CupheadHallownest
                 if (distance >= nearest || !CupheadCombatSystem.HasLineOfSight(ghostPosition, point)) continue;
                 target = point;
                 nearest = distance;
+            }
+
+            if (target.x == ghostPosition.x && target.y == ghostPosition.y && hero != null)
+            {
+                Vector2 steer = new Vector2(hero.move_input, hero.vertical_input);
+                if (steer.sqrMagnitude < 0.01f && hero.cState != null)
+                {
+                    steer = hero.cState.facingRight ? Vector2.right : Vector2.left;
+                }
+                target = ghostPosition + steer.normalized * BeamReach;
             }
 
             Vector2 next = Vector2.MoveTowards(ghostPosition, target, BallisticRules.GhostSpeed(elapsed, mod.MotionScale) * step);

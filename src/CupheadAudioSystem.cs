@@ -384,7 +384,7 @@ namespace CupheadHallownest
             {
                 var src = instance.sfxSources[instance.sourceIndex];
                 instance.sourceIndex = (instance.sourceIndex + 1) % PoolSize;
-                src.pitch = UnityEngine.Random.Range(0.96f, 1.04f); // Subtle organic pitch variation
+                src.pitch = 1.0f; // Authentic Cuphead pitch (no artificial variation)
                 src.PlayOneShot(clip, src.volume * volumeMultiplier);
 #if ATHENA_VERIFICATION
                 AthenaProbe.ObserveOriginAudio("one-shot", clip, src.pitch);
@@ -418,7 +418,7 @@ namespace CupheadHallownest
             {
                 var src = instance.sfxSources[instance.sourceIndex];
                 instance.sourceIndex = (instance.sourceIndex + 1) % PoolSize;
-                src.pitch = UnityEngine.Random.Range(0.95f, 1.05f);
+                src.pitch = 1.0f; // Authentic Cuphead pitch (no artificial variation)
                 src.PlayOneShot(clip, src.volume * volumeMultiplier);
 #if ATHENA_VERIFICATION
                 AthenaProbe.ObserveOriginAudio("one-shot", clip, src.pitch);

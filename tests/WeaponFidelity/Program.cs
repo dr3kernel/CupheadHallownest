@@ -24,6 +24,7 @@ namespace CupheadHallownest
         private static int Main(string[] args)
         {
             if (args.SequenceEqual(new[] { "--compare" })) return Compare();
+            if (args.SequenceEqual(new[] { "--benchmark" })) return Benchmark();
             if (args.Length != 0) return 2;
             return TestLatest();
         }
@@ -1161,6 +1162,78 @@ namespace CupheadHallownest
             m.Weapons.TryShoot(m.Hero);
             bool sameAngles = openFan.SequenceEqual(m.Trace.Skip(3).Select(p => p.Direction.x));
             Console.WriteLine($"converge_same_fan_with_lock={sameAngles}");
+            return 0;
+        }
+
+        private static int Benchmark()
+        {
+            var m = Fixture("Peashooter");
+            var enemy = Target(1, 2);
+            Physics2D.Cast = (at, radius, direction, max) => new[] { Sample(enemy, 0) };
+
+            for (int i = 0; i < 500; i++)
+            {
+                Time.time = i * 0.02f;
+                m.Weapons.TryShoot(m.Hero);
+                Step(m, 0.02f);
+                m.Visual.Tick();
+            }
+
+            int iterations = 10000;
+            double[] frameTimesUs = new double[iterations];
+            var sw = new System.Diagnostics.Stopwatch();
+            var frameSw = new System.Diagnostics.Stopwatch();
+
+            int gen0Before = GC.CollectionCount(0);
+            int gen1Before = GC.CollectionCount(1);
+            int gen2Before = GC.CollectionCount(2);
+            long bytesBefore = GC.GetAllocatedBytesForCurrentThread();
+            long memBefore = GC.GetTotalMemory(false);
+
+            sw.Start();
+            for (int i = 0; i < iterations; i++)
+            {
+                frameSw.Restart();
+                Time.time = (500 + i) * 0.02f;
+                m.Weapons.TryShoot(m.Hero);
+                Step(m, 0.02f);
+                m.Visual.Tick();
+                frameSw.Stop();
+                frameTimesUs[i] = frameSw.Elapsed.TotalMilliseconds * 1000.0;
+            }
+            sw.Stop();
+
+            long bytesAfter = GC.GetAllocatedBytesForCurrentThread();
+            long memAfter = GC.GetTotalMemory(false);
+            int gen0After = GC.CollectionCount(0);
+            int gen1After = GC.CollectionCount(1);
+            int gen2After = GC.CollectionCount(2);
+
+            Array.Sort(frameTimesUs);
+            double minUs = frameTimesUs[0];
+            double maxUs = frameTimesUs[iterations - 1];
+            double p50Us = frameTimesUs[(int)(iterations * 0.50)];
+            double p95Us = frameTimesUs[(int)(iterations * 0.95)];
+            double p99Us = frameTimesUs[(int)(iterations * 0.99)];
+            double avgUs = sw.Elapsed.TotalMilliseconds * 1000.0 / iterations;
+            double fps = iterations / sw.Elapsed.TotalSeconds;
+
+            Console.WriteLine("==================== ATHENA PERFORMANCE BENCHMARK ====================");
+            Console.WriteLine(FormattableString.Invariant($"iterations={iterations}"));
+            Console.WriteLine(FormattableString.Invariant($"total_time_ms={sw.Elapsed.TotalMilliseconds:F2}"));
+            Console.WriteLine(FormattableString.Invariant($"throughput_fps={fps:F0}"));
+            Console.WriteLine(FormattableString.Invariant($"avg_frame_time_us={avgUs:F2}"));
+            Console.WriteLine(FormattableString.Invariant($"min_frame_time_us={minUs:F2}"));
+            Console.WriteLine(FormattableString.Invariant($"p50_frame_time_us={p50Us:F2}"));
+            Console.WriteLine(FormattableString.Invariant($"p95_frame_time_us={p95Us:F2}"));
+            Console.WriteLine(FormattableString.Invariant($"p99_frame_time_us={p99Us:F2}"));
+            Console.WriteLine(FormattableString.Invariant($"max_frame_time_us={maxUs:F2}"));
+            Console.WriteLine(FormattableString.Invariant($"gen0_collections={gen0After - gen0Before}"));
+            Console.WriteLine(FormattableString.Invariant($"gen1_collections={gen1After - gen1Before}"));
+            Console.WriteLine(FormattableString.Invariant($"gen2_collections={gen2After - gen2Before}"));
+            Console.WriteLine(FormattableString.Invariant($"allocated_bytes_per_frame={(double)(bytesAfter - bytesBefore) / iterations:F2}"));
+            Console.WriteLine(FormattableString.Invariant($"net_memory_delta_bytes={memAfter - memBefore}"));
+            Console.WriteLine("======================================================================");
             return 0;
         }
 
