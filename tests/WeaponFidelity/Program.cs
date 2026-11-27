@@ -899,7 +899,7 @@ namespace CupheadHallownest
             m.Host.AttackAllowed = true;
             m.Weapons.HandleAttackInput(m.Hero, true);
             m.Visual.Tick();
-            Check(StateIs(m, "shoot_forward_fire"), "actual emission selects firing pose during ordinary fall");
+            Check(StateIs(m, "jump_descend"), "actual emission maintains somersault ball descent pose during ordinary fall");
             m.Parry.PoseActive = true;
             m.Visual.Tick();
             Check(StateIs(m, "parry"), "Parry beats firing and falling");
@@ -928,9 +928,9 @@ namespace CupheadHallownest
             Time.frameCount++;
             m.Weapons.HandleAttackInput(m.Hero, true);
             m.Visual.Tick();
-            Check(StateIs(m, "shoot_forward_fire"), "airborne fire plays shoot_forward_fire");
+            Check(StateIs(m, "jump"), "airborne fire while rising maintains somersault ball jump pose");
             m.Visual.Tick();
-            Check(StateIs(m, "shoot_forward_fire"), "continuous airborne fire maintains firing pose without resetting");
+            Check(StateIs(m, "jump"), "continuous airborne fire maintains somersault ball jump pose without resetting");
             // Cease shooting in mid-air
             m.Weapons.HandleAttackInput(m.Hero, false);
             Time.time += 0.3f;
@@ -939,11 +939,17 @@ namespace CupheadHallownest
             m.Hero.cState.falling = true;
             m.Visual.Tick();
             Check(StateIs(m, "jump_descend"), "falling in mid-air plays jump_descend");
-            // Touchdown to ground
+            // Touchdown to ground while shooting transitions to ground shoot pose
             m.Hero.cState.onGround = true;
             m.Hero.cState.falling = false;
+            m.Weapons.HandleAttackInput(m.Hero, true);
             m.Visual.Tick();
-            Check(StateIs(m, "idle"), "landing on ground returns to idle");
+            Check(StateIs(m, "shoot_forward_fire") || StateIs(m, "shoot_forward_hold"), "touchdown to ground while shooting switches to ground shoot pose");
+            // Releasing shoot on ground transitions to idle
+            m.Weapons.HandleAttackInput(m.Hero, false);
+            Time.time += 0.3f;
+            m.Visual.Tick();
+            Check(StateIs(m, "idle"), "landing on ground without fire returns to idle");
         }
 
         private sealed class HudScene

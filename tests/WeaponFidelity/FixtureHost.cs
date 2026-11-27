@@ -127,7 +127,8 @@ namespace CupheadHallownest
         internal readonly SuperMeter Meter = new SuperMeter();
         internal bool IsAimLocked => Inputs.IsAimLocked;
         internal readonly Setting<bool> SourceMovement = new Setting<bool> { Value = true };
-        internal readonly Setting<bool> SourceJumpHold = new Setting<bool>();
+        internal readonly Setting<bool> SourceJumpHold = new Setting<bool> { Value = true };
+        internal readonly Setting<bool> OriginGravity = new Setting<bool> { Value = true };
         internal readonly Setting<bool> UseOriginalChargeDamage = new Setting<bool>();
         internal readonly Setting<bool> EnableDiagnostics = new Setting<bool>();
         internal readonly Setting<KeyCode> CupheadGamepadModifier = new Setting<KeyCode>();

@@ -84,8 +84,8 @@ namespace CupheadHallownest
                     "Use the recovered integer Charge damages (6, 20 and 46) instead of the Hallownest calibration (4 and 28).");
                 AutoActivate = Config.Bind("General", "AutoActivate", true, "Automatically replace the Knight with Cuphead when entering gameplay.");
                 SourceMovement = Config.Bind("Movement", "SourceProfile", true, "Use the Athena motion profile (at 1/55 scale: run 8.91 un/s and dash 20.0 un/s).");
-                SourceJumpHold = Config.Bind("Movement", "SourceJumpHold", false, "Use the Origin maximum jump hold in the native jump state.");
-                OriginGravity = Config.Bind("Movement", "OriginGravity", false, "Enable the documented normalized free-air gravity profile for comparison. Ordinary progression defaults to native gravity.");
+                SourceJumpHold = Config.Bind("Movement", "SourceJumpHold", true, "Use the Origin maximum jump hold in the native jump state.");
+                OriginGravity = Config.Bind("Movement", "OriginGravity", true, "Enable the documented normalized free-air gravity profile for comparison. Ordinary progression defaults to native gravity.");
                 TraceOriginFrames = Config.Bind("Debug", "TraceOriginFrames", false, "Record each physics/render frame in the verification build.");
                 ParryRadiusWorld = Config.Bind("Combat", "ParryRadiusWorld", 1.60f,
                     "Legacy world-space radius for adapted targets, or for all targets in Compatibility mode.");
