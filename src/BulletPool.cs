@@ -11,6 +11,8 @@ namespace CupheadHallownest
         private readonly GameObject poolRoot;
         private readonly Queue<CupheadBullet> available = new Queue<CupheadBullet>();
         private readonly HashSet<CupheadBullet> active = new HashSet<CupheadBullet>();
+        private bool draining;
+        private bool disposed;
 
         private const int Capacity = 96;
         private readonly CupheadBullet[] recycle = new CupheadBullet[Capacity];
@@ -51,7 +53,7 @@ namespace CupheadHallownest
             return bullet;
         }
 
-        internal bool HasCapacity(int count) => available.Count >= count;
+        internal bool HasCapacity(int count) => !disposed && !draining && available.Count >= count;
 
         internal void ReleaseChaserOrbit(HeroController hero)
         {
@@ -76,6 +78,7 @@ namespace CupheadHallownest
 
         internal CupheadBullet Spawn()
         {
+            if (disposed || draining) return null;
             CupheadBullet bullet = null;
             while (available.Count > 0 && bullet == null)
             {
@@ -97,12 +100,12 @@ namespace CupheadHallownest
 
         internal void Despawn(CupheadBullet bullet)
         {
-            if (bullet == null) return;
-            if (active.Remove(bullet))
+            if (!active.Remove(bullet) || bullet == null) return;
+            ReturnedCount++;
+            bullet.gameObject.SetActive(false);
+            bullet.Release();
+            if (!disposed)
             {
-                ReturnedCount++;
-                bullet.gameObject.SetActive(false);
-                bullet.Release();
                 bullet.transform.SetParent(poolRoot.transform, false);
                 available.Enqueue(bullet);
             }
@@ -110,18 +113,25 @@ namespace CupheadHallownest
 
         internal void DespawnAll()
         {
+            if (draining) return;
+            draining = true;
             int count = active.Count;
-            active.CopyTo(recycle);
-            for (int i = 0; i < count; i++)
+            try
             {
-                Despawn(recycle[i]);
-                recycle[i] = null;
+                active.CopyTo(recycle);
+                for (int i = 0; i < count; i++) Despawn(recycle[i]);
             }
-            active.Clear();
+            finally
+            {
+                System.Array.Clear(recycle, 0, count);
+                draining = false;
+            }
         }
 
         internal void Dispose()
         {
+            if (disposed) return;
+            disposed = true;
             DespawnAll();
             available.Clear();
             if (poolRoot != null) Object.Destroy(poolRoot);

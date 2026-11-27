@@ -95,7 +95,13 @@ namespace UnityEngine
         internal readonly List<MonoBehaviour> Components = new List<MonoBehaviour>();
         public readonly string name;
         public GameObject(string name = null) { this.name = name; transform = new Transform(this); }
-        public void SetActive(bool value) { activeInHierarchy = value; }
+        internal Action<bool> OnActiveChange;
+        public void SetActive(bool value)
+        {
+            if (activeInHierarchy == value) return;
+            activeInHierarchy = value;
+            OnActiveChange?.Invoke(value);
+        }
 
         public T AddComponent<T>() where T : MonoBehaviour, new()
         {
@@ -123,6 +129,7 @@ namespace UnityEngine
         public Vector3 TransformPoint(float x, float y, float z) =>
             position + localPosition + new Vector3(x * localScale.x, y * localScale.y, z * localScale.z);
         public Quaternion rotation;
+        public Quaternion localRotation { get => rotation; set => rotation = value; }
         internal Transform(GameObject owner) { gameObject = owner; }
         public Transform Find(string name) => Children.Find(child => child.gameObject.name == name);
         public T[] GetComponentsInChildren<T>(bool includeInactive) where T : class
@@ -197,6 +204,7 @@ namespace UnityEngine
     }
     public static class Object
     {
+        public static void DontDestroyOnLoad(GameObject go) { }
         public static void Destroy(GameObject go) { go.SetActive(false); }
         public static void Destroy(Texture2D texture) { texture.Destroyed = true; }
     }
