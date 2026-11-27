@@ -20,11 +20,13 @@ public sealed class HealthManager : MonoBehaviour, IHitResponder
     public bool isDead, IsInvincible;
     public int hp = 500;
     public int Id;
+    internal Action OnHit;
     public void Hit(HitInstance hit)
     {
         if (IsInvincible && !hit.IgnoreInvulnerable) return;
         hp -= hit.DamageDealt;
         CupheadHallownest.FixtureCombat.Hits.Add((Id, hit.DamageDealt, hit.AttackType));
+        OnHit?.Invoke();
     }
 }
 
@@ -102,7 +104,7 @@ public sealed class PlayerState
 {
     public bool hasSuperDash, hasSpell, hasDreamNail, canDash;
     public int health = 3, maxHealth = 5, healthBlue;
-    public bool GetBool(string name) => false;
+    public bool equippedCharm_27, equippedCharm_29;
 }
 
 public sealed class InputHandler { public readonly Actions inputActions = new Actions(); }
@@ -126,6 +128,7 @@ namespace CupheadHallownest
         internal bool IsAimLocked => Inputs.IsAimLocked;
         internal readonly Setting<bool> SourceMovement = new Setting<bool> { Value = true };
         internal readonly Setting<bool> SourceJumpHold = new Setting<bool>();
+        internal readonly Setting<bool> UseOriginalChargeDamage = new Setting<bool>();
         internal readonly Setting<bool> EnableDiagnostics = new Setting<bool>();
         internal readonly Setting<KeyCode> CupheadGamepadModifier = new Setting<KeyCode>();
         internal readonly CupheadAnimationSystem Visual;
@@ -254,7 +257,12 @@ namespace CupheadHallownest
         private static readonly Sprite[] Frames = { new Sprite() };
         internal bool HasWeapon(string name) => true;
         internal Sprite[] MuzzleFlash(string name) => Frames;
-        internal Sprite[] Projectile(string name, bool ex) => Frames;
+        internal Action OnProjectile;
+        internal Sprite[] Projectile(string name, bool ex)
+        {
+            OnProjectile?.Invoke();
+            return Frames;
+        }
         internal Sprite[] ImpactEffect(string name, bool ex = false) => Frames;
         internal float ScaleSequenceWidth(Sprite[] frames, float width) => width;
         internal float ScaleSequence(Sprite[] frames, float extent) => extent;
@@ -314,11 +322,13 @@ namespace CupheadHallownest
         internal readonly List<CupheadBullet> Active = new List<CupheadBullet>();
         private readonly Stack<CupheadBullet> recycled = new Stack<CupheadBullet>();
         internal int Capacity = 128;
+        internal int FailOnSpawn = -1;
+        private int spawnCalls;
         internal int ActiveCount => Active.Count;
         internal bool HasCapacity(int count) => Active.Count + count <= Capacity;
         internal CupheadBullet Spawn()
         {
-            if (!HasCapacity(1)) return null;
+            if (++spawnCalls == FailOnSpawn || !HasCapacity(1)) return null;
             CupheadBullet bullet;
             if (recycled.Count > 0) bullet = recycled.Pop();
             else

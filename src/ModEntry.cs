@@ -45,6 +45,7 @@ namespace CupheadHallownest
         internal string AssetRoot { get; private set; }
         internal ConfigEntry<KeyCode> CupheadGamepadModifier;
         internal ConfigEntry<float> SpatialScale;
+        internal ConfigEntry<bool> UseOriginalChargeDamage;
         private readonly ActivationGate activation = new ActivationGate();
         private bool CanAutoAttach => activation.CanAttach(ready, AutoActivate?.Value == true);
 
@@ -79,6 +80,8 @@ namespace CupheadHallownest
             try
             {
                 SpatialScale = Config.Bind("OriginalCombat", "UnitsPerPixel", ScaleSystem.StandardMotionScale, "Spatial conversion scale from Cuphead pixels to Hollow Knight units (1/55 = 0.01818182).");
+                UseOriginalChargeDamage = Config.Bind("OriginalCombat", "UseOriginalChargeDamage", false,
+                    "Use the recovered integer Charge damages (6 and 46) instead of the Hallownest calibration (4 and 28).");
                 AutoActivate = Config.Bind("General", "AutoActivate", true, "Automatically replace the Knight with Cuphead when entering gameplay.");
                 SourceMovement = Config.Bind("Movement", "SourceProfile", true, "Use the Athena motion profile (at 1/55 scale: run 8.91 un/s and dash 20.0 un/s).");
                 SourceJumpHold = Config.Bind("Movement", "SourceJumpHold", false, "Use the Origin maximum jump hold in the native jump state.");

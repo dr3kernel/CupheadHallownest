@@ -99,7 +99,7 @@ namespace CupheadHallownest
             var data = hero.playerData;
             return data != null && data.maxHealth > 0 && data.maxHealth <= 9 &&
                    data.health > 0 && data.health <= data.maxHealth && data.healthBlue == 0 &&
-                   !data.GetBool("equippedCharm_27") && !BossSequenceController.BoundShell &&
+                   !data.equippedCharm_27 && !data.equippedCharm_29 && !BossSequenceController.BoundShell &&
                    hpTextures != null && hpTextures[data.health] != null;
         }
 
