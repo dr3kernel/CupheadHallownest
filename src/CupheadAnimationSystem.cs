@@ -226,8 +226,8 @@ namespace CupheadHallownest
             if (crouching) heading = MuzzleRules.FacesRight(direction.x, s.facingRight) ? Vector2.right : Vector2.left;
             firePose = MuzzleRules.Resolve(heading.x, heading.y, s.onGround, moving, crouching, mod.IsAimLocked);
             bool parryOwnsPose = mod.Parry?.PoseActive == true;
-            if (!parryOwnsPose) SetState(firePose.Clip, firePose.Running, !firePose.Running);
-            var firingClip = parryOwnsPose ? mod.Animations.Get(firePose.Clip) : clip;
+            if (!parryOwnsPose && s.onGround) SetState(firePose.Clip, firePose.Running, !firePose.Running);
+            var firingClip = parryOwnsPose || !s.onGround ? mod.Animations.Get(firePose.Clip) : clip;
             int index = firePose.Running ? firingClip.SampleIndex(elapsed) : firePose.EmissionIndex;
             var sprite = firingClip.Frames[index];
             if (sprite == null) return false;
@@ -236,7 +236,7 @@ namespace CupheadHallownest
             float cadence = mod.Weapons?.CurrentCadence ?? 0.15f;
             fireUntil = Time.time + (firePose.Running ? Mathf.Max(cadence + 0.05f, 0.15f) : firingClip.Duration);
             fireDirection = heading;
-            if (!parryOwnsPose) PresentFrame(sprite);
+            if (!parryOwnsPose && s.onGround) PresentFrame(sprite);
             UpdateTransformAndVisibility(s, heading);
             // The atlas stores pivots in sprite-local coordinates. The renderer's
             // world transform already includes the calibrated scale, VisualY and crouch.
@@ -364,7 +364,7 @@ namespace CupheadHallownest
             {
                 // Play powerup acquisition animation to completion
             }
-            else if (firingPose && (airPose == null || airPose == "jump_descend" && !isDroppingCinematic) && !s.transitioning)
+            else if (s.onGround && firingPose && !s.transitioning)
             {
                 SetState(firePose.Clip, firePose.Running);
             }

@@ -83,12 +83,13 @@ namespace CupheadHallownest
             }
         }
 
-        private static void Postfix(HeroController __instance, bool __state)
+        private static Exception Finalizer(HeroController __instance, bool __state, Exception __exception)
         {
             if (__state && __instance.playerData != null)
             {
                 __instance.playerData.canDash = false;
             }
+            return __exception;
         }
     }
 

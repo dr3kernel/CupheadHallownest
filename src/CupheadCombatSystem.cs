@@ -338,14 +338,21 @@ namespace CupheadHallownest
                         string fsmName = fsm.FsmName;
                         if (fsmName == "Bottle Control" || fsmName == "Jar Control" || fsmName == "Spawn Jar Control")
                         {
-                            history.Add(identity);
-                            using (new AttackContact.NativeScope(contact, position, hit))
+                            string targetEvent = null;
+                            foreach (var tr in state.Transitions)
                             {
-                                fsm.SendEvent("NAIL HIT");
-                                fsm.SendEvent("HIT");
-                                fsm.SendEvent("NAIL");
+                                string ev = tr.EventName;
+                                if (ev == "NAIL HIT") { targetEvent = ev; break; }
+                                if (ev == "HIT" && targetEvent == null) targetEvent = ev;
+                                if (ev == "NAIL" && targetEvent == null) targetEvent = ev;
                             }
-                            return true;
+                            if (targetEvent != null)
+                            {
+                                history.Add(identity);
+                                using (new AttackContact.NativeScope(contact, position, hit))
+                                    fsm.SendEvent(targetEvent);
+                                return true;
+                            }
                         }
 
                         foreach (var action in state.Actions)
