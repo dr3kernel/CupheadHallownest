@@ -4,8 +4,15 @@
     <OutputType>Exe</OutputType>
     <LangVersion>7.3</LangVersion>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(ProductionPoolTests)' == 'true'">
+    <DefineConstants>$(DefineConstants);ORIGIN_PRODUCTION_POOL</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Lib.Harmony" Version="2.3.3" />
     <Compile Include="../../src/ActivationGate.cs;../../src/BallisticRules.cs;../../src/CupheadAnimationSystem.cs;../../src/CupheadCombatSystem.cs;../../src/CupheadBullet.cs;../../src/CupheadInputController.cs;../../src/CupheadMotor.cs;../../src/CupheadParryEngine.cs;../../src/CupheadSuperSystem.cs;../../src/CupheadWeaponSystem.cs;../../src/ImpactHistory.cs;../../src/MotionBridge.cs;../../src/MuzzleRules.cs;../../src/OwnedHitScope.cs;../../src/ParryPresentationRules.cs;../../src/ParryRules.cs;../../src/ScaleSystem.cs;../../src/SuperMeter.cs;../../src/UIManager.cs;../../src/WeaponProfiles.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(ProductionPoolTests)' == 'true'">
+    <Compile Remove="Program.cs" />
+    <Compile Include="../../src/BulletPool.cs" />
   </ItemGroup>
 </Project>

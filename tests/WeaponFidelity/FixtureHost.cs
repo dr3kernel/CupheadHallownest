@@ -314,6 +314,7 @@ namespace CupheadHallownest
 
     internal enum ParryEffectKind { None, Spark, Aura }
 
+#if !ORIGIN_PRODUCTION_POOL
     internal sealed class VisualFXPool
     {
         internal static VisualFXPool Instance => null;
@@ -372,6 +373,7 @@ namespace CupheadHallownest
             return closest;
         }
     }
+#endif
 
     internal static class FixtureCombat
     {

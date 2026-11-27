@@ -51,6 +51,8 @@ namespace CupheadHallownest
             EX("TwistUp", 1, 8, 195);
             Run("capacity rejection for a whole volley spends no card", Capacity);
             Run("partial volley rejection and exception roll back pool and EX card", VolleyRollback);
+            Run("a volley cancelled during asset lookup cannot spend EX or reclaim a new rental", VolleyCancelledDuringInit);
+            Run("first-lane reentry cannot launch or spend from the same weapon system", VolleyReentrantFirstLane);
             Run("failed Chaser replacement leaves the existing orbit active", OrbitRollback);
             Run("Charge buffers release across cooldown and cancels at suspension", ChargeBuffer);
             Run("source Charge uses the recovered binary threshold and speeds", SourceCharge);
@@ -68,11 +70,13 @@ namespace CupheadHallownest
             Run("vertical sweeps split at the apex and solve true query contact time", Apex);
             Run("Lobber collides and spends exactly two floor bounces at 50 and 120 Hz", LobberBounces);
             Run("an overlap fallback does not damage across a wall", OverlapWall);
+            Run("discarded flat-floor casts keep the initial enemy overlap fallback", FloorGrazeOverlap);
             Run("Chaser retargets a vulnerable visible enemy using the eased turn", Homing);
             Run("Chaser angular ease and Crackshot acquisition cone use the handoff values", HandoffHoming);
             Run("Roundabout EX freezes itself and shares 35 damage across targets", ReboundPulses);
             Run("Roundabout EX decelerates outward and is caught on return", ReboundReturn);
             Run("a hit accepted before a native exception still spends one Rebound pulse", ReboundNativeException);
+            Run("a normal hit accepted before a native exception terminates and credits meter", BasicNativeException);
             Run("a synchronous hit cannot consume a freshly recycled projectile", ReentrantImpact);
             Run("a triggered turret homing scan cannot overwrite a radial shot's contacts", NestedQueries);
             Run("saturated overlap buffers are reused without retaining scene colliders", SaturatedQueries);
@@ -87,6 +91,7 @@ namespace CupheadHallownest
             Run("Twist-Up EX keeps all pulses until a target accepts damage", () => ImmunePulses("TwistUp", 37, 5));
             Run("Peashooter EX shares three pulses and a 25-damage budget between targets", PeaGlobalBudget);
             Run("Peashooter EX freeze does not stop other projectiles or hero velocity", PeaLocalFreeze);
+            Run("Peashooter EX resumes only for the unfrozen fraction of a physics step", PartialFreezeStep);
             Run("Twist-Up EX follows the integrated angular and radial curves", CyclonePath);
             Run("Twist-Up EX refreshes the same entity up to its damage cap", Cyclone);
             Run("Energy Beam consumes full meter, blocks on terrain, releases pose and lock", Beam);
@@ -104,17 +109,20 @@ namespace CupheadHallownest
             Run("HUD shows fractional meter and reflects EX and Super spending", HudMeter);
             Run("opt-in Soul status preserves native Orb and HUD releases masks in transitions", HudTransitions);
             Run("HUD returns native masks if a transition begins after the visibility update", HudRepaintTransition);
+            Run("HUD invalidates a relative asset cache on root change before repaint", HudAssetRootChange);
             Run("fatal activation is latched across scene and config changes", FatalActivation);
             Run("matching FSM action receives one scoped Nail carrier", NativeAction);
             Run("two colliders dispatch independently per projectile without bypassing immunity", Immunity);
             Run("Crackshot turret fires independently and Parry changes its role", Turret);
             Run("P. Turret contact deals twelve once and launch targets an enemy", TurretBody);
             Run("Twist-Up EX enforces global 37 damage ceiling across multiple targets", CycloneGlobalCeiling);
+            Run("Cyclone ledger accepts all five distinct targets without growing", CycloneLedgerCapacity);
             Run("Chaser executes 0.50s aim lock cadence ramp with instantaneous release reset", ChaserLockCadenceRamp);
             Run("P. Turret executes authentic 37x35 px hover oscillation in frequency, amplitude and phase", TurretHoverOscillation);
             Run("P. Turret parry detects contact at horizontal and vertical extremes and rejects anchor mismatch", TurretParryOscillationContact);
             Run("aerial somersault sphere jump pose is preserved across all 8 shooting angles in midair", AerialSomersaultShootingAngles);
             Run("native hero audio suppression prevents dual playback on dash and hurt", NativeHeroAudioSuppression);
+            Run("reentrant P. Turret Parry stops body hits and cannot emit another pellet", TurretReentrantParry);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -259,6 +267,43 @@ namespace CupheadHallownest
             Check(m.Meter.Value == 20f && m.Pool.ActiveCount == 4, "only the previous volley remains");
             for (int i = 0; i < 45; i++) Step(m, .02f);
             Near(((Vector2)m.Pool.Active[0].transform.position).magnitude, 100f / 55f, "previous orbit was never released");
+        }
+
+        private static void VolleyCancelledDuringInit()
+        {
+            var m = Fixture("Spread");
+            CupheadBullet fresh = null;
+            int lane = 0;
+            m.Atlas.OnProjectile = () =>
+            {
+                if (++lane != 3) return;
+                m.Atlas.OnProjectile = null;
+                m.Pool.DespawnAll();
+                fresh = CupheadBullet.SpawnPooled(m, m.Hero, Vector3.zero, Vector2.right, 4, 20f, 10f,
+                    false, "Peashooter", false, 0f, 0f, null, false);
+                Check(CupheadBullet.Spawn(m, m.Hero, Vector3.zero, Vector2.right, 4, 20f, 10f,
+                    false, "Peashooter"), "previous lane is rented again in the same callback");
+            };
+            m.Weapons.TriggerEXShot(m.Hero);
+            Check(fresh != null && m.Pool.Active.Contains(fresh) && m.Pool.ActiveCount == 2, "the replacement rentals survive");
+            Check(m.Meter.Value == 40f, "the interrupted EX did not spend a card");
+            Check(m.Trace.Count(t => t.Weapon == "Peashooter") == 2 && m.Trace.Count(t => t.EX) == 2,
+                "dispatch stopped at the interrupted lane");
+            Step(m, .02f);
+            Check(fresh.transform.position.x > 0f, "new rental kept its original projectile state");
+        }
+
+        private static void VolleyReentrantFirstLane()
+        {
+            var m = Fixture();
+            m.Atlas.OnProjectile = () =>
+            {
+                m.Atlas.OnProjectile = null;
+                m.Weapons.TriggerEXShot(m.Hero);
+            };
+            m.Weapons.TriggerEXShot(m.Hero);
+            Check(m.Pool.ActiveCount == 1 && m.Trace.Count == 1 && m.Meter.Value == 20f,
+                "only the outer request owns the volley and can debit the card");
         }
 
         private static void ChargeBuffer()
@@ -550,6 +595,21 @@ namespace CupheadHallownest
             }
         }
 
+        private static void FloorGrazeOverlap()
+        {
+            var m = Fixture();
+            m.Weapons.TryShoot(m.Hero);
+            var shot = m.Trace.Single();
+            var floor = Target(0, shot.Position.x, solid: true);
+            floor.transform.position = shot.Position - new Vector3(0f, shot.Radius, 0f);
+            var enemy = Target(1, shot.Position.x + .1f);
+            Physics2D.Cast = (at, radius, direction, distance) =>
+                radius > 0f && at.y <= shot.Position.y + .001f ? new[] { Sample(floor, 0f) } : null;
+            Physics2D.Overlap = (at, radius) => new[] { enemy };
+            Step(m, .02f);
+            Check(FixtureCombat.Hits.Single() == (1, 4, AttackTypes.Nail), "the enemy overlaps the unblocked launch");
+        }
+
         private static void OverlapWall()
         {
             var m = Fixture();
@@ -680,6 +740,22 @@ namespace CupheadHallownest
                 furthest = Math.Max(furthest, rebound.transform.position.x);
             }
             Check(m.Pool.ActiveCount == 0 && rebound.transform.position.x < furthest - .5f, "returns and is caught");
+        }
+
+        private static void BasicNativeException()
+        {
+            var m = Fixture();
+            m.Meter.Set(0f);
+            var first = Target(1, 1);
+            var second = Target(2, 1.1f);
+            first.Enemy.OnHit = () => throw new InvalidOperationException("after native damage");
+            Physics2D.Cast = (at, radius, direction, distance) =>
+                new[] { Sample(first, .02f), Sample(second, .04f) };
+            m.Weapons.TryShoot(m.Hero);
+            Step(m, .02f);
+            Check(FixtureCombat.Hits.Single() == (1, 4, AttackTypes.Nail) && m.Pool.ActiveCount == 0,
+                "the first hit was applied and must terminate the projectile");
+            Near(m.Meter.Value, .5f, "accepted four damage keeps its meter credit");
         }
 
         private static void ReentrantImpact()
@@ -921,6 +997,26 @@ namespace CupheadHallownest
             Check(normal.transform.position.x > moving && body.velocity.y == 4f, "physics and normal shot remain independent");
             Step(m, .02f);
             Check(ex.transform.position.x > stopped, "EX resumes on first step after its local timer");
+        }
+
+        private static void PartialFreezeStep()
+        {
+            foreach (float dt in new[] { 1f / 50f, 1f / 120f })
+            {
+                var m = Fixture();
+                var enemy = Target(1, 1);
+                Physics2D.Cast = (at, radius, direction, distance) => new[] { Sample(enemy, 0f) };
+                m.Weapons.TriggerEXShot(m.Hero);
+                var shot = m.Pool.Active.Single();
+                Step(m, dt);
+                float hitTime = Time.fixedTime;
+                float hitPosition = shot.transform.position.x;
+                Physics2D.Cast = null;
+                do { Step(m, dt); } while (Time.fixedTime - hitTime <= .050001f);
+                float activeTime = Time.fixedTime - hitTime - .05f;
+                Near(shot.transform.position.x - hitPosition, activeTime * 1500f * m.MotionScale,
+                    "movement integrates only the active remainder");
+            }
         }
 
         private static void CyclonePath()
@@ -1526,6 +1622,29 @@ namespace CupheadHallownest
             typeof(UIManager).GetMethod("OnGUI", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(hud.Mod.UI, null);
         }
 
+        private static void HudAssetRootChange()
+        {
+            var directory = Directory.CreateTempSubdirectory("origin-repaint-root-");
+            try
+            {
+                var assets = Directory.CreateDirectory(Path.Combine(directory.FullName, "hud"));
+                File.WriteAllBytes(Path.Combine(assets.FullName, "hud_hp_3.png"), new byte[] { 1 });
+                var hud = new HudScene(soulAvailable: true);
+                hud.Mod.AssetRoot = directory.FullName;
+                hud.Mod.HudAssetDirectory.Value = "hud";
+                hud.LateUpdate();
+                var old = ImageConversion.LastDecoded;
+                Check(hud.HealthMask.forceRenderingOff, "replacement owns ordinary health");
+                hud.Mod.AssetRoot = Path.Combine(directory.FullName, "empty");
+                PaintHud(hud);
+                Check(old.Destroyed && !hud.HealthMask.forceRenderingOff && !hud.SoulOrb.forceRenderingOff,
+                    "a root change drops stale textures and releases native health");
+                Check(GUI.Labels.Contains("Super 2/5") && !GUI.Labels.Contains("/ 5"), "meter fallback still renders");
+                hud.Mod.UI.ReleaseAssets();
+            }
+            finally { directory.Delete(recursive: true); }
+        }
+
         private static void FatalActivation()
         {
             var gate = new ActivationGate();
@@ -1724,6 +1843,38 @@ namespace CupheadHallownest
             Near(hover.x, expectedX, "active turret hover X offset");
             Near(hover.y, expectedY, "active turret hover Y offset");
         }
+        private static void TurretReentrantParry()
+        {
+            var m = Fixture("Crackshot");
+            m.Weapons.TriggerEXShot(m.Hero);
+            var turret = m.Pool.Active.Single();
+            for (int i = 0; i < 25; i++) Step(m, .02f);
+            var first = Target(1, turret.TurretPosition.x);
+            var second = Target(2, turret.TurretPosition.x + .2f);
+            var nearby = new[] { first, second };
+            first.Enemy.OnHit = () => turret.LaunchTurret(Vector2.right);
+            Physics2D.Overlap = (at, radius) => nearby;
+            Step(m, .02f);
+            Check(FixtureCombat.Hits.Single() == (1, 12, AttackTypes.Spell), "the original contact finishes and remaining body contacts stop");
+            Check(!turret.CanParryTurret(m.Hero) && m.Pool.ActiveCount == 1, "one missile and no turret pellet");
+        }
+
+        private static void CycloneLedgerCapacity()
+        {
+            var hits = new CycloneHits();
+            for (int i = 1; i < 5; i++)
+            {
+                Check(hits.TryReserve(i, 0f, out int damage) && damage == 8, "the first four contacts use eight points each");
+                hits.Complete(true);
+            }
+            Check(hits.TryReserve(5, 0f, out int lastDamage) && lastDamage == 5, "the fifth distinct target receives the remainder");
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            hits.Complete(true);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Check(allocated == 0 && hits.Remaining == 0 && !hits.TryReserve(6, 0f, out _),
+                "the maximum target count fits in the preallocated ledger");
+        }
+
         private static void TurretParryOscillationContact()
         {
             var m = Fixture("Crackshot");
