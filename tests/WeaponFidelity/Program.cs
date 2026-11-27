@@ -121,6 +121,7 @@ namespace CupheadHallownest
             Run("grounded consecutive shots actively cycle finger firing animation and restart recoil frames on cadence", GroundedConsecutiveShootingFingerCycle);
             Run("landing from high fall immediately breaks sphere into hard land without delay", LandingFromHighFallBreaksSphereImmediately);
             Run("all nine weapons and EX projectiles render at authentic 1:1 pixel scale matching Cuphead body", AllWeaponsProjectilesRenderAtAuthenticPixelScale);
+            Run("save load intro plays authentic pants-pulling animation once and restores complete controls", SaveLoadIntroPlaysPantsPullAndRestoresControls);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -2009,6 +2010,40 @@ namespace CupheadHallownest
                 Check(Mathf.Abs(actualExScale - expectedScale) < 0.0001f,
                     $"Charge EX bullet localScale.x must match 1:1 PixelScale {expectedScale:F6} (was {actualExScale:F6})");
             }
+        }
+
+        private static void SaveLoadIntroPlaysPantsPullAndRestoresControls()
+        {
+            var m = Fixture("Peashooter");
+            ModEntry.PendingSaveLoadIntro = true;
+            m.Hero.controlReqlinquished = true;
+            m.Hero.acceptingInput = false;
+
+            // Simulate hero spawning at bench upon save load
+            m.Hero.animCtrl.animator.CurrentClip.name = "Bench Sit";
+
+            // Advance 1 tick
+            m.Visual.Tick();
+
+            // Must enter hard_land (the intro pants-pulling animation) rather than duck_idle
+            Check(StateIs(m, "hard_land"), "save load must play hard_land pants-pulling animation, not duck_idle");
+            Check(!m.Hero.controlReqlinquished, "must regain control during intro");
+            Check(m.Hero.acceptingInput, "must accept input");
+
+            // Advance past intro duration (0.708s)
+            Time.time += 1.0f;
+            Time.deltaTime = 0.8f;
+            m.Hero.cState.onGround = true;
+            m.Visual.Tick();
+
+            // Must transition naturally to idle and clear pending flag
+            Check(StateIs(m, "idle"), "after pants-pulling animation finishes, must transition to idle");
+            Check(!ModEntry.PendingSaveLoadIntro, "pending save intro flag must be cleared");
+
+            // Verify subsequent bench sitting during normal gameplay works as expected
+            m.Hero.animCtrl.animator.CurrentClip.name = "Bench Sit";
+            m.Visual.Tick();
+            Check(StateIs(m, "duck_idle"), "normal bench sitting during gameplay must transition to duck_idle");
         }
     }
 }

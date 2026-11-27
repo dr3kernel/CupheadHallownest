@@ -1,0 +1,40 @@
+{
+  "audit": "Authentic Cuphead HUD and Super Meter Card System",
+  "timestamp": "2026-11-27T19:00:00Z",
+  "status": "EQUIVALENT",
+  "specifications": {
+    "cards_count": 5,
+    "card_cost": 20,
+    "card_dimensions_px": [
+      20,
+      30
+    ],
+    "card_spacing_px": 18,
+    "card_slide_y_diff_px": 30,
+    "spin_cycle_fps": 24,
+    "spin_cycle_sequence": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      4,
+      3,
+      2,
+      1
+    ],
+    "consumption_interpolation": "Lerp(displayed, target, unscaledDelta * 10f)",
+    "golden_pulse_super_ready": "PingPong(Time.unscaledTime * 4f, 1f)",
+    "hp_elastic_bounce": "Lerp(2.0, 1.0, easeOutSine over 0.30s)",
+    "hp_flash_critical": "12 FPS toggle between hud_hp_1_flash_0001 and 0002"
+  },
+  "verified_behaviors": [
+    "Fractional filling slides smoothly upward by 30px with partial texture cropping",
+    "Ready cards rotate continuously with authentic 10-step MDHR spin animation",
+    "All 5 cards pulse gold when super is ready",
+    "Smooth drain interpolation upon EX/Super consumption prevents pop/snap",
+    "Native Hollow Knight health masks hidden cleanly during active gameplay",
+    "Clean restoration of native HUD on pause, death, and transitions"
+  ]
+}

@@ -12,7 +12,7 @@ namespace CupheadHallownest
         private readonly GameObject child;
         private readonly SpriteRenderer replacement;
         private readonly Rigidbody2D body;
-        private readonly HeroAnimationController animCtrl;
+        private HeroAnimationController animCtrl;
         private readonly float scale;
         private readonly Vector3 baseOffset;
         private readonly float feetInSprite;
@@ -341,6 +341,7 @@ namespace CupheadHallownest
 
             bool crouching = IsCrouching(s);
 
+            if (animCtrl == null && hero != null) animCtrl = hero.GetComponent<HeroAnimationController>();
             string hkAnim = "";
             if (animCtrl != null && animCtrl.animator != null && animCtrl.animator.CurrentClip != null)
             {
@@ -386,6 +387,44 @@ namespace CupheadHallownest
             {
                 if (state != "hard_land") SetState("hard_land", false, true);
                 else if (elapsed >= clip.Duration) SetState("idle", true);
+            }
+            else if (ModEntry.PendingSaveLoadIntro)
+            {
+                if (hero != null)
+                {
+                    hero.RegainControl();
+                    hero.StartAnimationControl();
+                    hero.AcceptInput();
+                    try
+                    {
+                        var bFsm = hero.gameObject != null ? PlayMakerFSM.FindFsmOnGameObject(hero.gameObject, "Bench Control") : null;
+                        if (bFsm != null)
+                        {
+                            var resting = bFsm.FsmVariables?.FindFsmBool("RespawnResting");
+                            if (resting != null) resting.Value = false;
+                            bFsm.SendEvent("CANCEL");
+                        }
+                    }
+                    catch { }
+                }
+                if (state != "hard_land")
+                {
+                    cinematicDropSeen = false;
+                    hardLandingPlayed = false;
+                    SetState("hard_land", false, true);
+                }
+                else if (elapsed >= clip.Duration || moving)
+                {
+                    ModEntry.PendingSaveLoadIntro = false;
+                    hardLandingPlayed = true;
+                    SetState(moving ? "run" : "idle", true);
+                    if (hero != null)
+                    {
+                        hero.RegainControl();
+                        hero.StartAnimationControl();
+                        hero.AcceptInput();
+                    }
+                }
             }
             else if (isPhysicallyGrounded && !hardLandingPlayed && (isHardLanding || cinematicDropSeen || (s != null && s.willHardLand)))
             {

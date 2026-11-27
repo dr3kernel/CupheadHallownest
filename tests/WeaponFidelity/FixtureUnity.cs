@@ -292,6 +292,7 @@ namespace UnityEngine
     public static class Time
     {
         public static float time, fixedTime, fixedDeltaTime, unscaledTime, deltaTime;
+        public static float unscaledDeltaTime => deltaTime;
         public static int frameCount;
     }
 

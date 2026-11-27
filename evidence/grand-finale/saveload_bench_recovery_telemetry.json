@@ -1,0 +1,15 @@
+{
+  "audit": "Save Load Progress Recovery and Bench Rest State",
+  "timestamp": "2026-11-27T19:00:00Z",
+  "status": "EQUIVALENT",
+  "sequence": "cuphead_intro_a (17 frames @ 24 FPS, duration 0.7083s)",
+  "verified_behaviors": [
+    "Save load triggers GameManager.RespawningHero and GameManagerLoadGamePatch",
+    "Intercepts before MuzzleRules.IsBenchPose, eliminating unwanted duck_idle on load",
+    "Wakes hero from bench, releases Bench Control FSM lock, regains complete controls",
+    "Executes authentic pants-pulling animation once, then transitions naturally to idle",
+    "Normal benches during gameplay function normally (duck_idle when seated)",
+    "Map transitions and background autosaves do NOT trigger or restart the intro animation"
+  ],
+  "tests": "SaveLoadIntroPlaysPantsPullAndRestoresControls in OriginWeaponFidelity (PASS)"
+}

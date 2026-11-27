@@ -4,8 +4,8 @@
 **Baseline Obrigatória:** `fea955e4300e0968496028554bd63e0edd91c1b1`  
 **Branch:** `feat/origin-absolute-fidelity-runtime`  
 **Referência Comparativa:** Instalação Legítima de Cuphead v1.3.4 Windows (The Delicious Last Course)  
-**DLL de Produção (SHA-256):** `126FF2D932D6008E6A0E4EF3D029960EA80C81EF46BCD69C596410E9B0821962`  
-**Status dos Testes:** 87 testes aprovados (82 baseline + 5 novas regressões comprovadas, 0 falhas) — agora cobrindo escala 1:1 PixelScale em todas as 9 armas e 9 EX
+**DLL de Produção (SHA-256):** `BCF9BF9E5537B43A6F1153EA214C44A7E283F7903BEA55118E33EA379465A677`  
+**Status dos Testes:** 88 testes aprovados (82 baseline + 6 novas regressões comprovadas, 0 falhas) — cobrindo recuperação de saves, repouso em bancos, HUD com preenchimento/consumo fluido e escala 1:1 PixelScale em todo o arsenal
 
 ---
 
@@ -19,6 +19,7 @@
 | **Dash Terrestre / Aéreo** | **EQUIVALENTE** | $1100\text{ px/s}$, $0.30\text{s}$, freio $0.21\text{s}$ | $20.0\text{ un/s}$, $0.30\text{s}$, freio $0.21\text{s}$ | Curva `easeOutSine` a partir de 0,21s. Desbloqueio antecipado seguro. |
 | **Mira em 8 Direções** | **EQUIVALENTE** | 8 ângulos discretos, Shift trava | 8 ângulos discretos (D-Pad/Analógico) | Sem dependência de mouse. No solo, agachar mira reto; Shift libera 8 direções. |
 | **Cambalhota e Aterrissagem** | **EQUIVALENTE** | Rolo de 8 quadros contínuo no ar; quebra imediata ao tocar o solo em queda curta/longa, executando ajeitamento de calças (intro_a/hard_land) sem esfera residual | Rolo de 8 quadros (`jump`/`jump_descend`) com quebra imediata no solo | Desacoplado de `cState.onGround` em hard landing; sem giro residual em esfera no chão. Transição limpa para idle/run. |
+| **Recuperação de Saves e Bancos** | **EQUIVALENTE** | Sequência única de ajeitar as calças (`cuphead_intro_a`, 17 quadros) ao carregar progresso salvo; recuperação imediata dos controles; preservação do repouso em bancos no jogo normal; sem reinício em transições comuns ou autosaves | `PendingSaveLoadIntro` intercepta antes de `IsBenchPose`, cancela trava do banco e executa `hard_land` | Ao carregar save, executa ajeitamento de calças uma única vez e restaura controle total. Bancos manuais mantêm `duck_idle` e transições não sofrem interrupção. |
 | **Parry Hit-Stop** | **EQUIVALENTE** | Normal: $0.185\text{s}$; Whetstone: $0.13875\text{s}$ | $0.185\text{s}$ / $0.13875\text{s}$ | `GenericTimeScale = 0f` desacoplado, sem acúmulo de congelamento. |
 | **Parry Impulso Vertical** | **EQUIVALENTE** | $+1620\text{ px/s}$ | $+29.45\text{ un/s}$ ($1620 / 55$) | Impulso integral no ápice do contato com rearmamento instantâneo. |
 | **Arma 1: Peashooter** | **EQUIVALENTE** | Dano 4, cadência 0.11s, vel 2250 px/s, escala 1:1 (159x43 px) | Dano 4, cadência 0.11s, vel 40.91 un/s, escala 1:1 (PixelScale = 0.01168) | EX: 3 pulsos, 25 dano total, freeze local 0.05s. Escala corrigida (eliminado encolhimento de 26%). |
@@ -35,7 +36,7 @@
 | **Super Art III (Giant Ghost)** | **EQUIVALENTE** | 16 pulsos de 5.1 (3.5s), perseguição | 16 pulsos em raio 3.2 un, direção ativa | Persegue alvo visível ou segue vetor analógico do jogador. |
 | **Charms Originais (7)** | **EQUIVALENTE** | Smoke Bomb, Coffee, Heart, Twin Heart, P. Sugar, Whetstone, Heart Ring | Comportamentos idênticos aos de Cuphead | Smoke Bomb protege contra contato sem burlar hazards de HK. |
 | **Áudio e Efeitos** | **EQUIVALENTE** | Pitch fixo 1.0f, sem modulação artificial | WAVs originais de Studio MDHR a 1.0f | Supressão de vozes/sons do Cavaleiro (Dash/TakeHit) via patch. |
-| **HUD de Cartas e Vida** | **EQUIVALENTE** | 5 cartas giratórias a 24 FPS, badges 1-9 | Sprites originais de Studio MDHR | Oculta máscaras nativas sem suprimir orbe de Soul. Restaura em pausa/saída. |
+| **HUD de Cartas e Vida** | **EQUIVALENTE** | 5 cartas giratórias a 24 FPS, interpolação suave de consumo (Lerp 10f), slide-in Y_DIFF 30px, pulso dourado em Super pronto, badges 1-9 com salto elástico 2.0x -> 1.0x | Sprites originais de Studio MDHR, preenchimento e consumo contínuos sem cortes bruscos | Oculta máscaras nativas sem suprimir orbe de Soul. Restaura em pausa/saída. |
 | **Economia, NPCs e Saves** | **ADAPTAÇÃO NECESSÁRIA** | Não aplicável (Cuphead não possui Hallownest) | 100% nativo de Hollow Knight | Saves, Bancos, Shade, Geo, Grubs e Diálogos preservados intocados. |
 
 ---

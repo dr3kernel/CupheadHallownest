@@ -1,0 +1,28 @@
+{
+  "release": "PROJECT ORIGIN \u2014 GRAND FINALE: DEFINITIVE RELEASE",
+  "timestamp": "2026-11-27T19:00:00Z",
+  "baseline_commit": "a357a7f1ff09aa95c1f35715adf3475622c3e00c",
+  "dll_sha256": "BCF9BF9E5537B43A6F1153EA214C44A7E283F7903BEA55118E33EA379465A677",
+  "installed_path": "C:\\Users\\andre\\Games\\CupheadHallownest-Test\\BepInEx\\plugins\\CupheadHallownest\\CupheadHallownest.dll",
+  "total_tests_passed": 88,
+  "total_tests_failed": 0,
+  "suites": [
+    "OriginWeaponFidelity (88 passed, 0 failed)",
+    "AthenaRules (passed)",
+    "OriginPresentation (passed)",
+    "test_athena_verification.py (20 tests passed)",
+    "test_athena_isolation.py (3 tests passed)"
+  ],
+  "subsystems_homologated": {
+    "physics_and_movement": "EQUIVALENT",
+    "hard_landing_and_sphere_break": "EQUIVALENT",
+    "save_load_progress_recovery": "EQUIVALENT",
+    "bench_rest_integration": "EQUIVALENT",
+    "arsenal_nine_weapons_1to1_scale": "EQUIVALENT",
+    "arsenal_nine_ex_attacks": "EQUIVALENT",
+    "super_arts_three": "EQUIVALENT",
+    "charms_seven": "EQUIVALENT",
+    "hud_cards_and_hp_badges": "EQUIVALENT",
+    "audio_suppression_and_pitch": "EQUIVALENT"
+  }
+}

@@ -39,6 +39,7 @@ namespace HutongGames.PlayMaker
         public FsmFloat FindFsmFloat(string name) => FloatVariables.FirstOrDefault(v => v.Name == name);
         public FsmInt FindFsmInt(string name) => IntVariables.FirstOrDefault(v => v.Name == name);
         public FsmBool FindFsmBool(string name) => BoolVariables.FirstOrDefault(v => v.Name == name);
+        public FsmBool GetFsmBool(string name) => FindFsmBool(name) ?? new FsmBool(name);
     }
     public sealed class FsmFloat
     {
