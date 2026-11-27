@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Presentation/**" />
+    <Compile Remove="WeaponFidelity/**" />
     <Compile Include="../src/MuzzleRules.cs" Link="MuzzleRules.cs" />
     <Compile Include="../src/ImpactHistory.cs" Link="ImpactHistory.cs" />
     <Compile Include="../src/OwnedHitScope.cs" Link="OwnedHitScope.cs" />
