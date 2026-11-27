@@ -556,11 +556,13 @@ namespace CupheadHallownest
 
         internal Vector2 TurretHoverOffset => TurretAnchored ? TurretHover(Time.time - born) : Vector2.zero;
 
+        internal Vector2 TurretPosition => TurretAnchored ? turretBasePos + TurretHoverOffset : (Vector2)transform.position;
+
         internal void LaunchTurret(Vector2 heading)
         {
             if (!TurretAnchored || done) return;
-            Vector2 offset = TurretHover(Time.time - born);
-            transform.position = new Vector3(turretBasePos.x + offset.x, turretBasePos.y + offset.y, transform.position.z);
+            Vector2 pos = TurretPosition;
+            transform.position = new Vector3(pos.x, pos.y, transform.position.z);
             ResetPresentation(transform.position);
             homing = true;
             damage = BallisticRules.TurretParryDamage;
@@ -577,9 +579,7 @@ namespace CupheadHallownest
         private void TickTurret()
         {
             int projectileId = contact.ProjectileId;
-            float age = Time.time - born;
-            Vector2 hover = TurretHover(age);
-            Vector2 start = turretBasePos + hover;
+            Vector2 start = TurretPosition;
             HitArea(start, start, radius, enemiesOnly: true);
             if (!IsCurrent(projectileId) || Time.time < nextTurretShot) return;
             nextTurretShot = Time.time + BallisticRules.TurretCadenceSeconds;

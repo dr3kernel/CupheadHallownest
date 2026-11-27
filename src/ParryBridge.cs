@@ -494,7 +494,7 @@ namespace CupheadHallownest
                 Turret = turret,
                 Kind = ParryTargetKind.Turret,
                 Reach = turretReach,
-                ContactPoint = turret.transform.position
+                ContactPoint = turret.TurretPosition
             };
         }
 

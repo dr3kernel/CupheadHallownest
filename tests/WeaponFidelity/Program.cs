@@ -112,6 +112,7 @@ namespace CupheadHallownest
             Run("Twist-Up EX enforces global 37 damage ceiling across multiple targets", CycloneGlobalCeiling);
             Run("Chaser executes 0.50s aim lock cadence ramp with instantaneous release reset", ChaserLockCadenceRamp);
             Run("P. Turret executes authentic 37x35 px hover oscillation in frequency, amplitude and phase", TurretHoverOscillation);
+            Run("P. Turret parry detects contact at horizontal and vertical extremes and rejects anchor mismatch", TurretParryOscillationContact);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -1720,6 +1721,73 @@ namespace CupheadHallownest
             float expectedY = BallisticRules.TurretHoverOffsetY(0.54f, scale);
             Near(hover.x, expectedX, "active turret hover X offset");
             Near(hover.y, expectedY, "active turret hover Y offset");
+        }
+        private static void TurretParryOscillationContact()
+        {
+            var m = Fixture("Crackshot");
+            m.Weapons.TriggerEXShot(m.Hero);
+            var turret = m.Pool.Active.Single();
+
+            // Advance past deployment (0.50s) to anchor the turret
+            for (int i = 0; i < 25; i++) Step(m, 0.02f);
+            Check(turret.CanParryTurret(m.Hero), "turret must be anchored");
+
+            Vector2 basePos = turret.transform.position;
+
+            // 1. HORIZONTAL EXTREME:
+            // Quarter cycle: t = (PI / 2) / 0.9 = 1.745329f.
+            // num = PI / 2. cos(PI/2 + PI/2) = -1. (-1)*(-sign)*37 = +37 px.
+            // In HK units: dx = +37 / 55 ~= +0.672727f. dy = sin(PI) = 0.
+            float tQuarter = (float)(Math.PI * 0.5 / 0.9);
+            Time.time = Time.fixedTime = tQuarter;
+
+            Vector2 realPosH = turret.TurretPosition;
+            float expectedDx = 37f / 55f;
+            Near(realPosH.x - basePos.x, expectedDx, "horizontal extreme matches 37px amplitude");
+            Near(realPosH.y - basePos.y, 0f, "vertical offset at quarter cycle is 0");
+
+            // Probe at real oscillated position: MUST HIT
+            float tightReachSq = 0.20f * 0.20f;
+            var hitH = m.Pool.FindParryTurret(m.Hero, realPosH, tightReachSq);
+            Check(hitH == turret, "Parry detection must succeed when hero probe is at the real horizontal extreme");
+
+            // Probe at static anchor: MUST BE REJECTED (0.50 reach falls short of 0.6727 distance)
+            float anchorReachSq = 0.50f * 0.50f;
+            var rejectAnchorH = m.Pool.FindParryTurret(m.Hero, basePos, anchorReachSq);
+            Check(rejectAnchorH == null, "Parry detection must reject probe at static anchor when turret has oscillated horizontally beyond reach");
+
+            // Probe outside real position: MUST BE REJECTED
+            var rejectOutsideH = m.Pool.FindParryTurret(m.Hero, realPosH + Vector2.right * 0.50f, tightReachSq);
+            Check(rejectOutsideH == null, "Parry detection must reject probe outside the real horizontal position");
+
+            // 2. VERTICAL EXTREME:
+            // Eighth cycle: t = (PI / 4) / 0.9 = 0.8726646f.
+            // sin(2 * PI / 4) = sin(PI / 2) = 1. dy = +35 px.
+            // In HK units: dy = +35 / 55 ~= +0.636364f.
+            float tEighth = (float)(Math.PI * 0.25 / 0.9);
+            Time.time = Time.fixedTime = tEighth;
+
+            Vector2 realPosV = turret.TurretPosition;
+            float expectedDy = 35f / 55f;
+            Near(realPosV.y - basePos.y, expectedDy, "vertical extreme matches 35px amplitude");
+
+            // Probe at real vertical extreme: MUST HIT
+            var hitV = m.Pool.FindParryTurret(m.Hero, realPosV, tightReachSq);
+            Check(hitV == turret, "Parry detection must succeed when hero probe is at the real vertical extreme");
+
+            // Probe at static anchor: MUST BE REJECTED (0.40 reach falls short of 0.6364 distance)
+            float anchorVReachSq = 0.40f * 0.40f;
+            var rejectAnchorV = m.Pool.FindParryTurret(m.Hero, basePos, anchorVReachSq);
+            Check(rejectAnchorV == null, "Parry detection must reject probe at static anchor when turret has oscillated vertically beyond reach");
+
+            // Probe outside real position: MUST BE REJECTED
+            var rejectOutsideV = m.Pool.FindParryTurret(m.Hero, realPosV + Vector2.up * 0.50f, tightReachSq);
+            Check(rejectOutsideV == null, "Parry detection must reject probe outside the real vertical position");
+
+            // 3. LAUNCH FROM REAL POSITION:
+            turret.LaunchTurret(Vector2.right);
+            Near(turret.transform.position.y, realPosV.y, "turret launch origin matches instantaneous vertical oscillation");
+            Near(turret.transform.position.x, realPosV.x, "turret launch origin matches instantaneous horizontal oscillation");
         }
     }
 }

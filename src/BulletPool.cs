@@ -65,7 +65,7 @@ namespace CupheadHallownest
             foreach (var bullet in active)
             {
                 if (bullet == null || !bullet.CanParryTurret(hero)) continue;
-                Vector2 point = bullet.transform.position;
+                Vector2 point = bullet.TurretPosition;
                 float distanceSquared = (point - center).sqrMagnitude;
                 if (distanceSquared >= maxDistanceSquared || !CupheadCombatSystem.HasLineOfSight(center, point)) continue;
                 closest = bullet;

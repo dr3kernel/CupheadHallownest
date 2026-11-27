@@ -357,6 +357,20 @@ namespace CupheadHallownest
         {
             foreach (var bullet in Active) bullet.ReleaseOrbit(owner);
         }
+        internal CupheadBullet FindParryTurret(HeroController hero, Vector2 center, float maxDistanceSquared)
+        {
+            CupheadBullet closest = null;
+            foreach (var bullet in Active)
+            {
+                if (bullet == null || !bullet.CanParryTurret(hero)) continue;
+                Vector2 point = bullet.TurretPosition;
+                float distanceSquared = (point - center).sqrMagnitude;
+                if (distanceSquared >= maxDistanceSquared || !CupheadCombatSystem.HasLineOfSight(center, point)) continue;
+                closest = bullet;
+                maxDistanceSquared = distanceSquared;
+            }
+            return closest;
+        }
     }
 
     internal static class FixtureCombat
