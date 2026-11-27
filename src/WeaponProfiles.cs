@@ -48,6 +48,9 @@ namespace CupheadHallownest
         internal const float ChaserSpeedVariationPixels = 100f;
         internal const float ChaserOrbitPixels = 100f;
         internal const float ChaserOrbitEnterSeconds = 0.75f;
+        internal const float ChaserCadenceSeconds = .15f;
+        internal const float ChaserLockedCadenceSeconds = .15f;
+        internal const float ChaserLockedAccelerationSeconds = 0.50f;
         internal const int LobberGroundBounces = 2;
         internal const float LobberBounceRatio = 1.3f;
         internal const float LobberGravity = 3600f;
@@ -77,6 +80,9 @@ namespace CupheadHallownest
         internal const int TurretBodyDamage = 12;
         internal const int TurretParryDamage = 14;
         internal const float TurretProjectileSpeed = 2000f;
+        internal const float TurretHoverWidthPixels = 37f;
+        internal const float TurretHoverHeightPixels = 35f;
+        internal const float TurretHoverSpeed = 0.9f;
         internal const float ChargeExRadiusPixels = 300f;
         internal const float ChargeExOffsetPixels = 125f;
         internal const float ConvergeFanDegrees = 25f;

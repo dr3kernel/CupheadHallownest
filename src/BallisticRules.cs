@@ -141,6 +141,30 @@ namespace CupheadHallownest
             Math.Abs(shotY) < 0.025f && hitDistance <= 0.005f && Math.Abs(surfaceDx) <= 0.002f &&
             surfaceDy > 0f && surfaceDy >= radius - 0.075f && surfaceDy <= radius + 0.005f;
 
+        internal static float ChaserLockRatio(float currentRatio, bool locked, float dt, float accelerationTime = WeaponProfiles.ChaserLockedAccelerationSeconds)
+        {
+            if (!locked) return 0f;
+            return accelerationTime > 0f ? Math.Min(1f, currentRatio + dt / accelerationTime) : 1f;
+        }
+
+        internal static float ChaserCadence(float lockRatio, float minCadence = WeaponProfiles.ChaserLockedCadenceSeconds, float maxCadence = WeaponProfiles.ChaserCadenceSeconds)
+        {
+            float t = 1f - Math.Max(0f, Math.Min(1f, lockRatio));
+            return minCadence + (maxCadence - minCadence) * t;
+        }
+
+        internal static float TurretHoverOffsetX(float lifetime, float facingX, float motionScale)
+        {
+            float num = lifetime * WeaponProfiles.TurretHoverSpeed;
+            float sign = facingX >= 0f ? 1f : -1f;
+            return (float)Math.Cos(num + Math.PI * 0.5) * WeaponProfiles.TurretHoverWidthPixels * (-sign) * motionScale;
+        }
+
+        internal static float TurretHoverOffsetY(float lifetime, float motionScale)
+        {
+            float num = lifetime * WeaponProfiles.TurretHoverSpeed;
+            return (float)Math.Sin(num * 2.0) * WeaponProfiles.TurretHoverHeightPixels * motionScale;
+        }
     }
 
     // Distance-based recurring hits apply only to enemy bodies. Keep data with the pooled projectile.
@@ -198,7 +222,8 @@ namespace CupheadHallownest
         }
     }
 
-    // Cyclone's cumulative damage is tracked independently for each target.
+    // One purgeable ledger per pooled Cyclone projectile. Targets have cadence,
+    // while the 37 total damage budget belongs globally to the projectile.
     internal sealed class CycloneHits
     {
         private struct Target
@@ -214,6 +239,7 @@ namespace CupheadHallownest
         private Target reserved;
         private int pendingDamage;
         internal int AcceptedDamage { get; private set; }
+        internal int Remaining => WeaponProfiles.CycloneMaxDamage - AcceptedDamage;
 
         internal void Clear()
         {
@@ -224,13 +250,15 @@ namespace CupheadHallownest
         internal bool TryReserve(int id, float time, out int damage)
         {
             damage = 0;
-            if (pending >= 0) return false;
+            if (pending >= 0 || AcceptedDamage >= WeaponProfiles.CycloneMaxDamage) return false;
             int index = 0;
             while (index < count && targets[index].Id != id) index++;
 
             var entry = index == count ? new Target { Id = id } : targets[index];
-            if (time < entry.NextHit || entry.Damage >= WeaponProfiles.CycloneMaxDamage) return false;
-            damage = Math.Min(WeaponProfiles.CyclonePulseDamage, WeaponProfiles.CycloneMaxDamage - entry.Damage);
+            if (time < entry.NextHit) return false;
+            int remainingBudget = WeaponProfiles.CycloneMaxDamage - AcceptedDamage;
+            damage = Math.Min(WeaponProfiles.CyclonePulseDamage, remainingBudget);
+            if (damage <= 0) return false;
             pendingDamage = damage;
             entry.Damage += damage;
             entry.NextHit = time + WeaponProfiles.CyclonePulseSeconds;

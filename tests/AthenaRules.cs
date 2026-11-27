@@ -362,8 +362,8 @@ static partial class AthenaRules
                 throw new InvalidOperationException("Cyclone must only apply once within an interval");
             cycloneTotal += amount;
         }
-        Require(cycloneTotal == 37 && !AcceptCyclone(cyclone, 7, 2f, out _) && AcceptCyclone(cyclone, 8, 2f, out _),
-            "Cyclone caps repeated damage independently for each target");
+        Require(cycloneTotal == 37 && !AcceptCyclone(cyclone, 7, 2f, out _) && !AcceptCyclone(cyclone, 8, 2f, out _),
+            "Cyclone caps total damage globally at 37 for the projectile");
 
         TestIdleAnimationTimeline();
     }

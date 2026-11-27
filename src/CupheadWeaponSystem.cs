@@ -20,7 +20,7 @@ namespace CupheadHallownest
         private static readonly string[] WeaponNames = Enum.GetNames(typeof(Weapon));
         internal Weapon CurrentWeapon => weapon;
         private WeaponProfile Profile => WeaponProfiles.At((int)weapon);
-        internal float CurrentCadence => Profile.Cadence;
+        internal float CurrentCadence => weapon == Weapon.Chaser ? BallisticRules.ChaserCadence(chaserLockRatio) : Profile.Cadence;
         internal bool Shooting => Time.time - lastHeld < .18f || Time.time - lastShot < CurrentCadence + .05f;
 
         private bool charging, chargeRelease;
@@ -29,6 +29,8 @@ namespace CupheadHallownest
         private float convergeAngle = WeaponProfiles.ConvergeFanDegrees;
         private float lastConvergeTime;
         private bool convergeLocked;
+        private float chaserLockRatio;
+        private float lastChaserLockTime;
         private readonly CupheadBullet[] volley = new CupheadBullet[WeaponProfiles.At((int)Weapon.Spread).EX.Count];
         private int volleyCount;
 
@@ -36,6 +38,8 @@ namespace CupheadHallownest
         {
             charging = chargeRelease = false;
             lastShot = lastHeld = lastHeldFrame = -100f;
+            chaserLockRatio = 0f;
+            lastChaserLockTime = Time.time;
             mod.Visual?.ResetEmission();
             CupheadAudioSystem.StopFiringLoop();
         }
@@ -53,6 +57,25 @@ namespace CupheadHallownest
             convergeAngle = WeaponProfiles.ConvergeFanDegrees;
             lastConvergeTime = Time.time;
             convergeLocked = false;
+        }
+
+        private void ResetChaserLock()
+        {
+            chaserLockRatio = 0f;
+            lastChaserLockTime = Time.time;
+        }
+
+        private void UpdateChaser()
+        {
+            if (weapon != Weapon.Chaser)
+            {
+                chaserLockRatio = 0f;
+                return;
+            }
+            float now = Time.time;
+            float dt = Mathf.Max(0f, now - lastChaserLockTime);
+            lastChaserLockTime = now;
+            chaserLockRatio = BallisticRules.ChaserLockRatio(chaserLockRatio, mod.IsAimLocked, dt);
         }
 
         private void UpdateConverge()
@@ -76,6 +99,7 @@ namespace CupheadHallownest
             }
             nextShot = 0f;
             ResetConverge();
+            ResetChaserLock();
             string name = WeaponNames[(int)weapon];
             CupheadAudioSystem.Play("sfx_player_weapon_swap");
             mod.UI?.ShowNotification("WEAPON: " + name.ToUpperInvariant());
@@ -94,6 +118,7 @@ namespace CupheadHallownest
             }
 
             UpdateConverge();
+            UpdateChaser();
             var shot = Profile.Basic;
             if (Time.time < nextShot || !mod.Pool.HasCapacity(shot.Count)) return;
             bool fullCharge = weapon == Weapon.Charge && chargeDuration >= WeaponProfiles.ChargeFullSeconds;
@@ -322,6 +347,7 @@ namespace CupheadHallownest
             }
 
             UpdateConverge();
+            UpdateChaser();
             if (weapon == Weapon.Charge)
             {
                 if (isHeld)

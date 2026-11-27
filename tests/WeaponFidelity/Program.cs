@@ -109,6 +109,9 @@ namespace CupheadHallownest
             Run("two colliders dispatch independently per projectile without bypassing immunity", Immunity);
             Run("Crackshot turret fires independently and Parry changes its role", Turret);
             Run("P. Turret contact deals twelve once and launch targets an enemy", TurretBody);
+            Run("Twist-Up EX enforces global 37 damage ceiling across multiple targets", CycloneGlobalCeiling);
+            Run("Chaser executes 0.50s aim lock cadence ramp with instantaneous release reset", ChaserLockCadenceRamp);
+            Run("P. Turret executes authentic 37x35 px hover oscillation in frequency, amplitude and phase", TurretHoverOscillation);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -1650,6 +1653,73 @@ namespace CupheadHallownest
             Step(m, .02f);
             Check(FixtureCombat.Hits.Select(hit => hit.Damage).SequenceEqual(new[] { 4, 4 }),
                 "two regular shots do not share contact history");
+        }
+        private static void CycloneGlobalCeiling()
+        {
+            var m = Fixture("TwistUp");
+            var targetA = Target(1, 2);
+            var targetB = Target(2, 2);
+            m.MotionScale = .002f;
+            Physics2D.Cast = (at, radius, direction, max) => new[] { Sample(targetA, 0), Sample(targetB, 0) };
+            m.Weapons.TriggerEXShot(m.Hero);
+            for (int i = 0; i < 78; i++) Step(m, .02f);
+            int totalDamage = FixtureCombat.Hits.Sum(h => h.Damage);
+            Check(totalDamage == 37, $"global damage ceiling must be exactly 37 across all targets, observed {totalDamage}");
+            Check(FixtureCombat.Hits.Count > 1, "both targets should participate in shared damage");
+            Check(m.Pool.Active.Count == 0, "projectile must despawn upon exhausting global 37 budget");
+        }
+
+        private static void ChaserLockCadenceRamp()
+        {
+            Near(BallisticRules.ChaserLockRatio(0f, true, 0.25f, 0.50f), 0.50f, "lock ratio at half ramp");
+            Near(BallisticRules.ChaserLockRatio(0.50f, true, 0.30f, 0.50f), 1.00f, "lock ratio clamped at 1.0");
+            Near(BallisticRules.ChaserLockRatio(0.80f, false, 0.05f, 0.50f), 0.00f, "unlocked ratio resets immediately");
+            Near(BallisticRules.ChaserCadence(0f), 0.15f, "unlocked cadence matches 0.15s");
+            Near(BallisticRules.ChaserCadence(0.50f), 0.15f, "mid-ramp cadence matches 0.15s");
+            Near(BallisticRules.ChaserCadence(1f), 0.15f, "locked cadence matches 0.15s");
+
+            var m = Fixture("Chaser");
+            Input.Held.Add(KeyCode.LeftShift);
+            m.Inputs.PollInput();
+            Check(m.IsAimLocked, "aim lock active via Input");
+            for (int i = 0; i < 25; i++) Step(m, 0.02f);
+            Near(m.Weapons.CurrentCadence, 0.15f, "weapon system cadence under lock");
+            Input.Held.Remove(KeyCode.LeftShift);
+            m.Inputs.PollInput();
+            Check(!m.IsAimLocked, "aim lock released via Input");
+            Step(m, 0.02f);
+            Near(m.Weapons.CurrentCadence, 0.15f, "weapon system cadence on release");
+        }
+
+        private static void TurretHoverOscillation()
+        {
+            float scale = 1f / 55f;
+            Near(BallisticRules.TurretHoverOffsetX(0f, 1f, scale), 0f, "turret hover X start at 0");
+            Near(BallisticRules.TurretHoverOffsetY(0f, scale), 0f, "turret hover Y start at 0");
+
+            // At quarter cycle t = (PI/2)/0.9: cos(PI/2 + PI/2) = -1. For facingRight (sign=1): (-1)*(-1)*37*scale = +37*scale
+            float tQuarter = (float)(Math.PI * 0.5 / 0.9);
+            Near(BallisticRules.TurretHoverOffsetX(tQuarter, 1f, scale), 37f * scale, "turret hover X amplitude facing right");
+            Near(BallisticRules.TurretHoverOffsetX(tQuarter, -1f, scale), -37f * scale, "turret hover X amplitude facing left");
+            Near(BallisticRules.TurretHoverOffsetY(tQuarter, scale), 0f, "turret hover Y at quarter cycle is 0");
+
+            // At eighth cycle t = (PI/4)/0.9: sin(2 * PI/4) = sin(PI/2) = 1. Y = 35*scale
+            float tEighth = (float)(Math.PI * 0.25 / 0.9);
+            Near(BallisticRules.TurretHoverOffsetY(tEighth, scale), 35f * scale, "turret hover Y amplitude");
+
+            // Verify active bullet integration
+            var m = Fixture("Crackshot");
+            var nearby = Target(1, 7f);
+            Physics2D.Overlap = (at, r) => ((Vector2)nearby.transform.position - at).magnitude <= r ? new[] { nearby } : null;
+            m.Weapons.TriggerEXShot(m.Hero);
+            var turret = m.Pool.Active.Single();
+            for (int i = 0; i < 27; i++) Step(m, 0.02f);
+            Check(turret.CanParryTurret(m.Hero), "turret is anchored");
+            Vector2 hover = turret.TurretHoverOffset;
+            float expectedX = BallisticRules.TurretHoverOffsetX(0.54f, 1f, scale);
+            float expectedY = BallisticRules.TurretHoverOffsetY(0.54f, scale);
+            Near(hover.x, expectedX, "active turret hover X offset");
+            Near(hover.y, expectedY, "active turret hover Y offset");
         }
     }
 }
