@@ -18,7 +18,10 @@ namespace CupheadHallownest
             typeof(CupheadSuperSystem).GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic);
         private static readonly FieldInfo PoseState = typeof(CupheadAnimationSystem)
             .GetField("state", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly FieldInfo ReplacementField = typeof(CupheadAnimationSystem)
+            .GetField("replacement", BindingFlags.Instance | BindingFlags.NonPublic);
         private static bool StateIs(ModEntry m, string pose) => (string)PoseState.GetValue(m.Visual) == pose;
+        private static Sprite CurrentSprite(ModEntry m) => ((SpriteRenderer)ReplacementField.GetValue(m.Visual))?.sprite;
         private static int passed, failed;
 
         private static int Main(string[] args)
@@ -115,6 +118,7 @@ namespace CupheadHallownest
             Run("P. Turret parry detects contact at horizontal and vertical extremes and rejects anchor mismatch", TurretParryOscillationContact);
             Run("aerial somersault sphere jump pose is preserved across all 8 shooting angles in midair", AerialSomersaultShootingAngles);
             Run("native hero audio suppression prevents dual playback on dash and hurt", NativeHeroAudioSuppression);
+            Run("grounded consecutive shots actively cycle finger firing animation and restart recoil frames on cadence", GroundedConsecutiveShootingFingerCycle);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -1839,6 +1843,70 @@ namespace CupheadHallownest
             // JUMP should be intercepted (TryPlayVariation plays cuphead sfx and returns false if played)
             bool jumpAllowed = (bool)prefix.Invoke(null, new object[] { audioCtrl, GlobalEnums.HeroSounds.JUMP });
             Check(!jumpAllowed, "native JUMP sound must be intercepted by Cuphead jump audio");
+        }
+
+        private static void GroundedConsecutiveShootingFingerCycle()
+        {
+            var m = Fixture();
+            m.Hero.cState.onGround = true;
+
+            // Shot 1: Standing forward emission starts at frame 0
+            bool shot1 = m.Visual.TryPrepareEmission(Vector2.right, out _, out _);
+            Check(shot1, "first emission must succeed");
+            Check(StateIs(m, "shoot_forward_fire"), "state must be shoot_forward_fire on first emission");
+            var spr1 = CurrentSprite(m);
+            Check(spr1 != null && spr1.name == "shoot_forward_fire:0",
+                $"first emission must start on frame 0 (was {spr1?.name})");
+
+            // Advance time past frame 0 into recoil frame (index 1)
+            Time.time += 0.05f;
+            Time.deltaTime = 0.05f;
+            Time.frameCount++;
+            m.Visual.Tick();
+            Check(StateIs(m, "shoot_forward_fire"), "state must remain shoot_forward_fire during active recoil");
+            var spr2 = CurrentSprite(m);
+            Check(spr2 != null && spr2.name == "shoot_forward_fire:1",
+                $"recoil frame must be shoot_forward_fire:1 (was {spr2?.name})");
+
+            // Advance time past recoil into settle frame (index 2)
+            Time.time += 0.05f;
+            Time.deltaTime = 0.05f;
+            Time.frameCount++;
+            m.Visual.Tick();
+            var spr3 = CurrentSprite(m);
+            Check(spr3 != null && spr3.name == "shoot_forward_fire:2",
+                $"settle frame must be shoot_forward_fire:2 (was {spr3?.name})");
+
+            // Shot 2: Consecutive emission must immediately restart from frame 0
+            Time.time += 0.02f;
+            Time.deltaTime = 0.02f;
+            Time.frameCount++;
+            bool shot2 = m.Visual.TryPrepareEmission(Vector2.right, out _, out _);
+            Check(shot2, "consecutive emission must succeed");
+            Check(StateIs(m, "shoot_forward_fire"), "state must remain shoot_forward_fire on consecutive emission");
+            var spr4 = CurrentSprite(m);
+            Check(spr4 != null && spr4.name == "shoot_forward_fire:0",
+                $"consecutive emission must actively restart from frame 0 (was {spr4?.name})");
+
+            // Ducking emission test
+            m.Hero.vertical_input = -1f;
+            bool duckShot1 = m.Visual.TryPrepareEmission(Vector2.right, out _, out _);
+            Check(duckShot1, "ducking emission must succeed");
+            Check(StateIs(m, "duck_shooting_fire"), "state must be duck_shooting_fire");
+            var duckSpr1 = CurrentSprite(m);
+            Check(duckSpr1 != null && duckSpr1.name == "duck_shooting_fire:0",
+                $"ducking emission must start on frame 0 (was {duckSpr1?.name})");
+
+            // Consecutive ducking shot must also restart from frame 0
+            Time.time += 0.06f;
+            Time.deltaTime = 0.06f;
+            Time.frameCount++;
+            m.Visual.Tick();
+            bool duckShot2 = m.Visual.TryPrepareEmission(Vector2.right, out _, out _);
+            Check(duckShot2, "consecutive ducking emission must succeed");
+            var duckSpr2 = CurrentSprite(m);
+            Check(duckSpr2 != null && duckSpr2.name == "duck_shooting_fire:0",
+                $"consecutive ducking emission must restart from frame 0 (was {duckSpr2?.name})");
         }
     }
 }

@@ -229,7 +229,7 @@ namespace CupheadHallownest
             if (!parryOwnsPose && s.onGround)
             {
                 bool isPoseChange = state != firePose.Clip;
-                SetState(firePose.Clip, firePose.Running, isPoseChange && !firePose.Running);
+                SetState(firePose.Clip, firePose.Running, !firePose.Running || isPoseChange);
             }
             var firingClip = parryOwnsPose || !s.onGround ? mod.Animations.Get(firePose.Clip) : clip;
             int index = firePose.Running ? firingClip.SampleIndex(elapsed) : firePose.EmissionIndex;
@@ -238,7 +238,7 @@ namespace CupheadHallownest
 
             emissionFrame = Time.frameCount;
             float cadence = mod.Weapons?.CurrentCadence ?? 0.15f;
-            fireUntil = Time.time + (firePose.Running ? Mathf.Max(cadence + 0.05f, 0.15f) : firingClip.Duration);
+            fireUntil = Time.time + (firePose.Running ? Mathf.Max(cadence + 0.05f, 0.15f) : Mathf.Max(firingClip.Duration, cadence));
             fireDirection = heading;
             if (!parryOwnsPose && s.onGround) PresentFrame(sprite);
             UpdateTransformAndVisibility(s, heading);
@@ -303,7 +303,16 @@ namespace CupheadHallownest
 
             if (!paused && clip != null && (state == "idle" || emissionFrame != Time.frameCount || state == "parry" || !s.onGround))
             {
-                elapsed += Mathf.Max(0f, Time.deltaTime);
+                float animSpeed = 1f;
+                if (state != null && state.EndsWith("_fire", StringComparison.Ordinal) && clip.Duration > 0f)
+                {
+                    float currentCadence = mod.Weapons?.CurrentCadence ?? 0.15f;
+                    if (currentCadence > 0.01f && currentCadence < clip.Duration)
+                    {
+                        animSpeed = clip.Duration / currentCadence;
+                    }
+                }
+                elapsed += Mathf.Max(0f, Time.deltaTime * animSpeed);
                 if (loop) elapsed = Mathf.Repeat(elapsed, clip.Duration);
                 else elapsed = Mathf.Min(elapsed, clip.Duration);
             }
@@ -321,7 +330,7 @@ namespace CupheadHallownest
             }
 
             UpdateMoving();
-            bool firingPose = !paused && Time.time < fireUntil && (mod.Shooting || emissionFrame == Time.frameCount) &&
+            bool firingPose = !paused && Time.time < fireUntil &&
                               !s.transitioning && !s.dead && !s.hazardDeath;
             bool shooting = mod.Shooting || firingPose;
             Vector2 direction = firingPose ? fireDirection : ModEntry.Aim(hero);
@@ -422,7 +431,24 @@ namespace CupheadHallownest
             }
             else if (s.onGround && firingPose && !s.transitioning)
             {
-                SetState(firePose.Clip, firePose.Running);
+                if (firePose.Running)
+                {
+                    SetState(firePose.Clip, true);
+                }
+                else if (elapsed < clip.Duration)
+                {
+                    SetState(firePose.Clip, false);
+                }
+                else if (crouching)
+                {
+                    if (mod.Shooting) SetState("duck_shooting_hold", true);
+                    else SetState("duck_idle", true);
+                }
+                else
+                {
+                    if (mod.Shooting) SetState("shoot_" + suffix + "_hold", true);
+                    else SetState("idle", true);
+                }
             }
             else if (airPose != null)
             {

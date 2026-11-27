@@ -5,7 +5,7 @@
 **Branch de Destino:** `feat/origin-absolute-fidelity-runtime`  
 **Autoridade de Referência:** Cuphead v1.3.4 (The Delicious Last Course) — `Cuphead_Data\Managed\Assembly-CSharp.dll`  
 **Status da Suíte de Testes:** 84 testes aprovados (82 existentes + 2 regressões adicionadas, 0 falhas)  
-**DLL de Produção (SHA-256):** `AAFDC0919B326BE0085B9252987F0C07E6CA17647992917E53ADCB9D8E193F67`
+**DLL de Produção (SHA-256):** `487F58FAAFEC7F0772D20E104245F3FDC6B2FA86CBD33855868C6571EF6DFA7B`
 
 ---
 

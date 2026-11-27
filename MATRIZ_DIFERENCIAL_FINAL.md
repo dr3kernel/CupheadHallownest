@@ -4,8 +4,8 @@
 **Baseline Obrigatória:** `fea955e4300e0968496028554bd63e0edd91c1b1`  
 **Branch:** `feat/origin-absolute-fidelity-runtime`  
 **Referência Comparativa:** Instalação Legítima de Cuphead v1.3.4 Windows (The Delicious Last Course)  
-**DLL de Produção (SHA-256):** `AAFDC0919B326BE0085B9252987F0C07E6CA17647992917E53ADCB9D8E193F67`  
-**Status dos Testes:** 84 testes aprovados (82 baseline + 2 novas regressões, 0 falhas)
+**DLL de Produção (SHA-256):** `487F58FAAFEC7F0772D20E104245F3FDC6B2FA86CBD33855868C6571EF6DFA7B`  
+**Status dos Testes:** 85 testes aprovados (82 baseline + 3 novas regressões, 0 falhas)
 
 ---
 
