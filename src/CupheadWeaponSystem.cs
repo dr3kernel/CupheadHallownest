@@ -31,8 +31,10 @@ namespace CupheadHallownest
         private bool convergeLocked;
         private float chaserLockRatio;
         private float lastChaserLockTime;
-        private readonly CupheadBullet[] volley = new CupheadBullet[WeaponProfiles.At((int)Weapon.Spread).EX.Count];
+        private readonly (CupheadBullet Bullet, int ProjectileId)[] volley =
+            new (CupheadBullet, int)[WeaponProfiles.At((int)Weapon.Spread).EX.Count];
         private int volleyCount;
+        private bool launchingVolley;
 
         internal void Suspend()
         {
@@ -110,7 +112,7 @@ namespace CupheadHallownest
 
         private void TryShoot(HeroController hero, bool continuous)
         {
-            if (mod.Parry?.IsFrozen == true || (weapon == Weapon.Charge && !chargeRelease)) return;
+            if (launchingVolley || mod.Parry?.IsFrozen == true || (weapon == Weapon.Charge && !chargeRelease)) return;
             if (!CanShoot(hero))
             {
                 chargeRelease = false;
@@ -164,7 +166,8 @@ namespace CupheadHallownest
 
         internal void TriggerEXShot(HeroController h)
         {
-            if (!CanShoot(h, requireNativeAttack: false) || mod.Inputs == null || !mod.Inputs.IsInputAllowed() || mod.Super == null) return;
+            if (launchingVolley || !CanShoot(h, requireNativeAttack: false) || mod.Inputs == null ||
+                !mod.Inputs.IsInputAllowed() || mod.Super == null) return;
 
             var collider = mod.Host.BodyCollider;
             var shot = Profile.EX;
@@ -204,31 +207,47 @@ namespace CupheadHallownest
         private bool LaunchVolley(HeroController hero, Vector3 origin, Vector2 aim, Collider2D wall,
                                   ShotProfile shot, bool ex, bool fullCharge)
         {
-            if (volleyCount != 0) return false;
+            var pool = mod.Pool;
+            var selected = weapon;
             bool committed = false;
+            launchingVolley = true;
             try
             {
                 for (int lane = 0; lane < shot.Count; lane++)
+                {
                     if (!SpawnLane(hero, origin, aim, wall, shot, ex, fullCharge, lane)) return false;
+                    if (weapon != selected || mod.Pool != pool) return false;
+                }
+                for (int i = 0; i < volleyCount; i++)
+                    if (!volley[i].Bullet.IsCurrent(volley[i].ProjectileId)) return false;
 
                 if (ex && !mod.Super.ConsumeEXCard()) return false;
                 committed = true;
                 if (ex && weapon == Weapon.Chaser)
                 {
                     // A failed volley leaves the previous orbit and the card intact.
-                    mod.Pool.ReleaseChaserOrbit(hero);
-                    for (int i = 0; i < volleyCount; i++) volley[i].ArmOrbit(hero);
+                    pool.ReleaseChaserOrbit(hero);
+                    for (int i = 0; i < volleyCount; i++) volley[i].Bullet.ArmOrbit(hero);
                 }
                 return true;
             }
             finally
             {
-                for (int i = 0; i < volleyCount; i++)
+                try
                 {
-                    if (!committed) mod.Pool.Despawn(volley[i]);
-                    volley[i] = null;
+                    if (!committed)
+                        for (int i = 0; i < volleyCount; i++)
+                        {
+                            var shotRental = volley[i];
+                            if (shotRental.Bullet.IsCurrent(shotRental.ProjectileId)) pool.Despawn(shotRental.Bullet);
+                        }
                 }
-                volleyCount = 0;
+                finally
+                {
+                    Array.Clear(volley, 0, volleyCount);
+                    volleyCount = 0;
+                    launchingVolley = false;
+                }
                 if (!committed) mod.Visual?.ResetEmission();
             }
         }
@@ -299,7 +318,7 @@ namespace CupheadHallownest
             var bullet = CupheadBullet.SpawnPooled(mod, hero, origin, aim, damage, speed, range, homing, art,
                 ex, optionA, optionB, wall, deferOrbit: ex && weapon == Weapon.Chaser);
             if (bullet == null) return false;
-            volley[volleyCount++] = bullet;
+            volley[volleyCount++] = (bullet, bullet.ProjectileId);
             return true;
         }
 

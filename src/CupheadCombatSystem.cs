@@ -226,7 +226,8 @@ namespace CupheadHallownest
                 bool firstContact = true;
                 bool tracksPulse = health != null && (rebound != null || pulses != null || cyclone != null);
                 if (!tracksPulse && !history.TryRemember(identity)) return false;
-                int before = health != null ? health.hp : 0;
+                bool hasHealth = health != null;
+                int before = hasHealth ? health.hp : 0;
                 var charms = health != null && weaponDamage ? ModEntry.Instance?.Charms : null;
                 int remainder = 0;
                 var mod = ModEntry.Instance;
@@ -234,7 +235,8 @@ namespace CupheadHallownest
                 bool traceInvincible = manualTrace && health != null && health.IsInvincible;
                 string traceTarget = manualTrace ? targetComp.name : null;
 #if ATHENA_VERIFICATION
-                bool recordProjectile = health != null && contact.ProjectileWeapon != null;
+                string tracedWeapon = contact.ProjectileWeapon;
+                bool recordProjectile = hasHealth && tracedWeapon != null;
                 bool wasInvincible = recordProjectile && health.IsInvincible;
                 string hitName = recordProjectile ? health.name : null;
                 bool observeBreakable = breakable != null;
@@ -260,8 +262,16 @@ namespace CupheadHallownest
                         hit.DamageDealt = charms.WeaponDamage(hit.DamageDealt, out remainder);
                     using (new HitScope.Lease(targetComp, hit.Source, rapidProjectile && targetComp is HealthManager))
                     {
-                        if (responder != null) responder.Hit(hit);
-                        else health.Hit(hit);
+                        try
+                        {
+                            if (responder != null) responder.Hit(hit);
+                            else health.Hit(hit);
+                        }
+                        catch (Exception error) when (hasHealth && (health == null || health.hp < before))
+                        {
+                            // Native callbacks can fail after taking HP. Settle that hit once.
+                            UnityEngine.Debug.LogWarning($"[CupheadHallownest] Native callback failed after accepting damage: {error}");
+                        }
                     }
                 }
                 finally
@@ -277,19 +287,20 @@ namespace CupheadHallownest
                 }
                 if (tracksPulse) firstContact &= accepted;
 
-                if (health != null && health.hp < before)
+                int after = health != null ? health.hp : 0;
+                if (hasHealth && after < before)
                 {
                     if (charms?.HasWeaponPenalty == true) charms.CommitWeaponDamage(remainder);
-                    if (buildMeter) ModEntry.Instance?.Super?.AddMeter(BallisticRules.MeterForWeaponDamage(before, health.hp));
+                    if (buildMeter) mod?.Super?.AddMeter(BallisticRules.MeterForWeaponDamage(before, after));
                 }
                 if (manualTrace)
                 {
                     bool broken = breakable != null && BreakableIsBroken != null && BreakableIsBroken(breakable);
                     bool removed = col == null || !col.isActiveAndEnabled;
-                    mod.Log($"ORIGIN_CONTACT frame={Time.frameCount} projectile={contact.ProjectileId} target={identity} name={traceTarget} attack={hit.AttackType} hpBefore={before} hpAfter={(health != null ? health.hp : before)} invincibleBefore={traceInvincible} broken={broken} colliderRemoved={removed}");
+                    mod.Log($"ORIGIN_CONTACT frame={Time.frameCount} projectile={projectileId} target={identity} name={traceTarget} attack={hit.AttackType} hpBefore={before} hpAfter={after} invincibleBefore={traceInvincible} broken={broken} colliderRemoved={removed}");
                 }
 #if ATHENA_VERIFICATION
-                AthenaProbe.ObserveResponder(targetComp, hit.AttackType, before, health != null ? health.hp : before);
+                AthenaProbe.ObserveResponder(targetComp, hit.AttackType, before, after);
                 if (observeBreakable)
                 {
                     bool removed = col == null || !col.isActiveAndEnabled;
@@ -299,8 +310,8 @@ namespace CupheadHallownest
                         hit.AttackType, contact.HasNativeContract(), evidence, wasBroken, isBroken || removed);
                 }
                 if (recordProjectile)
-                    AthenaProbe.ObserveProjectileHit(contact.ProjectileWeapon, contact.ProjectileId, hitName, identity,
-                        hit.AttackType, before, health.hp, wasInvincible);
+                    AthenaProbe.ObserveProjectileHit(tracedWeapon, projectileId, hitName, identity,
+                        hit.AttackType, before, after, wasInvincible);
 #endif
                 return firstContact;
             }

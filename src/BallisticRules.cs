@@ -229,11 +229,12 @@ namespace CupheadHallownest
         private struct Target
         {
             internal int Id;
-            internal int Damage;
             internal float NextHit;
         }
 
-        private Target[] targets = new Target[4];
+        private const int MaxTargets = (WeaponProfiles.CycloneMaxDamage + WeaponProfiles.CyclonePulseDamage - 1) /
+            WeaponProfiles.CyclonePulseDamage;
+        private readonly Target[] targets = new Target[MaxTargets];
         private int count;
         private int pending = -1;
         private Target reserved;
@@ -250,17 +251,14 @@ namespace CupheadHallownest
         internal bool TryReserve(int id, float time, out int damage)
         {
             damage = 0;
-            if (pending >= 0 || AcceptedDamage >= WeaponProfiles.CycloneMaxDamage) return false;
+            if (pending >= 0 || Remaining <= 0) return false;
             int index = 0;
             while (index < count && targets[index].Id != id) index++;
 
             var entry = index == count ? new Target { Id = id } : targets[index];
             if (time < entry.NextHit) return false;
-            int remainingBudget = WeaponProfiles.CycloneMaxDamage - AcceptedDamage;
-            damage = Math.Min(WeaponProfiles.CyclonePulseDamage, remainingBudget);
-            if (damage <= 0) return false;
+            damage = Math.Min(WeaponProfiles.CyclonePulseDamage, Remaining);
             pendingDamage = damage;
-            entry.Damage += damage;
             entry.NextHit = time + WeaponProfiles.CyclonePulseSeconds;
             pending = index;
             reserved = entry;
@@ -272,7 +270,6 @@ namespace CupheadHallownest
             if (pending < 0) return;
             if (accepted)
             {
-                if (count == targets.Length && pending == count) Array.Resize(ref targets, targets.Length * 2);
                 AcceptedDamage += pendingDamage;
                 targets[pending] = reserved;
                 if (pending == count) count++;

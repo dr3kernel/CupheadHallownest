@@ -34,6 +34,7 @@ namespace CupheadHallownest
         private int lastHealth = 3;
         private float healthChangeTime = -100f;
         private string requestedAssetDirectory;
+        private string requestedAssetRoot;
         private bool loadAttempted;
         private string capacityLabel;
         private int lastCapacity;
@@ -168,16 +169,19 @@ namespace CupheadHallownest
         private void EnsureAssets()
         {
             string setting = mod.HudAssetDirectory.Value ?? "";
-            if (loadAttempted && string.Equals(setting, requestedAssetDirectory, StringComparison.Ordinal)) return;
+            string root = mod.AssetRoot;
+            if (loadAttempted && string.Equals(setting, requestedAssetDirectory, StringComparison.Ordinal) &&
+                string.Equals(root, requestedAssetRoot, StringComparison.Ordinal)) return;
 
             ReleaseAssets();
             requestedAssetDirectory = setting;
+            requestedAssetRoot = root;
             loadAttempted = true;
             try
             {
                 string directory = setting.Trim();
                 if (directory.Length == 0) directory = "hud";
-                if (!Path.IsPathRooted(directory)) directory = Path.Combine(mod.AssetRoot, directory);
+                if (!Path.IsPathRooted(directory)) directory = Path.Combine(root, directory);
                 if (!Directory.Exists(directory))
                 {
                     mod.Log("CH_HUD_WARNING: original HUD directory not found. Native indicators remain available.");
@@ -295,6 +299,7 @@ namespace CupheadHallownest
                 RestoreNativeHud();
                 return;
             }
+            EnsureAssets();
             bool showHealth = CanShowHealth(hero);
             if (!showHealth || !mod.SuppressNativeHUD.Value) RestoreNativeHud();
 

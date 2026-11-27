@@ -77,7 +77,9 @@ namespace CupheadHallownest
 
         internal void SetContact(AttackContact value) { contact = value; }
 
-        private bool IsCurrent(int projectileId) => !done && contact.ProjectileId == projectileId;
+        internal int ProjectileId => contact.ProjectileId;
+
+        internal bool IsCurrent(int projectileId) => !done && ProjectileId == projectileId;
 
         internal static bool Spawn(ModEntry mod, HeroController owner, Vector3 pos, Vector2 direction, int damage, float speed, float range, bool homing, string weaponName, bool isEX = false, float optionA = 0f, float optionB = 0f, Collider2D muzzleObstruction = null)
             => SpawnPooled(mod, owner, pos, direction, damage, speed, range, homing, weaponName,
@@ -87,19 +89,20 @@ namespace CupheadHallownest
             int damage, float speed, float range, bool homing, string weaponName, bool isEX,
             float optionA, float optionB, Collider2D muzzleObstruction, bool deferOrbit)
         {
-            var pool = BulletPool.Instance;
+            var pool = mod.Pool;
             var bullet = pool?.Spawn();
             if (bullet == null) return null;
 
+            int projectileId = ++nextProjectileId;
             try
             {
-                bullet.Init(mod, owner, pos, direction, damage, speed, range, homing, weaponName, isEX, optionA, optionB,
+                bullet.Init(projectileId, mod, owner, pos, direction, damage, speed, range, homing, weaponName, isEX, optionA, optionB,
                     muzzleObstruction, deferOrbit);
-                return bullet;
+                return bullet.IsCurrent(projectileId) ? bullet : null;
             }
             catch
             {
-                pool.Despawn(bullet);
+                if (bullet.IsCurrent(projectileId)) pool.Despawn(bullet);
                 throw;
             }
         }
@@ -110,8 +113,13 @@ namespace CupheadHallownest
             if (visual != null) renderer = visual.GetComponent<SpriteRenderer>();
         }
 
-        internal void Init(ModEntry modRef, HeroController ownerRef, Vector3 pos, Vector2 dir, int dmg, float spd, float rng, bool home, string wName, bool ex, float optA, float optB, Collider2D obstruction, bool deferOrbit)
+        private void Init(int projectileId, ModEntry modRef, HeroController ownerRef, Vector3 pos, Vector2 dir,
+                          int dmg, float spd, float rng, bool home, string wName, bool ex, float optA, float optB,
+                          Collider2D obstruction, bool deferOrbit)
         {
+            contact.ProjectileId = projectileId;
+            contact.ProjectileWeapon = wName;
+            done = false;
             mod = modRef;
             owner = ownerRef;
             direction = dir.normalized;
@@ -123,7 +131,6 @@ namespace CupheadHallownest
             weaponName = wName;
             optionA = optA;
             optionB = optB;
-            done = false;
             altered = false;
             travel = 0f;
             born = Time.time;
@@ -177,6 +184,7 @@ namespace CupheadHallownest
                   wName == "TwistUp" ? 0.70f : 0.55f);
 
             SetAnimation(wName, size);
+            if (!IsCurrent(projectileId)) return;
             if (renderer != null)
             {
                 renderer.color = Color.white;
@@ -191,11 +199,10 @@ namespace CupheadHallownest
 
             contact.SetPayload(CupheadCombatSystem.CreateHit(owner, damage, ex ? AttackTypes.Spell : AttackTypes.Nail, direction));
 
-            contact.ProjectileId = ++nextProjectileId;
-            contact.ProjectileWeapon = weaponName;
-            mod.TraceProjectile(contact.ProjectileId, "spawn", wName, ex, renderer, pos, direction, damage, radius, speed, remaining);
             initialDirection = direction;
             velocityVector = initialDirection * speed;
+            mod.TraceProjectile(projectileId, "spawn", wName, ex, renderer, pos, direction, damage, radius, speed, remaining);
+            if (!IsCurrent(projectileId)) return;
 #if ATHENA_VERIFICATION
             AthenaProbe.ObserveProjectile("spawn", contact.ProjectileId, weaponName, isEX, damage, radius, size, remaining,
                 pos, direction, renderer, speed);
@@ -211,6 +218,7 @@ namespace CupheadHallownest
                 owner.cState.hazardDeath || owner.cState.hazardRespawning) { End(false); return; }
 
             var activeMod = mod;
+            int tickProjectileId = ProjectileId;
             try
             {
                 previousPosition = transform.position;
@@ -225,7 +233,8 @@ namespace CupheadHallownest
                         DetonateLobber(transform.position);
                     return;
                 }
-                if (Time.fixedTime < projectileFreezeUntil) return;
+                float dt = Mathf.Min(Time.fixedDeltaTime, Time.fixedTime - projectileFreezeUntil);
+                if (dt <= .000001f) return;
                 if (age > 6f || (!LobberEx && remaining <= 0f)) { End(impactSound: false); return; }
 
                 if (CupheadCombatSystem.IsSolid(muzzleObstruction))
@@ -278,11 +287,10 @@ namespace CupheadHallownest
                 }
                 if (RoundaboutEx)
                 {
-                    TickJumboRebound(Time.fixedDeltaTime);
+                    TickJumboRebound(dt);
                     return;
                 }
 
-                float dt = Time.fixedDeltaTime;
                 if (isEX && weaponName == "TwistUp")
                 {
                     TickCyclone(dt);
@@ -294,6 +302,7 @@ namespace CupheadHallownest
                     float first = BallisticRules.TimeToStage(speed, travel, optionA, dt);
                     if (first > 0f && !Sweep(direction * (speed * first), first, 0f, out _)) return;
                     if (travel + 0.0001f >= optionA) BeginSecondStage();
+                    if (!IsCurrent(tickProjectileId)) return;
                     dt -= first;
                     if (TurretAnchored) return;
                 }
@@ -329,7 +338,7 @@ namespace CupheadHallownest
             }
             catch (Exception e)
             {
-                End(false);
+                if (IsCurrent(tickProjectileId)) End(false);
                 activeMod?.Fail(e);
             }
         }
@@ -502,8 +511,8 @@ namespace CupheadHallownest
             travel += distance;
             remaining -= distance;
             if (exhausted) { End(); return; }
-            ShowImpact(transform.position);
             projectileFreezeUntil = Time.fixedTime + freeze;
+            ShowImpact(transform.position);
         }
 
         private void TickOrbit(float age)
@@ -580,8 +589,8 @@ namespace CupheadHallownest
         {
             int projectileId = contact.ProjectileId;
             Vector2 start = TurretPosition;
-            HitArea(start, start, radius, enemiesOnly: true);
-            if (!IsCurrent(projectileId) || Time.time < nextTurretShot) return;
+            HitArea(start, start, radius, turretBody: true);
+            if (!IsCurrent(projectileId) || !TurretAnchored || Time.time < nextTurretShot) return;
             nextTurretShot = Time.time + BallisticRules.TurretCadenceSeconds;
             if (!mod.Pool.HasCapacity(1)) return;
             var target = FindHomingTarget(start, out _);
@@ -594,7 +603,7 @@ namespace CupheadHallownest
             if (--turretShotsRemaining == 0) End(impactSound: false);
         }
 
-        private bool HitArea(Vector2 center, Vector2 origin, float extent, bool enemiesOnly = false)
+        private bool HitArea(Vector2 center, Vector2 origin, float extent, bool turretBody = false)
         {
             int projectileId = contact.ProjectileId;
             var colliders = Overlaps.Rent();
@@ -608,12 +617,13 @@ namespace CupheadHallownest
                 {
                     var col = colliders[i];
                     if (CupheadCombatSystem.BelongsToHero(col, owner) || !col.isActiveAndEnabled ||
-                        (enemiesOnly && !IsTargetable(CupheadCombatSystem.FindEnemyBody(col))) ||
+                        (turretBody && !IsTargetable(CupheadCombatSystem.FindEnemyBody(col))) ||
                         !CupheadCombatSystem.HasLineOfSight(origin, col)) continue;
                     Vector2 point = col.ClosestPoint(center);
                     var hit = CupheadCombatSystem.CreateHit(owner, damage, AttackTypes.Spell, (point - origin).normalized);
                     bool contacted = CupheadCombatSystem.HitCupheadContact(owner, col, point, contact, impacts, hit, false, weaponDamage: true);
-                    if (!IsCurrent(projectileId) || contacted && orbitBody != null) return true;
+                    if (!IsCurrent(projectileId) || (turretBody && !TurretAnchored) ||
+                        (contacted && orbitBody != null)) return true;
                 }
                 return false;
             }
@@ -624,7 +634,9 @@ namespace CupheadHallownest
 
         private void SetAnimation(string key, float size)
         {
+            int projectileId = ProjectileId;
             var animation = mod.Atlas.Projectile(key, isEX && key != "CrackshotHoming");
+            if (!IsCurrent(projectileId)) return;
             if (animation == null || animation.Length == 0)
             {
                 if (!altered)
@@ -644,6 +656,7 @@ namespace CupheadHallownest
 
         private void BeginSecondStage()
         {
+            int projectileId = ProjectileId;
             altered = true;
             if (weaponName == "Roundabout")
             {
@@ -656,6 +669,7 @@ namespace CupheadHallownest
                     damage = WeaponProfiles.RoundaboutReturnHostDamage;
                     pierceCount = 5;
                     SetAnimation("RoundaboutReturn", 0.65f);
+                    if (!IsCurrent(projectileId)) return;
                 }
                 impacts.Clear();
             }
@@ -667,11 +681,13 @@ namespace CupheadHallownest
             else
             {
                 SpawnEffect(mod.Atlas.ImpactEffect("Crackshot"), ScaleSystem.ImpactSparkWorldSize, true);
+                if (!IsCurrent(projectileId)) return;
                 weaponName = "CrackshotHoming";
                 homing = true;
                 speed = optionB;
                 damage = BallisticRules.CrackshotCometDamage;
                 SetAnimation(weaponName, 0.70f);
+                if (!IsCurrent(projectileId)) return;
             }
             contact.ProjectileWeapon = weaponName;
             mod.TraceProjectile(contact.ProjectileId, "second-stage", weaponName, isEX, renderer, transform.position, direction, damage, radius, speed, remaining);
@@ -706,11 +722,16 @@ namespace CupheadHallownest
                 while ((count = Physics2D.CircleCastNonAlloc(start, radius, direction, hits, step, BulletCollisionMask))
                         == hits.Length)
                     hits = new RaycastHit2D[hits.Length * 2];
+                int contacts = 0;
                 for (int i = 0; i < count; i++)
                 {
-                    if (weaponName != "Lobber" && CupheadCombatSystem.IsSolid(hits[i].collider))
-                        hits[i] = ResolveFloorContact(start, step, hits[i]);
+                    var hit = hits[i];
+                    if (weaponName != "Lobber" && CupheadCombatSystem.IsSolid(hit.collider))
+                        hit = ResolveFloorContact(start, step, hit);
+                    if (!CupheadCombatSystem.BelongsToHero(hit.collider, owner) && hit.collider.isActiveAndEnabled)
+                        hits[contacts++] = hit;
                 }
+                count = contacts;
                 CupheadCombatSystem.SortHits(hits, count);
                 var hitPayload = CupheadCombatSystem.CreateHit(owner, damage, isEX ? AttackTypes.Spell : AttackTypes.Nail, direction);
                 var pulses = isEX && weaponName == "Peashooter" ? peaExPulseHistory : null;
@@ -992,6 +1013,8 @@ namespace CupheadHallownest
         {
             if (done) return;
             done = true;
+            int projectileId = ProjectileId;
+            var pool = mod?.Pool;
 
             try
             {
@@ -999,9 +1022,11 @@ namespace CupheadHallownest
             }
             finally
             {
-                var pool = BulletPool.Instance;
-                if (pool != null) pool.Despawn(this);
-                else Destroy(gameObject);
+                if (ProjectileId == projectileId)
+                {
+                    if (pool != null) pool.Despawn(this);
+                    else Destroy(gameObject);
+                }
             }
         }
 

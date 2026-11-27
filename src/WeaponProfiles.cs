@@ -49,7 +49,8 @@ namespace CupheadHallownest
         internal const float ChaserOrbitPixels = 100f;
         internal const float ChaserOrbitEnterSeconds = 0.75f;
         internal const float ChaserCadenceSeconds = .15f;
-        internal const float ChaserLockedCadenceSeconds = .15f;
+        // The handoff supplies the ramp duration. Keep the effective cadence until its endpoint is verified.
+        internal const float ChaserLockedCadenceSeconds = ChaserCadenceSeconds;
         internal const float ChaserLockedAccelerationSeconds = 0.50f;
         internal const int LobberGroundBounces = 2;
         internal const float LobberBounceRatio = 1.3f;
@@ -125,7 +126,7 @@ namespace CupheadHallownest
         {
             new WeaponProfile(.11f, new ShotProfile(4f, 4, 2250f, 30f), new ShotProfile(8.334f, PeashooterExMaxDamage, 1500f, 30f)),
             new WeaponProfile(.13f, new ShotProfile(1.24f, 2, 2250f, 375f, count: 5, pixels: true), new ShotProfile(4.3f, 4, 500f, SpreadExRangePixels, count: 8, pixels: true)),
-            new WeaponProfile(.15f, new ShotProfile(2.85f, 3, 1000f, 1000f * ChaserFlightSeconds, pixels: true), new ShotProfile(7f, 7, 1500f, 25f, count: 4)),
+            new WeaponProfile(ChaserCadenceSeconds, new ShotProfile(2.85f, 3, 1000f, 1000f * ChaserFlightSeconds, pixels: true), new ShotProfile(7f, 7, 1500f, 25f, count: 4)),
             new WeaponProfile(.25f, new ShotProfile(8.5f, 5, 1400f, 30f), new ShotProfile(RoundaboutExPulseDamage, RoundaboutExPulseDamage, 1000f, 30f)),
             new WeaponProfile(.33f, new ShotProfile(11.6f, 7, 1200f, 30f), new ShotProfile(28f, 28, 1600f, 0f)),
             new WeaponProfile(.25f, new ShotProfile(6f, 4, 1050f, 30f), new ShotProfile(26f, 26, 0f, ChargeExRadiusPixels, pixels: true)),
