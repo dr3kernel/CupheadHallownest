@@ -266,7 +266,8 @@ namespace CupheadHallownest
         private void UpdateMoving()
         {
             float vx = body != null ? Mathf.Abs(body.velocity.x) : 0f;
-            moving = moving ? vx > 0.20f : vx > 0.55f;
+            bool hasMoveInput = hero != null && Mathf.Abs(hero.move_input) > 0.05f;
+            moving = (hasMoveInput || vx > 0.55f) && (moving ? vx > 0.20f : vx > 0.40f);
         }
 
         private bool IsCrouching(HeroControllerStates s) =>
@@ -280,14 +281,21 @@ namespace CupheadHallownest
 
             if (parryFrame.Frozen)
             {
-                PresentFrame(clip.Sample(elapsed));
-                UpdateTransformAndVisibility(s, Vector2.zero);
-                return;
+                if (mod.Parry == null || !mod.Parry.IsFrozen)
+                {
+                    parryFrame.Release();
+                }
+                else
+                {
+                    PresentFrame(clip.Sample(elapsed));
+                    UpdateTransformAndVisibility(s, Vector2.zero);
+                    return;
+                }
             }
 
             bool paused = GameManager.instance == null || GameManager.instance.isPaused;
 
-            if (!paused && clip != null && (emissionFrame != Time.frameCount || state == "parry"))
+            if (!paused && clip != null && (state == "idle" || emissionFrame != Time.frameCount || state == "parry"))
             {
                 elapsed += Mathf.Max(0f, Time.deltaTime);
                 if (loop) elapsed = Mathf.Repeat(elapsed, clip.Duration);
@@ -339,17 +347,32 @@ namespace CupheadHallownest
             }
             else if (s.hazardRespawning || hkAnim == "Hazard Respawn" || hkAnim == "Wake Up Ground")
             {
-                SetState("hard_land", false);
+                if (state != "hard_land") SetState("hard_land", false);
+                else if (elapsed >= clip.Duration) SetState("idle", true);
             }
             else if (s.onGround && (cinematicDropSeen || s.willHardLand || hkAnim == "HardLand" ||
                                     hero.hero_state == GlobalEnums.ActorStates.hard_landing))
             {
-                cinematicDropSeen = false;
-                SetState("hard_land", false);
+                if (state != "hard_land")
+                {
+                    cinematicDropSeen = false;
+                    SetState("hard_land", false);
+                }
+                else if (elapsed >= clip.Duration)
+                {
+                    cinematicDropSeen = false;
+                    s.willHardLand = false;
+                    SetState("idle", true);
+                }
             }
-            else if (s.onGround && state == "hard_land" && elapsed < clip.Duration)
+            else if (s.onGround && state == "hard_land")
             {
-                // Play intro / landing animation through to completion
+                if (elapsed >= clip.Duration)
+                {
+                    cinematicDropSeen = false;
+                    s.willHardLand = false;
+                    SetState("idle", true);
+                }
             }
             else if (MuzzleRules.IsBenchPose(hkAnim))
             {
@@ -358,11 +381,12 @@ namespace CupheadHallownest
             else if (hkAnim.IndexOf("Get", StringComparison.OrdinalIgnoreCase) >= 0 ||
                      hkAnim.IndexOf("Power", StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                SetState("powerup", false);
+                if (state != "powerup") SetState("powerup", false);
+                else if (elapsed >= clip.Duration) SetState("idle", true);
             }
-            else if (state == "powerup" && elapsed < clip.Duration)
+            else if (state == "powerup")
             {
-                // Play powerup acquisition animation to completion
+                if (elapsed >= clip.Duration) SetState("idle", true);
             }
             else if (s.onGround && firingPose && !s.transitioning)
             {
@@ -413,7 +437,10 @@ namespace CupheadHallownest
             {
                 SetState("locked_up", true);
             }
-            else if (state == "duck_transition_out" && elapsed < clip.Duration) { }
+            else if (state == "duck_transition_out")
+            {
+                if (elapsed >= clip.Duration) SetState("idle", true);
+            }
             else if (state != null && state.StartsWith("duck", StringComparison.Ordinal) && state != "duck_transition_out")
             {
                 SetState("duck_transition_out", false);

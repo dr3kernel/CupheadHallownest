@@ -39,10 +39,10 @@ namespace CupheadHallownest
 
         internal AnimationBank(OriginalAtlas atlas)
         {
-            // IDLE (24 FPS, authentic 16-frame cycle)
-            Add(atlas, "idle", 0.6667f, true,
-                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f, 0.25f, 0.2917f, 0.3333f, 0.375f, 0.4167f, 0.4583f, 0.5f, 0.5417f, 0.5833f, 0.625f },
-                new string[] { "cuphead_idle_0001", "cuphead_idle_0002", "cuphead_idle_0003", "cuphead_idle_0004", "cuphead_idle_0005", "cuphead_idle_0005", "cuphead_idle_0004", "cuphead_idle_0003", "cuphead_idle_0002", "cuphead_idle_0001", "cuphead_idle_0001", "cuphead_idle_0002", "cuphead_idle_0003", "cuphead_idle_0004", "cuphead_idle_0005", "cuphead_idle_0001" });
+            // IDLE (24 FPS, authentic Studio MDHR 11-keyframe, 12-frame duration cycle: 0.5s loop)
+            Add(atlas, "idle", 0.5000f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.25f, 0.2917f, 0.3333f, 0.375f, 0.4167f, 0.4583f },
+                new string[] { "cuphead_idle_0001", "cuphead_idle_0002", "cuphead_idle_0003", "cuphead_idle_0004", "cuphead_idle_0005", "cuphead_idle_0005", "cuphead_idle_0004", "cuphead_idle_0003", "cuphead_idle_0002", "cuphead_idle_0001", "cuphead_idle_0001" });
 
             // RUN (24 FPS, authentic 16-frame cycle)
             Add(atlas, "run", 0.6667f, true,
@@ -151,6 +151,10 @@ namespace CupheadHallownest
 
             // LOCKED AIM (when standing still aiming in 8 directions)
             Add(atlas, "locked_straight", 0.5f, true,
+                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f, 0.25f, 0.2917f, 0.3333f, 0.375f, 0.4167f },
+                new string[] { "cuphead_aim_straight_0001", "cuphead_aim_straight_0002", "cuphead_aim_straight_0003", "cuphead_aim_straight_0004", "cuphead_aim_straight_0005", "cuphead_aim_straight_0005", "cuphead_aim_straight_0004", "cuphead_aim_straight_0003", "cuphead_aim_straight_0002", "cuphead_aim_straight_0001", "cuphead_aim_straight_0001" });
+
+            Add(atlas, "locked_forward", 0.5f, true,
                 new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f, 0.25f, 0.2917f, 0.3333f, 0.375f, 0.4167f },
                 new string[] { "cuphead_aim_straight_0001", "cuphead_aim_straight_0002", "cuphead_aim_straight_0003", "cuphead_aim_straight_0004", "cuphead_aim_straight_0005", "cuphead_aim_straight_0005", "cuphead_aim_straight_0004", "cuphead_aim_straight_0003", "cuphead_aim_straight_0002", "cuphead_aim_straight_0001", "cuphead_aim_straight_0001" });
 
