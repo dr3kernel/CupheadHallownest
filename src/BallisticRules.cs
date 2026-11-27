@@ -84,8 +84,24 @@ namespace CupheadHallownest
         internal static float LobberAcceleration(float scale, bool ex = false) =>
             -(ex ? WeaponProfiles.LobberExGravity : WeaponProfiles.LobberGravity) * scale;
 
-        // Twist-Up has no recovered acceleration in the supplied evidence.
-        internal static float TwistUpAcceleration(float scale, float ramp) => 28f * 50f * scale * (ramp > 0f ? ramp : 1f);
+        internal static float TwistUpAcceleration(float scale, float ramp) =>
+            ramp > 0f ? WeaponProfiles.TwistVerticalSpeedPixels * scale / ramp : 0f;
+
+        internal static float LinearRateIntegral(float start, float end, float duration, float time)
+        {
+            float phase = Math.Min(duration, time);
+            return start * phase + (end - start) * phase * phase / (2f * duration) +
+                   end * Math.Max(0f, time - duration);
+        }
+
+        internal static float NarrowConverge(float current, bool locked, float dt)
+        {
+            const float delta = WeaponProfiles.ConvergeFanDegrees - WeaponProfiles.ConvergeLockedFanDegrees;
+            return locked ? Math.Max(WeaponProfiles.ConvergeLockedFanDegrees,
+                                           current - delta * dt / WeaponProfiles.ConvergeClosingSeconds)
+                          : Math.Min(WeaponProfiles.ConvergeFanDegrees,
+                                           current + delta * dt / WeaponProfiles.ConvergeOpeningSeconds);
+        }
 
         internal static float Displacement(float velocity, float acceleration, float dt) =>
             (velocity + 0.5f * acceleration * dt) * dt;
@@ -133,38 +149,54 @@ namespace CupheadHallownest
         private struct Contact
         {
             internal int Id;
-            internal int Pulses;
             internal float NextDistance;
         }
 
-        private readonly Contact[] contacts = new Contact[WeaponProfiles.PeashooterExTargetLimit];
-        private int count;
+        private readonly Contact[] contacts = new Contact[WeaponProfiles.PeashooterExPulseLimit];
+        private int count, spent;
+        private int pending = -1;
+        private int pendingDamage;
+        private Contact reserved;
+        internal int Remaining => BallisticRules.PeashooterExMaxDamage - spent;
 
-        internal void Clear() { count = 0; }
+        internal void Clear()
+        {
+            count = spent = 0;
+            pending = -1;
+        }
 
-        internal bool TryTake(int id, float distance, float minimumSpacing, out int damage, out bool first)
+        internal bool TryReserve(int id, float distance, float minimumSpacing, out int damage, out bool first)
         {
             damage = 0;
             first = false;
-            for (int i = 0; i < count; i++)
-            {
-                if (contacts[i].Id != id) continue;
-                int pulses = contacts[i].Pulses;
-                if (pulses >= 3 || distance < contacts[i].NextDistance) return false;
-                damage = pulses == 2 ? BallisticRules.PeashooterExMaxDamage - 16 : 8;
-                contacts[i].Pulses++;
-                contacts[i].NextDistance = distance + minimumSpacing;
-                return true;
-            }
+            if (pending >= 0 || Remaining == 0) return false;
+            int index = 0;
+            while (index < count && contacts[index].Id != id) index++;
+            if (index == contacts.Length) return false;
 
-            if (count == contacts.Length) return false;
-            contacts[count++] = new Contact { Id = id, Pulses = 1, NextDistance = distance + minimumSpacing };
-            damage = 8;
-            first = true;
+            var entry = index == count ? new Contact { Id = id } : contacts[index];
+            first = index == count;
+            if (!first && distance < entry.NextDistance) return false;
+            // Preserve the three original pulses and total through the integer native API.
+            damage = pendingDamage = spent == 16 ? Remaining : 8;
+            entry.NextDistance = distance + minimumSpacing;
+            pending = index;
+            reserved = entry;
             return true;
         }
-    }
 
+        internal void Complete(bool accepted)
+        {
+            if (pending < 0) return;
+            if (accepted)
+            {
+                spent += pendingDamage;
+                contacts[pending] = reserved;
+                if (pending == count) count++;
+            }
+            pending = -1;
+        }
+    }
 
     // Cyclone's cumulative damage is tracked independently for each target.
     internal sealed class CycloneHits
@@ -178,28 +210,46 @@ namespace CupheadHallownest
 
         private Target[] targets = new Target[4];
         private int count;
-        internal void Clear() { count = 0; }
+        private int pending = -1;
+        private Target reserved;
+        private int pendingDamage;
+        internal int AcceptedDamage { get; private set; }
 
-        internal bool TryTake(int id, float time, out int damage)
+        internal void Clear()
         {
-            for (int i = 0; i < count; i++)
-            {
-                if (targets[i].Id != id) continue;
-                if (time < targets[i].NextHit || targets[i].Damage >= WeaponProfiles.CycloneMaxDamage)
-                {
-                    damage = 0;
-                    return false;
-                }
-                damage = Math.Min(WeaponProfiles.CyclonePulseDamage, WeaponProfiles.CycloneMaxDamage - targets[i].Damage);
-                targets[i].Damage += damage;
-                targets[i].NextHit = time + WeaponProfiles.CyclonePulseSeconds;
-                return true;
-            }
+            count = AcceptedDamage = 0;
+            pending = -1;
+        }
 
-            if (count == targets.Length) Array.Resize(ref targets, targets.Length * 2);
-            damage = WeaponProfiles.CyclonePulseDamage;
-            targets[count++] = new Target { Id = id, Damage = damage, NextHit = time + WeaponProfiles.CyclonePulseSeconds };
+        internal bool TryReserve(int id, float time, out int damage)
+        {
+            damage = 0;
+            if (pending >= 0) return false;
+            int index = 0;
+            while (index < count && targets[index].Id != id) index++;
+
+            var entry = index == count ? new Target { Id = id } : targets[index];
+            if (time < entry.NextHit || entry.Damage >= WeaponProfiles.CycloneMaxDamage) return false;
+            damage = Math.Min(WeaponProfiles.CyclonePulseDamage, WeaponProfiles.CycloneMaxDamage - entry.Damage);
+            pendingDamage = damage;
+            entry.Damage += damage;
+            entry.NextHit = time + WeaponProfiles.CyclonePulseSeconds;
+            pending = index;
+            reserved = entry;
             return true;
+        }
+
+        internal void Complete(bool accepted)
+        {
+            if (pending < 0) return;
+            if (accepted)
+            {
+                if (count == targets.Length && pending == count) Array.Resize(ref targets, targets.Length * 2);
+                AcceptedDamage += pendingDamage;
+                targets[pending] = reserved;
+                if (pending == count) count++;
+            }
+            pending = -1;
         }
     }
 

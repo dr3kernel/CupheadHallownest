@@ -290,7 +290,13 @@ namespace CupheadHallownest
         {
             if (Event.current.type != EventType.Repaint) return;
             var hero = HeroController.SilentInstance;
-            if (!CanDraw(hero)) return;
+            if (!CanDraw(hero))
+            {
+                RestoreNativeHud();
+                return;
+            }
+            bool showHealth = CanShowHealth(hero);
+            if (!showHealth || !mod.SuppressNativeHUD.Value) RestoreNativeHud();
 
             TrackHealth(hero);
 
@@ -303,7 +309,7 @@ namespace CupheadHallownest
                 float uiScale = Screen.height / 720f;
                 GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1f));
 
-                if (CanShowHealth(hero)) DrawOriginalHP(hero);
+                if (showHealth) DrawOriginalHP(hero);
                 DrawOriginalCards(mod.Meter);
                 DrawOriginalWeaponIcon();
                 if (mod.ShowSoulStatus?.Value == true) DrawSoulStatus(hero);

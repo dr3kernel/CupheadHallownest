@@ -224,31 +224,11 @@ namespace CupheadHallownest
 
                 int identity = health != null ? health.GetInstanceID() : targetComp.GetInstanceID();
                 bool firstContact = true;
-                bool tracksRebound = rebound != null && health != null;
-                if (tracksRebound)
-                {
-                    if (!rebound.TryReserve(identity, Time.time, out int reboundDamage)) return false;
-                    hit.DamageDealt = reboundDamage;
-                }
-                else if (pulses != null && health != null)
-                {
-                    if (!pulses.TryTake(identity, distance, spacing, out int pulseDamage, out firstContact)) return false;
-                    hit.DamageDealt = pulseDamage;
-                }
-                else if (cyclone != null && health != null)
-                {
-                    if (!cyclone.TryTake(identity, Time.time, out int cycloneDamage)) return false;
-                    hit.DamageDealt = cycloneDamage;
-                }
-                else
-                {
-                    if (!history.TryRemember(identity)) return false;
-                }
+                bool tracksPulse = health != null && (rebound != null || pulses != null || cyclone != null);
+                if (!tracksPulse && !history.TryRemember(identity)) return false;
                 int before = health != null ? health.hp : 0;
                 var charms = health != null && weaponDamage ? ModEntry.Instance?.Charms : null;
                 int remainder = 0;
-                if (charms?.HasWeaponPenalty == true)
-                    hit.DamageDealt = charms.WeaponDamage(hit.DamageDealt, out remainder);
                 var mod = ModEntry.Instance;
                 bool manualTrace = (breakable != null || health != null) && mod?.TryTraceContact() == true;
                 bool traceInvincible = manualTrace && health != null && health.IsInvincible;
@@ -264,8 +244,20 @@ namespace CupheadHallownest
 
                 int projectileId = contact.ProjectileId;
                 bool accepted = false;
+                bool reserved = false;
                 try
                 {
+                    if (tracksPulse)
+                    {
+                        int damage;
+                        if (rebound != null) reserved = rebound.TryReserve(identity, Time.time, out damage);
+                        else if (pulses != null) reserved = pulses.TryReserve(identity, distance, spacing, out damage, out firstContact);
+                        else reserved = cyclone.TryReserve(identity, Time.time, out damage);
+                        if (!reserved) return false;
+                        hit.DamageDealt = damage;
+                    }
+                    if (charms?.HasWeaponPenalty == true)
+                        hit.DamageDealt = charms.WeaponDamage(hit.DamageDealt, out remainder);
                     using (new HitScope.Lease(targetComp, hit.Source, rapidProjectile && targetComp is HealthManager))
                     {
                         if (responder != null) responder.Hit(hit);
@@ -274,15 +266,16 @@ namespace CupheadHallownest
                 }
                 finally
                 {
-                    // Record damage even if a callback throws after applying it.
-                    // The previous reservation may already have been recycled by another callback.
-                    if (tracksRebound && contact.ProjectileId == projectileId)
+                    if (reserved && contact.ProjectileId == projectileId)
                     {
+                        // A refused hit releases its slot. Damage applied before a native exception still counts.
                         accepted = health == null || health.hp < before;
-                        rebound.Complete(accepted);
+                        if (rebound != null) rebound.Complete(accepted);
+                        else if (pulses != null) pulses.Complete(accepted);
+                        else cyclone.Complete(accepted);
                     }
                 }
-                if (tracksRebound) firstContact = accepted;
+                if (tracksPulse) firstContact &= accepted;
 
                 if (health != null && health.hp < before)
                 {

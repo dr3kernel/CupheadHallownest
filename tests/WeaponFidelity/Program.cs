@@ -45,9 +45,9 @@ namespace CupheadHallownest
             EX("Lobber", 1, 28, 1600);
             EX("Roundabout", 1, 5, 1000);
             EX("Charge", 1, 26, 0);
-            EX("Crackshot", 1, 12, 950);
+            EX("Crackshot", 1, 12, 200);
             EX("Converge", 1, 21, 0);
-            EX("TwistUp", 1, 8, 1100);
+            EX("TwistUp", 1, 8, 195);
             Run("capacity rejection for a whole volley spends no card", Capacity);
             Run("partial volley rejection and exception roll back pool and EX card", VolleyRollback);
             Run("failed Chaser replacement leaves the existing orbit active", OrbitRollback);
@@ -55,7 +55,7 @@ namespace CupheadHallownest
             Run("source Charge uses the recovered binary threshold and speeds", SourceCharge);
             Run("missing firing art keeps legal volleys available without bypassing native locks", VisualIndependentEmission);
             Run("held shots keep cadence phase without accumulating missed fire", HeldCadence);
-            Run("Spread uses recovered cone and clips radial starts before terrain", SpreadShape);
+            Run("Spread EX starts centrally, reaches 100 px and stops at nearer terrain", SpreadShape);
             Run("Converge range follows the recovered 2000 pixels", ConvergeRange);
             Run("Converge aim lock narrows the fan and EX follows the vertical axis", ConvergeAim);
             Run("Roundabout crosses turn threshold within a step at 50/120 Hz", RoundaboutStage);
@@ -68,16 +68,25 @@ namespace CupheadHallownest
             Run("Lobber collides and spends exactly two floor bounces at 50 and 120 Hz", LobberBounces);
             Run("an overlap fallback does not damage across a wall", OverlapWall);
             Run("Chaser retargets a vulnerable visible enemy using the eased turn", Homing);
+            Run("Chaser angular ease and Crackshot acquisition cone use the handoff values", HandoffHoming);
             Run("Roundabout EX freezes itself and shares 35 damage across targets", ReboundPulses);
             Run("Roundabout EX decelerates outward and is caught on return", ReboundReturn);
             Run("a hit accepted before a native exception still spends one Rebound pulse", ReboundNativeException);
             Run("a synchronous hit cannot consume a freshly recycled projectile", ReentrantImpact);
+            Run("a triggered turret homing scan cannot overwrite a radial shot's contacts", NestedQueries);
+            Run("saturated overlap buffers are reused without retaining scene colliders", SaturatedQueries);
+            Run("warmed projectile box queries have no recurring fixture allocations", SteadyQueryAllocations);
             Run("an idle P. Turret retries at its host interval", IdleTurret);
             Run("Chaser EX orbits and a new activation releases the old group", Orbit);
+            Run("Chaser EX exits on target, trigger release or elapsed timeout", OrbitExit);
             Run("Charge EX hits visible entity only once, excluding blocked one", Radial);
             Run("Converge EX stops at an earlier solid and has a bounded life", Converge);
             Run("Peashooter EX hits one entity through multiple colliders, recycles history", PeaPulses);
-            Run("Peashooter EX admits five targets and completes their pending pulses", PeaLastTarget);
+            Run("Peashooter EX keeps all pulses until a target accepts damage", () => ImmunePulses("Peashooter", 25, 3));
+            Run("Twist-Up EX keeps all pulses until a target accepts damage", () => ImmunePulses("TwistUp", 37, 5));
+            Run("Peashooter EX shares three pulses and a 25-damage budget between targets", PeaGlobalBudget);
+            Run("Peashooter EX freeze does not stop other projectiles or hero velocity", PeaLocalFreeze);
+            Run("Twist-Up EX follows the integrated angular and radial curves", CyclonePath);
             Run("Twist-Up EX refreshes the same entity up to its damage cap", Cyclone);
             Run("Energy Beam consumes full meter, blocks on terrain, releases pose and lock", Beam);
             Run("Super II ends after its time budget, or immediately on death", Invincibility);
@@ -93,6 +102,7 @@ namespace CupheadHallownest
             Run("missing and corrupt HUD assets keep the native masks and Soul", HudFallback);
             Run("HUD shows fractional meter and reflects EX and Super spending", HudMeter);
             Run("opt-in Soul status preserves native Orb and HUD releases masks in transitions", HudTransitions);
+            Run("HUD returns native masks if a transition begins after the visibility update", HudRepaintTransition);
             Run("fatal activation is latched across scene and config changes", FatalActivation);
             Run("matching FSM action receives one scoped Nail carrier", NativeAction);
             Run("two colliders dispatch independently per projectile without bypassing immunity", Immunity);
@@ -283,7 +293,7 @@ namespace CupheadHallownest
             }
             Check(m.Trace.Select(t => t.Damage).SequenceEqual(new[] { 6, 6, 6, 46 }), "binary source damage");
             Check(m.Trace.Take(3).All(t => t.Weapon == "Charge") && m.Trace.Last().Weapon == "ChargeFull", "binary art");
-            Near(m.Trace[0].Speed, 1000f * m.MotionScale, "tap projectile speed");
+            Near(m.Trace[0].Speed, 1050f * m.MotionScale, "tap projectile speed");
             Near(m.Trace[3].Speed, 1300f * m.MotionScale, "full charge projectile speed");
         }
 
@@ -326,13 +336,19 @@ namespace CupheadHallownest
         {
             var m = Fixture("Spread");
             m.Weapons.TryShoot(m.Hero);
-            Near((float)Math.Atan2(m.Trace[0].Direction.y, m.Trace[0].Direction.x) * Mathf.Rad2Deg, -30f, "outermost handoff ray");
+            Near((float)Math.Atan2(m.Trace[0].Direction.y, m.Trace[0].Direction.x) * Mathf.Rad2Deg, -30f, "outermost normal ray");
+            m.Pool.DespawnAll();
             var wall = Target(0, .5f, true);
-            Physics2D.Line = (start, end) => end.x > .5f ? new[] { Sample(wall, .5f) } : null;
             m.Weapons.TriggerEXShot(m.Hero);
-            var rays = m.Trace.Skip(5).ToArray();
-            Near(rays[0].Position.x, .5f, "ray cannot spawn on the far side of the wall");
-            Near(((Vector2)rays[4].Position).magnitude, 100f / 55f, "unblocked ring radius");
+            var spikes = m.Trace.Skip(5).ToArray();
+            Check(spikes.All(r => ((Vector2)r.Position).magnitude == 0f), "all eight children start at the emission center");
+            foreach (var spike in spikes) Near(spike.Range, 100f / 55f, "documented radial distance");
+            Physics2D.Cast = (start, radius, dir, max) =>
+                dir.x > .99f && start.x + max >= .5f ? new[] { Sample(wall, .5f - start.x) } : null;
+            for (int i = 0; i < 4; i++) Step(m, .02f);
+            Check(m.Pool.ActiveCount == 7, "wall truncates only its ray before the distance limit");
+            for (int i = 0; i < 8; i++) Step(m, .02f);
+            Check(m.Pool.ActiveCount == 0, "all rays expire at radial limit");
         }
 
         private static void ConvergeRange()
@@ -354,7 +370,17 @@ namespace CupheadHallownest
             Time.time = .23f;
             m.Weapons.TryShoot(m.Hero);
             var locked = m.Trace[3].Direction;
-            Near((float)Math.Atan2(locked.y, locked.x) * Mathf.Rad2Deg, -10f, "locked outer lane");
+            Near((float)Math.Atan2(locked.y, locked.x) * Mathf.Rad2Deg, -(25f - 21f * .23f / 1.1f), "gradual closure");
+            Time.time = 1.1f;
+            m.Weapons.TryShoot(m.Hero);
+            locked = m.Trace[6].Direction;
+            Near((float)Math.Atan2(locked.y, locked.x) * Mathf.Rad2Deg, -4f, "8-degree closed span");
+            Input.Held.Remove(KeyCode.LeftShift);
+            m.Inputs.PollInput();
+            Time.time = 2f;
+            m.Weapons.TryShoot(m.Hero);
+            var opening = m.Trace[9].Direction;
+            Near((float)Math.Atan2(opening.y, opening.x) * Mathf.Rad2Deg, -14.5f, "halfway through 1.8-second opening");
             m.Weapons.TriggerEXShot(m.Hero);
             Near(m.Trace.Last().Direction.x, 0f, "EX zero horizontal component");
             Near(m.Trace.Last().Direction.y, 1f, "EX vertical launch");
@@ -447,12 +473,17 @@ namespace CupheadHallownest
             };
             Step(m, .02f);
             var anchor = m.Pool.Active[0].transform.position;
-            var target = Target(1, anchor.x);
-            target.transform.position = target.Enemy.transform.position = anchor + new Vector3(.2f, .2f, 0);
+            floor.transform.position += new Vector3(.5f, 0f, 0f);
+            Step(m, .02f);
+            Near(m.Pool.Active[0].transform.position.x, anchor.x + .5f, "anchored projectile follows moving platform");
+            floor.enabled = false;
+            var target = Target(1, anchor.x + .5f);
+            target.transform.position = target.Enemy.transform.position = anchor + new Vector3(.7f, .2f, 0);
             Physics2D.Overlap = (origin, radius) => new[] { target, target };
-            for (int i = 0; i < 98; i++) Step(m, .02f);
+            for (int i = 0; i < 97; i++) Step(m, .02f);
             Check(m.Pool.ActiveCount == 1 && FixtureCombat.Hits.Count == 0, "no damage before the ground timer");
             Near(m.Pool.Active[0].transform.position.y, anchor.y, "body stays on ground");
+            Near(m.Pool.Active[0].transform.position.x, anchor.x + .5f, "disabled anchor keeps the last position and fuse");
             for (int i = 0; i < 4; i++) Step(m, .02f);
             Check(m.Pool.ActiveCount == 0 && FixtureCombat.Hits.Single() == (1, 28, AttackTypes.Spell),
                 "detonation applies one 28-damage Spell per enemy");
@@ -551,6 +582,32 @@ namespace CupheadHallownest
             Check(m.Pool.Active.Single().transform.position.y < previousY, "reacquires when its prior target becomes immune");
         }
 
+        private static void HandoffHoming()
+        {
+            var m = Fixture("Chaser");
+            var above = Target(1, 2f);
+            above.transform.position = above.Enemy.transform.position = new Vector3(2f, 5f, 0);
+            Physics2D.Overlap = (at, radius) => radius > 1f ? new[] { above } : null;
+            m.Weapons.TryShoot(m.Hero);
+            Vector3 origin = m.Trace[0].Position;
+            Step(m, .02f);
+            Vector3 delta = m.Pool.Active.Single().transform.position - origin;
+            float observed = Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg;
+            Near(observed, .25f, "first angular step integrates 500 deg/sec over the ease window");
+
+            m = Fixture("Crackshot");
+            var behind = Target(2, 5f);
+            above = Target(3, 8f);
+            m.Weapons.TryShoot(m.Hero);
+            float axisY = m.Trace[0].Position.y;
+            behind.transform.position = behind.Enemy.transform.position = new Vector3(5f, axisY, 0);
+            above.transform.position = above.Enemy.transform.position = new Vector3(8f, axisY + 3f, 0);
+            Physics2D.Overlap = (at, radius) => radius > 1f ? new[] { behind, above } : null;
+            for (int i = 0; i < 18; i++) Step(m, .02f);
+            Check(m.Trace.Last().Weapon == "CrackshotHoming" && m.Pool.Active.Single().transform.position.y > axisY,
+                "comet ignores the closer target directly behind its 170-degree cone");
+        }
+
         private static void ReboundPulses()
         {
             var m = Fixture("Roundabout");
@@ -606,6 +663,9 @@ namespace CupheadHallownest
             float before = rebound.transform.position.x;
             Step(m, .02f);
             Check(rebound.transform.position.x - before < firstAdvance, "outbound harmonic step decelerates");
+            for (int i = 0; i < 8; i++) Step(m, .02f);
+            Near(rebound.transform.position.x - start, Mathf.Sin(Mathf.PI / 4f) * 400f / 55f, "halfway elliptical x");
+            Near(rebound.transform.position.y - m.Trace[0].Position.y, 110f / 55f, "halfway elliptical y");
             float furthest = rebound.transform.position.x;
             for (int i = 0; i < 70 && m.Pool.ActiveCount != 0; i++)
             {
@@ -632,6 +692,64 @@ namespace CupheadHallownest
             Check(FixtureCombat.Hits.Count == 1, "replacement does not hit in the same step");
         }
 
+        private static void NestedQueries()
+        {
+            var m = Fixture("Crackshot");
+            m.Weapons.TriggerEXShot(m.Hero);
+            var turret = m.Pool.Active.Single();
+            for (int i = 0; i < 27; i++) Step(m, .02f);
+            Check(turret.CanParryTurret(m.Hero), "turret anchored before radial hit");
+            for (int i = 0; m.Weapons.CurrentWeapon.ToString() != "Charge" && i < 9; i++) m.Weapons.CycleWeapon();
+
+            var first = Target(1, 2f);
+            var second = Target(2, 3f);
+            var other = Target(3, 7f);
+            first.Enemy.OnHit = () => turret.LaunchTurret(Vector2.right);
+            var radialResults = new[] { first, second };
+            var homingResults = new[] { other, other };
+            Physics2D.Overlap = (at, radius) =>
+                radius >= WeaponProfiles.HomingScanRadius ? homingResults :
+                (radius > 2f ? radialResults : null);
+            m.Weapons.TriggerEXShot(m.Hero);
+            Step(m, .02f);
+            Check(FixtureCombat.Hits.Select(h => h.Id).SequenceEqual(new[] { 1, 2 }),
+                "the radial attack visits only its own snapshot after the native callback");
+        }
+
+        private static void SaturatedQueries()
+        {
+            var m = Fixture("Charge");
+            var dense = Enumerable.Range(1, 40).Select(i => Target(i, 2f)).ToArray();
+            Physics2D.Overlap = (at, radius) => dense;
+            m.Weapons.TriggerEXShot(m.Hero);
+            Step(m, .02f);
+            var expanded = Physics2D.LastOverlapBuffer;
+            Check(FixtureCombat.Hits.Count == 40 && expanded.Length > dense.Length,
+                "all targets survive buffer saturation");
+            Check(expanded.All(c => c == null), "returned overlap results release collider references");
+            Physics2D.Overlap = (at, radius) => dense;
+            m.Weapons.TriggerEXShot(m.Hero);
+            Step(m, .02f);
+            Check(ReferenceEquals(expanded, Physics2D.LastOverlapBuffer), "dense queries reuse the same backing storage");
+        }
+
+        private static void SteadyQueryAllocations()
+        {
+            var m = Fixture("Converge");
+            m.Weapons.TriggerEXShot(m.Hero);
+            var bullet = m.Pool.Active.Single();
+            var tick = (Action<CupheadBullet>)BulletStep.CreateDelegate(typeof(Action<CupheadBullet>));
+            Physics2D.BoxCast = (at, size, angle, axis, distance) => null;
+            for (int i = 0; i < 256; i++) tick(bullet);
+
+            // Hold a live beam at the same clock value and measure the query path without
+            // scheduler, reflection invocation, test callbacks or Unity's profiler overhead.
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 512; i++) tick(bullet);
+            Check(GC.GetAllocatedBytesForCurrentThread() == before && m.Pool.ActiveCount == 1,
+                "warmed box checks allocate zero managed bytes in this fixture");
+        }
+
         private static void IdleTurret()
         {
             var m = Fixture("Crackshot");
@@ -640,7 +758,7 @@ namespace CupheadHallownest
             m.Weapons.TriggerEXShot(m.Hero);
             for (int i = 0; i < 30; i++) Step(m, .02f);
             Check(scans == 1, "the anchored turret tries once before its retry interval");
-            for (int i = 0; i < 8; i++) Step(m, .02f);
+            for (int i = 0; i < 12; i++) Step(m, .02f);
             Check(scans == 2 && m.Pool.ActiveCount == 1, "retry does not consume a shot or the turret");
         }
 
@@ -678,6 +796,36 @@ namespace CupheadHallownest
             Near(((Vector2)first.transform.position - (Vector2)old).magnitude, 1500f / 55f * .02f, "released straight movement with no target");
         }
 
+        private static void OrbitExit()
+        {
+            for (int exit = 0; exit < 3; exit++)
+            {
+                var m = Fixture("Chaser");
+                var center = m.Hero.Body.bounds;
+                m.Weapons.TriggerEXShot(m.Hero);
+                var first = m.Pool.Active.First();
+                if (exit == 0)
+                {
+                    var enemy = Target(1, 4f);
+                    Physics2D.Overlap = (at, r) => r > 2f ? new[] { enemy } : null;
+                    Step(m, .02f);
+                }
+                else if (exit == 1)
+                {
+                    m.Weapons.HandleAttackInput(m.Hero, true);
+                    m.Weapons.HandleAttackInput(m.Hero, false);
+                }
+                else
+                {
+                    for (int i = 0; i < 125; i++) Step(m, .02f);
+                    Step(m, .02f);
+                }
+                for (int i = 0; i < 10; i++) Step(m, .02f);
+                Check(((Vector2)first.transform.position - (Vector2)center.center).magnitude > 100f / 55f + .1f,
+                    "released orb advances away from the orbit radius");
+            }
+        }
+
         private static void Radial()
         {
             var m = Fixture("Charge");
@@ -690,6 +838,7 @@ namespace CupheadHallownest
             };
             Physics2D.Line = (from, to) => to.x > 2.5f ? new[] { Sample(Target(0, 2.5f, true), 2.5f) } : null;
             m.Weapons.TriggerEXShot(m.Hero);
+            Near(m.Trace.Single().Position.x, 125f / 55f, "burst is offset toward facing");
             Step(m, .02f);
             Check(FixtureCombat.Hits.Single() == (1, 26, AttackTypes.Spell), "one unoccluded hit");
             Check(m.Pool.ActiveCount == 0, "radial is one-shot");
@@ -725,24 +874,75 @@ namespace CupheadHallownest
             var target = Target(1, 2);
             Physics2D.Cast = (at, radius, direction, max) => new[] { Sample(target, 0), Sample(target, 0) };
             m.Weapons.TriggerEXShot(m.Hero);
-            for (int i = 0; i < 8; i++) Step(m, .02f);
-            Check(FixtureCombat.Hits.Select(h => h.Damage).SequenceEqual(new[] { 8, 8, 9 }), "25 per entity spaced by travel");
+            for (int i = 0; i < 20; i++) Step(m, .02f);
+            Check(FixtureCombat.Hits.Select(h => h.Damage).SequenceEqual(new[] { 8, 8, 9 }) && m.Pool.ActiveCount == 0,
+                "three spaced pulses and global 25 cap");
             m.Pool.DespawnAll();
             m.Weapons.TriggerEXShot(m.Hero);
             Step(m, .02f);
             Check(FixtureCombat.Hits.Last().Damage == 8 && FixtureCombat.Hits.Count == 4, "recycled pulse state is fresh");
         }
 
-        private static void PeaLastTarget()
+        private static void PeaGlobalBudget()
         {
             var m = Fixture();
             var enemies = Enumerable.Range(1, 6).Select(n => Target(n, n)).ToArray();
             Physics2D.Cast = (at, radius, direction, max) => enemies.Select(e => Sample(e, 0)).ToArray();
             m.Weapons.TriggerEXShot(m.Hero);
             for (int i = 0; i < 12; i++) Step(m, .02f);
-            var perTarget = FixtureCombat.Hits.GroupBy(hit => hit.Id).ToArray();
-            Check(perTarget.Length == 5 && perTarget.All(hits => hits.Sum(h => h.Damage) == 25),
-                "admitted entities still receive all three pulses, sixth entity is excluded");
+            Check(FixtureCombat.Hits.Select(h => h.Id).Distinct().Count() == 3 &&
+                  FixtureCombat.Hits.Select(h => h.Damage).SequenceEqual(new[] { 8, 8, 9 }) &&
+                  m.Pool.ActiveCount == 0, "three distinct targets share the budget");
+        }
+
+        private static void PeaLocalFreeze()
+        {
+            var m = Fixture();
+            var target = Target(1, 2);
+            var body = m.Hero.GetComponent<Rigidbody2D>();
+            body.velocity = new Vector2(2f, 4f);
+            Physics2D.Cast = (at, radius, dir, max) => radius > .4f ? new[] { Sample(target, 0) } : null;
+            m.Weapons.TriggerEXShot(m.Hero);
+            var ex = m.Pool.Active.Single();
+            m.Weapons.TryShoot(m.Hero);
+            var normal = m.Pool.Active.Last();
+            Step(m, .02f);
+            float stopped = ex.transform.position.x, moving = normal.transform.position.x;
+            Step(m, .02f);
+            Step(m, .02f);
+            Near(ex.transform.position.x, stopped, "EX remains frozen before .05 seconds");
+            Check(normal.transform.position.x > moving && body.velocity.y == 4f, "physics and normal shot remain independent");
+            Step(m, .02f);
+            Check(ex.transform.position.x > stopped, "EX resumes on first step after its local timer");
+        }
+
+        private static void CyclonePath()
+        {
+            var m = Fixture("TwistUp");
+            m.Weapons.TriggerEXShot(m.Hero);
+            var start = m.Trace.Single().Position;
+            for (int i = 0; i < 10; i++) Step(m, .02f);
+            Vector3 delta = m.Pool.Active.Single().transform.position - start;
+            float radius = (195f * .2f + (365f - 195f) * .2f * .2f / (2f * 1.8f)) / 55f;
+            float angle = (375f * .2f + (185f - 375f) * .2f * .2f / (2f * 1.8f)) * Mathf.Deg2Rad;
+            Near(delta.x, radius * Mathf.Cos(angle), "cyclone x(t)");
+            Near(delta.y, radius * Mathf.Sin(angle), "cyclone y(t)");
+        }
+
+        private static void ImmunePulses(string weapon, int totalDamage, int pulseCount)
+        {
+            var m = Fixture(weapon);
+            m.MotionScale = .002f;
+            var target = Target(1, 2);
+            target.Enemy.IsInvincible = true;
+            Physics2D.Cast = (at, radius, direction, max) => new[] { Sample(target, 0), Sample(target, 0) };
+            m.Weapons.TriggerEXShot(m.Hero);
+            for (int i = 0; i < 80; i++) Step(m, .02f);
+            Check(FixtureCombat.Hits.Count == 0 && target.Enemy.hp == 500, "no damage through immunity");
+            target.Enemy.IsInvincible = false;
+            for (int i = 0; i < 80; i++) Step(m, .02f);
+            Check(FixtureCombat.Hits.Count == pulseCount && target.Enemy.hp == 500 - totalDamage,
+                "refused pulses did not spend budget or reserve the identity");
         }
 
         private static void Cyclone()
@@ -1221,6 +1421,26 @@ namespace CupheadHallownest
             finally { directory.Delete(recursive: true); }
         }
 
+        private static void HudRepaintTransition()
+        {
+            var directory = Directory.CreateTempSubdirectory("origin-repaint-hud-");
+            try
+            {
+                var assets = Directory.CreateDirectory(Path.Combine(directory.FullName, "hud"));
+                File.WriteAllBytes(Path.Combine(assets.FullName, "hud_hp_3.png"), new byte[] { 1 });
+                var hud = new HudScene(soulAvailable: true);
+                hud.Mod.AssetRoot = directory.FullName;
+                hud.LateUpdate();
+                Check(hud.HealthMask.forceRenderingOff, "replacement owns the ordinary mask");
+                hud.Mod.Hero.cState.transitioning = true;
+                PaintHud(hud); // Unity may start a transition between LateUpdate and Repaint.
+                Check(!hud.HealthMask.forceRenderingOff && !hud.SoulOrb.forceRenderingOff && GUI.Labels.Count == 0,
+                    "a withheld repaint releases the native health presentation");
+                hud.Mod.UI.ReleaseAssets();
+            }
+            finally { directory.Delete(recursive: true); }
+        }
+
         private static void PaintHud(HudScene hud)
         {
             GUI.Labels.Clear();
@@ -1309,7 +1529,10 @@ namespace CupheadHallownest
             Physics2D.Overlap = (at, r) => ((Vector2)nearby.transform.position - at).magnitude <= r ? new[] { nearby } : null;
             m.Weapons.TriggerEXShot(m.Hero);
             var turret = m.Pool.Active.Single();
-            for (int i = 0; i < 22; i++) Step(m, .02f);
+            for (int i = 0; i < 24; i++) Step(m, .02f);
+            Check(!turret.CanParryTurret(m.Hero), "deployment not anchored before 0.5 seconds");
+            for (int i = 0; i < 3; i++) Step(m, .02f);
+            Near(turret.transform.position.x - m.Trace[0].Position.x, 100f / 55f, "100-pixel deployment");
             Check(turret.CanParryTurret(m.Hero), "turret anchors and becomes eligible");
             Check(m.Trace.Any(p => p.Stage == "spawn" && p.Weapon == "CrackshotHoming" && p.Damage == 4),
                 "turret fires a separate projectile");
@@ -1329,7 +1552,7 @@ namespace CupheadHallownest
             Physics2D.Cast = (at, r, dir, length) => new[] { Sample(touching, 0), Sample(touching, 0) };
             m.Weapons.TriggerEXShot(m.Hero);
             var turret = m.Pool.Active.Single();
-            for (int i = 0; i < 21; i++) Step(m, .02f);
+            for (int i = 0; i < 25; i++) Step(m, .02f);
             Check(FixtureCombat.Hits.Single() == (1, 12, AttackTypes.Spell), "body contact is not missile damage");
             Physics2D.Overlap = (at, r) => r > 1f ? new[] { above } : new[] { touching };
             Step(m, .02f);
