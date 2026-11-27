@@ -260,6 +260,9 @@ namespace UnityEngine
     public static class Physics2D
     {
         internal static Func<Vector2, float, Vector2, float, RaycastHit2D[]> Cast;
+        internal static Func<Vector2, Vector2, float, Vector2, float, RaycastHit2D[]> BoxCast;
+        public static int BoxCastNonAlloc(Vector2 at, Vector2 size, float angle, Vector2 dir, RaycastHit2D[] buffer,
+            float distance, int mask) => Copy(BoxCast?.Invoke(at, size, angle, dir, distance), buffer);
         internal static Func<Vector2, float, Collider2D[]> Overlap;
         internal static Func<Vector2, Vector2, RaycastHit2D[]> Line;
         public static int Linecast(Vector2 from, Vector2 to, ContactFilter2D filter, RaycastHit2D[] buffer) =>

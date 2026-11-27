@@ -1,4 +1,5 @@
 using UnityEngine;
+using System.Collections.Generic;
 
 public sealed class GameCameras
 {
@@ -59,12 +60,13 @@ namespace UnityEngine
     {
         internal static int DrawCalls;
         internal static string LastLabel;
+        internal static readonly List<string> Labels = new List<string>();
         public static Color color;
         public static Matrix4x4 matrix;
         public static readonly Skin skin = new Skin();
         public sealed class Skin { public readonly GUIStyle label = new GUIStyle(); }
         public static void DrawTexture(Rect rect, Texture2D texture) { DrawCalls++; }
         public static void DrawTextureWithTexCoords(Rect rect, Texture2D texture, Rect uv) { DrawCalls++; }
-        public static void Label(Rect rect, string label, GUIStyle style) { LastLabel = label; }
+        public static void Label(Rect rect, string label, GUIStyle style) { LastLabel = label; Labels.Add(label); }
     }
 }

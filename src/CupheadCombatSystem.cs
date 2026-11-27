@@ -174,14 +174,23 @@ namespace CupheadHallownest
             };
         }
 
+        internal static HealthManager FindEnemyBody(Collider2D col)
+        {
+            if (col == null || !col.isActiveAndEnabled) return null;
+            var health = col.GetComponentInParent<HealthManager>();
+            if (health == null && !IsSolid(col)) health = col.GetComponentInChildren<HealthManager>();
+            return health != null && !health.isDead && health.isActiveAndEnabled ? health : null;
+        }
+
         internal static bool HitCupheadContact(HeroController hero, Collider2D col, Vector2 position,
                                                 AttackContact contact, ImpactHistory history, HitInstance hit, bool buildMeter,
                                                 bool rapidProjectile = false, PeashooterExPulses pulses = null,
-                                                float distance = 0f, float spacing = 0f, bool weaponDamage = false, CycloneHits cyclone = null)
+                                                float distance = 0f, float spacing = 0f, bool weaponDamage = false,
+                                       CycloneHits cyclone = null, RoundaboutExHits rebound = null)
         {
             try
             {
-                return HitTarget(hero, col, position, contact, history, hit, buildMeter, rapidProjectile, pulses, distance, spacing, weaponDamage, cyclone);
+                return HitTarget(hero, col, position, contact, history, hit, buildMeter, rapidProjectile, pulses, distance, spacing, weaponDamage, cyclone, rebound);
             }
             catch (Exception ex)
             {
@@ -193,7 +202,8 @@ namespace CupheadHallownest
         internal static bool HitTarget(HeroController hero, Collider2D col, Vector2 contactPosition,
                                        AttackContact contact, ImpactHistory history, HitInstance hit, bool buildMeter,
                                        bool rapidProjectile = false, PeashooterExPulses pulses = null,
-                                       float distance = 0f, float spacing = 0f, bool weaponDamage = false, CycloneHits cyclone = null)
+                                       float distance = 0f, float spacing = 0f, bool weaponDamage = false,
+                                       CycloneHits cyclone = null, RoundaboutExHits rebound = null)
         {
             if (BelongsToHero(col, hero) || !col.isActiveAndEnabled) return false;
 
@@ -214,7 +224,13 @@ namespace CupheadHallownest
 
                 int identity = health != null ? health.GetInstanceID() : targetComp.GetInstanceID();
                 bool firstContact = true;
-                if (pulses != null && health != null)
+                bool tracksRebound = rebound != null && health != null;
+                if (tracksRebound)
+                {
+                    if (!rebound.TryReserve(identity, Time.time, out int reboundDamage)) return false;
+                    hit.DamageDealt = reboundDamage;
+                }
+                else if (pulses != null && health != null)
                 {
                     if (!pulses.TryTake(identity, distance, spacing, out int pulseDamage, out firstContact)) return false;
                     hit.DamageDealt = pulseDamage;
@@ -246,11 +262,27 @@ namespace CupheadHallownest
                 UnityEngine.Bounds breakableBounds = observeBreakable ? col.bounds : default;
 #endif
 
-                using (new HitScope.Lease(targetComp, hit.Source, rapidProjectile && targetComp is HealthManager))
+                int projectileId = contact.ProjectileId;
+                bool accepted = false;
+                try
                 {
-                    if (responder != null) responder.Hit(hit);
-                    else health.Hit(hit);
+                    using (new HitScope.Lease(targetComp, hit.Source, rapidProjectile && targetComp is HealthManager))
+                    {
+                        if (responder != null) responder.Hit(hit);
+                        else health.Hit(hit);
+                    }
                 }
+                finally
+                {
+                    // Record damage even if a callback throws after applying it.
+                    // The previous reservation may already have been recycled by another callback.
+                    if (tracksRebound && contact.ProjectileId == projectileId)
+                    {
+                        accepted = health == null || health.hp < before;
+                        rebound.Complete(accepted);
+                    }
+                }
+                if (tracksRebound) firstContact = accepted;
 
                 if (health != null && health.hp < before)
                 {

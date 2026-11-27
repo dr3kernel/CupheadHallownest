@@ -27,7 +27,7 @@ static partial class AthenaRules
                 BallisticRules.LobberFuseElapsed(true, "Lobber", 2f) &&
                 !BallisticRules.LobberFuseElapsed(false, "Lobber", 2f) &&
                 !BallisticRules.LobberFuseElapsed(true, "Roundabout", 2f),
-                "Lobber EX detonates at its own documented fuse");
+                "Lobber EX detonates after its own documented ground fuse");
         var hits = new ImpactHistory(4);
         Require(hits.TryRemember(11) && !hits.TryRemember(11) && hits.TryRemember(22),
                 "a pending native callback reserves only its own target against reentry");

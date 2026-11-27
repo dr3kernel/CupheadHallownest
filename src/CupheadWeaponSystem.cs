@@ -77,13 +77,8 @@ namespace CupheadHallownest
             bool fullCharge = weapon == Weapon.Charge && chargeDuration >= WeaponProfiles.ChargeFullSeconds;
             if (fullCharge) shot = WeaponProfiles.ChargeFull;
 
-            var bodyCenter = mod.Host.BodyCollider.bounds.center;
-            if (!mod.Visual.TryPrepareEmission(ModEntry.Aim(hero), out Vector3 muzzle, out Vector2 dir))
-            {
-                chargeRelease = false;
-                return;
-            }
-            Vector3 origin = CupheadCombatSystem.ClipMuzzle(bodyCenter, muzzle, out Collider2D wall);
+            PrepareMuzzle(hero, ModEntry.Aim(hero), out Vector3 muzzle, out Vector2 dir);
+            Vector3 origin = CupheadCombatSystem.ClipMuzzle(mod.Host.BodyCollider.bounds.center, muzzle, out Collider2D wall);
             if (!LaunchVolley(hero, origin, dir, wall, shot, ex: false, fullCharge: fullCharge)) return;
 
             chargeRelease = false;
@@ -104,32 +99,42 @@ namespace CupheadHallownest
                 mod.Log("CH_SHOT count=" + shots + " weapon=" + name + " dir=" + dir);
         }
 
-        private bool CanShoot(HeroController h)
+        private bool CanShoot(HeroController h, bool requireNativeAttack = true)
         {
             if (!ModEntry.Applies(h) || !h.acceptingInput || h.controlReqlinquished ||
-                GameManager.instance == null || GameManager.instance.isPaused || mod.Host.BodyCollider == null)
+                GameManager.instance == null || GameManager.instance.isPaused || mod.Host.BodyCollider == null ||
+                mod.Parry?.IsFrozen == true || mod.Super?.BlocksWeaponEmission == true)
                 return false;
             var s = h.cState;
             return s != null && !s.transitioning && !s.dead && !s.hazardDeath && !s.hazardRespawning &&
-                   !s.casting && !s.recoiling && !s.recoilFrozen && !s.superDashing && mod.Host.CanAttack(h);
+                   !s.casting && !s.focusing && !s.recoiling && !s.recoilFrozen &&
+                   !s.dashing && !s.shadowDashing && !s.superDashing && !s.wallSliding &&
+                   !s.swimming && !s.inAcid && h.hero_state != GlobalEnums.ActorStates.hard_landing &&
+                   h.transitionState != GlobalEnums.HeroTransitionState.DROPPING_DOWN &&
+                   (h.transitionState != GlobalEnums.HeroTransitionState.ENTERING_SCENE ||
+                    h.gatePosition != GlobalEnums.GatePosition.top) && (!requireNativeAttack || mod.Host.CanAttack(h));
         }
 
         internal void TriggerEXShot(HeroController h)
         {
-            if (!ModEntry.Applies(h) || mod.Inputs == null || !mod.Inputs.IsInputAllowed() || h.cState.casting ||
-                h.cState.recoiling || h.cState.recoilFrozen || mod.Parry?.IsFrozen == true ||
-                h.cState.focusing || h.cState.superDashing || mod.Super == null) return;
+            if (!CanShoot(h, requireNativeAttack: false) || mod.Inputs == null || !mod.Inputs.IsInputAllowed() || mod.Super == null) return;
 
             var collider = mod.Host.BodyCollider;
             var shot = Profile.EX;
             if (collider == null || mod.Pool == null || !mod.Pool.HasCapacity(shot.Count) || !mod.Super.CanUseEX()) return;
             Vector2 requestedAim = weapon == Weapon.Converge ? Vector2.up : ModEntry.Aim(h);
-            if (!mod.Visual.TryPrepareEmission(requestedAim, out Vector3 muzzle, out Vector2 dir)) return;
+            PrepareMuzzle(h, requestedAim, out Vector3 muzzle, out Vector2 dir);
             if (weapon == Weapon.Converge) dir = Vector2.up;
 
             bool centered = weapon == Weapon.Spread || weapon == Weapon.Chaser || weapon == Weapon.Charge;
             Collider2D wall = null;
             Vector3 origin = centered ? collider.bounds.center : CupheadCombatSystem.ClipMuzzle(collider.bounds.center, muzzle, out wall);
+            if (weapon == Weapon.Converge && wall != null)
+            {
+                // With the artistic anchor blocked, both beam halves still begin on the hero's side.
+                origin = collider.bounds.center;
+                wall = null;
+            }
             if (!LaunchVolley(h, origin, dir, wall, shot, ex: true, fullCharge: false)) return;
 
             if (weapon == Weapon.Charge) charging = chargeRelease = false;
@@ -169,7 +174,7 @@ namespace CupheadHallownest
                     volley[i] = null;
                 }
                 volleyCount = 0;
-                if (!committed) mod.Visual.ResetEmission();
+                if (!committed) mod.Visual?.ResetEmission();
             }
         }
 
@@ -234,12 +239,30 @@ namespace CupheadHallownest
             }
 
             int damage = !ex && weapon == Weapon.Charge
-                ? WeaponProfiles.ChargeDamage(shot, chargeDuration, mod.UseOriginalChargeDamage.Value) : shot.HostDamage;
+                ? WeaponProfiles.ChargeDamage(shot, mod.UseOriginalChargeDamage.Value) : shot.HostDamage;
             var bullet = CupheadBullet.SpawnPooled(mod, hero, origin, aim, damage, speed, range, homing, art,
                 ex, optionA, optionB, wall, deferOrbit: ex && weapon == Weapon.Chaser);
             if (bullet == null) return false;
             volley[volleyCount++] = bullet;
             return true;
+        }
+
+        private void PrepareMuzzle(HeroController hero, Vector2 aim, out Vector3 muzzle, out Vector2 heading)
+        {
+            // Let the AGY controller place the authored muzzle and notify the pose when possible.
+            // A missing or temporarily unavailable pose cannot veto a mechanically legal volley.
+            if (mod.Visual != null && mod.Visual.TryPrepareEmission(aim, out muzzle, out heading)) return;
+
+            var state = hero.cState;
+            bool moving = Mathf.Abs(hero.move_input) > .05f;
+            bool crouching = MuzzleRules.Crouches(state.onGround, hero.vertical_input < -.5f, moving, mod.IsAimLocked);
+            bool facingRight = MuzzleRules.FacesRight(aim.x, state.facingRight);
+            heading = crouching ? (facingRight ? Vector2.right : Vector2.left) : aim;
+            var pose = MuzzleRules.Resolve(heading.x, heading.y, state.onGround, moving, crouching, mod.IsAimLocked);
+            var bounds = mod.Host.BodyCollider.bounds;
+            float scale = mod.Visual?.PixelScale ?? mod.VisualScale;
+            muzzle = new Vector3(bounds.center.x + (facingRight ? pose.X : -pose.X) * scale,
+                bounds.min.y + pose.Y * scale, hero.transform.position.z);
         }
 
         private static Vector2 Rotate(Vector2 dir, float angle) =>

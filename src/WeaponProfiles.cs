@@ -56,22 +56,24 @@ namespace CupheadHallownest
         internal const float RoundaboutReturnMultiplier = 1.6f;
         internal const int RoundaboutExPulseDamage = 5;
         internal const int RoundaboutExMaxDamage = 35;
+        internal const float RoundaboutExFreezeSeconds = .10f;
         internal const float RoundaboutExPulseSeconds = 0.20f;
         internal const int PeashooterExMaxDamage = 25;
         internal const float PeashooterExPulseDistancePixels = 80f;
         internal const int PeashooterExTargetLimit = 5;
-        internal const float ChargeMediumSeconds = .4f;
-        internal const int ChargeMediumDamage = 20;
         internal const float ChargeFullSeconds = 1f;
         internal const float CrackshotSplitPixels = 290f;
         internal const float CrackshotCometSpeed = 2500f;
         internal const float CrackshotCometOriginalDamage = 6.70f;
         internal const int TurretShots = 5;
+        internal const int TurretBodyDamage = 12;
         internal const int TurretParryDamage = 14;
         internal const float TurretProjectileSpeed = 2000f;
         internal const float ChargeExRadiusPixels = 300f;
         internal const float ConvergeFanDegrees = 25f;
         internal const float ConvergeLockedFanDegrees = 10f;
+        internal const float ConvergeExLengthPixels = 2000f;
+        internal const float ConvergeExOffsetPixels = 100f;
         internal const float ConvergeExHeightPixels = 86.5f;
         internal const float ConvergeExDuration = 0.30f;
         internal const int CyclonePulseDamage = 8;
@@ -91,7 +93,7 @@ namespace CupheadHallownest
         internal const float LobberBounceMinimum = 2f;
         internal const float LobberBounceLossPixels = 800f;
         internal const int CrackshotCometHostDamage = 3;
-        internal const int LobberExGroundBounces = 1;
+        internal const float LobberExHostRadius = .65f;
         internal static readonly ShotProfile ChargeFull = new ShotProfile(46f, 28, 1300f, 30f);
 
         private static readonly float[] RoundaboutTurn = { 550f, 450f, 520f, 480f };
@@ -105,20 +107,16 @@ namespace CupheadHallownest
             new WeaponProfile(.15f, new ShotProfile(2.85f, 3, 1000f, 1000f * ChaserFlightSeconds, pixels: true), new ShotProfile(7f, 7, 1500f, 25f, count: 4)),
             new WeaponProfile(.25f, new ShotProfile(8.5f, 5, 1400f, 30f), new ShotProfile(RoundaboutExPulseDamage, RoundaboutExPulseDamage, 1000f, 30f)),
             new WeaponProfile(.33f, new ShotProfile(11.6f, 7, 1200f, 30f), new ShotProfile(28f, 28, 1600f, 0f)),
-            new WeaponProfile(.25f, new ShotProfile(6f, 4, 1050f, 30f), new ShotProfile(26f, 26, 0f, ChargeExRadiusPixels, pixels: true)),
-            new WeaponProfile(.32f, new ShotProfile(10.56f, 5, 1050f, 30f), new ShotProfile(TurretParryDamage, TurretParryDamage, 950f, 25f)),
-            new WeaponProfile(.22f, new ShotProfile(2.67f, 2, 1800f, 2000f, count: 3, pixels: true), new ShotProfile(21f, 21, 0f, 28f)),
+            new WeaponProfile(.25f, new ShotProfile(6f, 4, 1000f, 30f), new ShotProfile(26f, 26, 0f, ChargeExRadiusPixels, pixels: true)),
+            new WeaponProfile(.32f, new ShotProfile(10.56f, 5, 1050f, 30f), new ShotProfile(TurretBodyDamage, TurretBodyDamage, 950f, 25f)),
+            new WeaponProfile(.22f, new ShotProfile(2.67f, 2, 1800f, 2000f, count: 3, pixels: true), new ShotProfile(21f, 21, 0f, ConvergeExLengthPixels, pixels: true)),
             new WeaponProfile(.20f, new ShotProfile(2.33f, 2, 0f, 30f, count: 3), new ShotProfile(CyclonePulseDamage, CyclonePulseDamage, 1100f, 25f))
         };
 
         internal static WeaponProfile At(int weapon) => Profiles[weapon];
 
-        internal static int ChargeDamage(ShotProfile shot, float elapsed, bool original)
-        {
-            if (!original) return shot.HostDamage;
-            if (elapsed >= ChargeMediumSeconds && elapsed < ChargeFullSeconds) return ChargeMediumDamage;
-            return (int)shot.OriginalDamage;
-        }
+        internal static int ChargeDamage(ShotProfile shot, bool original) =>
+            original ? (int)shot.OriginalDamage : shot.HostDamage;
         internal static float RoundaboutTurnPixels(int shot) => RoundaboutTurn[shot & 3];
         internal static float TwistSpeed(int lane) => TwistUpHorizontal[lane];
         internal static float TwistRamp(int lane) => TwistUpRamp[lane];

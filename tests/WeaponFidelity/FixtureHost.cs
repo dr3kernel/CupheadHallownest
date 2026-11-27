@@ -98,12 +98,14 @@ public sealed class HeroControllerStates
     public bool facingRight = true;
 }
 
-public static class BossSequenceController { public static bool BoundShell; }
+public static class BossSequenceController { public static bool BoundShell, BoundSoul; }
 
 public sealed class PlayerState
 {
     public bool hasSuperDash, hasSpell, hasDreamNail, canDash;
     public int health = 3, maxHealth = 5, healthBlue;
+    public int maxMP = 99, MPCharge, MPReserve, MPReserveMax;
+    public bool soulLimited;
     public bool equippedCharm_27, equippedCharm_29;
 }
 
@@ -143,6 +145,7 @@ namespace CupheadHallownest
         internal string AssetRoot = "fixture-no-game";
         internal readonly Setting<string> HudAssetDirectory = new Setting<string>();
         internal readonly Setting<bool> EnableHUD = new Setting<bool> { Value = true };
+        internal readonly Setting<bool> ShowSoulStatus = new Setting<bool>();
         internal readonly Setting<bool> SuppressNativeHUD = new Setting<bool> { Value = true };
         internal readonly CupheadCharmSystem Charms = new CupheadCharmSystem();
         internal readonly AttackContact SuperContact = new AttackContact(new GameObject());

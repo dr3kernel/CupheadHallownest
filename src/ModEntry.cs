@@ -41,6 +41,7 @@ namespace CupheadHallownest
         internal ConfigEntry<bool> EnableDiagnostics;
         internal ConfigEntry<bool> EnableHUD;
         internal ConfigEntry<bool> SuppressNativeHUD;
+        internal ConfigEntry<bool> ShowSoulStatus;
         internal ConfigEntry<string> HudAssetDirectory;
         internal string AssetRoot { get; private set; }
         internal ConfigEntry<KeyCode> CupheadGamepadModifier;
@@ -81,7 +82,7 @@ namespace CupheadHallownest
             {
                 SpatialScale = Config.Bind("OriginalCombat", "UnitsPerPixel", ScaleSystem.StandardMotionScale, "Spatial conversion scale from Cuphead pixels to Hollow Knight units (1/55 = 0.01818182).");
                 UseOriginalChargeDamage = Config.Bind("OriginalCombat", "UseOriginalChargeDamage", false,
-                    "Use the recovered integer Charge damages (6, 20 and 46) instead of the Hallownest calibration (4 and 28).");
+                    "Use the recovered integer Charge damages (6 and 46) instead of the Hallownest calibration (4 and 28).");
                 AutoActivate = Config.Bind("General", "AutoActivate", true, "Automatically replace the Knight with Cuphead when entering gameplay.");
                 SourceMovement = Config.Bind("Movement", "SourceProfile", true, "Use the Athena motion profile (at 1/55 scale: run 8.91 un/s and dash 20.0 un/s).");
                 SourceJumpHold = Config.Bind("Movement", "SourceJumpHold", true, "Use the Origin maximum jump hold in the native jump state.");
@@ -98,6 +99,8 @@ namespace CupheadHallownest
                 EnableHUD = Config.Bind("UI", "EnableHUD", true, "Show on-screen Cuphead weapon and card status.");
                 SuppressNativeHUD = Config.Bind("UI", "SuppressNativeHUD", true,
                     "Suppress ordinary Hollow Knight health masks only when the Cuphead HUD can display their information. The Soul orb remains native.");
+                ShowSoulStatus = Config.Bind("UI", "ShowSoulStatus", false,
+                    "Show an optional Soul and reserve readout near the Cuphead cards. The native Orb remains visible.");
                 HudAssetDirectory = Config.Bind("UI", "HudAssetDirectory", "",
                     "Local directory of extracted HUD sprites. Empty uses the hud subdirectory of asset-root.txt. Relative paths use the same asset root.");
                 traceManualCombat = Config.Bind("Debug", "TraceManualCombat", false,
