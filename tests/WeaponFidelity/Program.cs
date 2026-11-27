@@ -72,6 +72,9 @@ namespace CupheadHallownest
             Run("Roundabout EX decelerates outward and is caught on return", ReboundReturn);
             Run("a hit accepted before a native exception still spends one Rebound pulse", ReboundNativeException);
             Run("a synchronous hit cannot consume a freshly recycled projectile", ReentrantImpact);
+            Run("a triggered turret homing scan cannot overwrite a radial shot's contacts", NestedQueries);
+            Run("saturated overlap buffers are reused without retaining scene colliders", SaturatedQueries);
+            Run("warmed projectile box queries have no recurring fixture allocations", SteadyQueryAllocations);
             Run("an idle P. Turret retries at its host interval", IdleTurret);
             Run("Chaser EX orbits and a new activation releases the old group", Orbit);
             Run("Charge EX hits visible entity only once, excluding blocked one", Radial);
@@ -95,6 +98,7 @@ namespace CupheadHallownest
             Run("missing and corrupt HUD assets keep the native masks and Soul", HudFallback);
             Run("HUD shows fractional meter and reflects EX and Super spending", HudMeter);
             Run("opt-in Soul status preserves native Orb and HUD releases masks in transitions", HudTransitions);
+            Run("HUD returns native masks if a transition begins after the visibility update", HudRepaintTransition);
             Run("fatal activation is latched across scene and config changes", FatalActivation);
             Run("matching FSM action receives one scoped Nail carrier", NativeAction);
             Run("two colliders dispatch independently per projectile without bypassing immunity", Immunity);
@@ -632,6 +636,64 @@ namespace CupheadHallownest
             Step(m, .02f);
             Check(m.Pool.ActiveCount == 1 && m.Trace.Count == 2, "old hit loop cannot recycle its replacement");
             Check(FixtureCombat.Hits.Count == 1, "replacement does not hit in the same step");
+        }
+
+        private static void NestedQueries()
+        {
+            var m = Fixture("Crackshot");
+            m.Weapons.TriggerEXShot(m.Hero);
+            var turret = m.Pool.Active.Single();
+            for (int i = 0; i < 23; i++) Step(m, .02f);
+            Check(turret.CanParryTurret(m.Hero), "turret anchored before radial hit");
+            for (int i = 0; m.Weapons.CurrentWeapon.ToString() != "Charge" && i < 9; i++) m.Weapons.CycleWeapon();
+
+            var first = Target(1, 2f);
+            var second = Target(2, 3f);
+            var other = Target(3, 7f);
+            first.Enemy.OnHit = () => turret.LaunchTurret(Vector2.right);
+            var radialResults = new[] { first, second };
+            var homingResults = new[] { other, other };
+            Physics2D.Overlap = (at, radius) =>
+                radius >= WeaponProfiles.HomingScanRadius ? homingResults :
+                (radius > 2f ? radialResults : null);
+            m.Weapons.TriggerEXShot(m.Hero);
+            Step(m, .02f);
+            Check(FixtureCombat.Hits.Select(h => h.Id).SequenceEqual(new[] { 1, 2 }),
+                "the radial attack visits only its own snapshot after the native callback");
+        }
+
+        private static void SaturatedQueries()
+        {
+            var m = Fixture("Charge");
+            var dense = Enumerable.Range(1, 40).Select(i => Target(i, 2f)).ToArray();
+            Physics2D.Overlap = (at, radius) => dense;
+            m.Weapons.TriggerEXShot(m.Hero);
+            Step(m, .02f);
+            var expanded = Physics2D.LastOverlapBuffer;
+            Check(FixtureCombat.Hits.Count == 40 && expanded.Length > dense.Length,
+                "all targets survive buffer saturation");
+            Check(expanded.All(c => c == null), "returned overlap results release collider references");
+            Physics2D.Overlap = (at, radius) => dense;
+            m.Weapons.TriggerEXShot(m.Hero);
+            Step(m, .02f);
+            Check(ReferenceEquals(expanded, Physics2D.LastOverlapBuffer), "dense queries reuse the same backing storage");
+        }
+
+        private static void SteadyQueryAllocations()
+        {
+            var m = Fixture("Converge");
+            m.Weapons.TriggerEXShot(m.Hero);
+            var bullet = m.Pool.Active.Single();
+            var tick = (Action<CupheadBullet>)BulletStep.CreateDelegate(typeof(Action<CupheadBullet>));
+            Physics2D.BoxCast = (at, size, angle, axis, distance) => null;
+            for (int i = 0; i < 256; i++) tick(bullet);
+
+            // Hold a live beam at the same clock value and measure the query path without
+            // scheduler, reflection invocation, test callbacks or Unity's profiler overhead.
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 512; i++) tick(bullet);
+            Check(GC.GetAllocatedBytesForCurrentThread() == before && m.Pool.ActiveCount == 1,
+                "warmed box checks allocate zero managed bytes in this fixture");
         }
 
         private static void IdleTurret()
@@ -1234,6 +1296,26 @@ namespace CupheadHallownest
                 PaintHud(hud);
                 Check(GUI.Labels.Count == 0 && !hud.HealthMask.forceRenderingOff && !hud.SoulOrb.forceRenderingOff,
                     "native indicators remain when the custom HUD is withheld");
+                hud.Mod.UI.ReleaseAssets();
+            }
+            finally { directory.Delete(recursive: true); }
+        }
+
+        private static void HudRepaintTransition()
+        {
+            var directory = Directory.CreateTempSubdirectory("origin-repaint-hud-");
+            try
+            {
+                var assets = Directory.CreateDirectory(Path.Combine(directory.FullName, "hud"));
+                File.WriteAllBytes(Path.Combine(assets.FullName, "hud_hp_3.png"), new byte[] { 1 });
+                var hud = new HudScene(soulAvailable: true);
+                hud.Mod.AssetRoot = directory.FullName;
+                hud.LateUpdate();
+                Check(hud.HealthMask.forceRenderingOff, "replacement owns the ordinary mask");
+                hud.Mod.Hero.cState.transitioning = true;
+                PaintHud(hud); // Unity may start a transition between LateUpdate and Repaint.
+                Check(!hud.HealthMask.forceRenderingOff && !hud.SoulOrb.forceRenderingOff && GUI.Labels.Count == 0,
+                    "a withheld repaint releases the native health presentation");
                 hud.Mod.UI.ReleaseAssets();
             }
             finally { directory.Delete(recursive: true); }

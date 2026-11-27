@@ -264,6 +264,7 @@ namespace UnityEngine
         public static int BoxCastNonAlloc(Vector2 at, Vector2 size, float angle, Vector2 dir, RaycastHit2D[] buffer,
             float distance, int mask) => Copy(BoxCast?.Invoke(at, size, angle, dir, distance), buffer);
         internal static Func<Vector2, float, Collider2D[]> Overlap;
+        internal static Collider2D[] LastOverlapBuffer;
         internal static Func<Vector2, Vector2, RaycastHit2D[]> Line;
         public static int Linecast(Vector2 from, Vector2 to, ContactFilter2D filter, RaycastHit2D[] buffer) =>
             Copy(Line?.Invoke(from, to), buffer);
@@ -273,8 +274,11 @@ namespace UnityEngine
             Copy(Cast?.Invoke(at, radius, dir, distance), buffer);
         public static int RaycastNonAlloc(Vector2 at, Vector2 dir, RaycastHit2D[] buffer, float distance, int mask) =>
             Copy(Cast?.Invoke(at, 0, dir, distance), buffer);
-        public static int OverlapCircleNonAlloc(Vector2 at, float radius, Collider2D[] buffer, int mask) =>
-            Copy(Overlap?.Invoke(at, radius), buffer);
+        public static int OverlapCircleNonAlloc(Vector2 at, float radius, Collider2D[] buffer, int mask)
+        {
+            LastOverlapBuffer = buffer;
+            return Copy(Overlap?.Invoke(at, radius), buffer);
+        }
 
         private static int Copy<T>(T[] results, T[] destination)
         {
