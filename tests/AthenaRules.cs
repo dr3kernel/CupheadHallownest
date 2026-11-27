@@ -158,7 +158,8 @@ static partial class AthenaRules
         Require(Near(Integrate(8, lob, 25), Integrate(8, lob, 60)), "Lobber position at 50 and 120 Hz");
         float twist = BallisticRules.TwistUpAcceleration(Scale, 1.08f);
         Require(Near(Integrate(0, twist, 25), Integrate(0, twist, 60)), "Twist-Up position at 50 and 120 Hz");
-        Require(twist > BallisticRules.TwistUpAcceleration(Scale, 0.81f), "Twist-Up respects distinct ramps");
+        Require(twist < BallisticRules.TwistUpAcceleration(Scale, .81f) && Near(twist * 1.08f, 3240f * Scale),
+                "Twist-Up ramps independently to the same recovered vertical speed");
         Require(Near(BallisticRules.TimeToStage(20, 9.8f, 10, 0.02f), 0.01f), "stage boundary splits a fixed tick");
         Require(Near(BallisticRules.RoundaboutReturnMultiplier * 20, 32), "Roundabout return speed");
         TestEmission();
@@ -266,8 +267,7 @@ static partial class AthenaRules
                 && !firstEntity && AcceptPea(pea, 101, gap * 2, gap, out int third, out _) &&
                 first + second + third == 25 && !AcceptPea(pea, 101, gap * 4f, gap, out _, out _),
                 "Peashooter EX deduplicates overlap and spaces up to three pulses per entity with a cap of 25");
-        Require(AcceptPea(pea, 102, gap * 2, gap, out int other, out firstEntity) && firstEntity && other == 8,
-                "Peashooter EX damage caps are scoped to each enemy");
+        Require(!AcceptPea(pea, 102, gap * 2, gap, out _, out _), "Peashooter EX spends one global damage budget");
         pea.Clear();
         Require(AcceptPea(pea, 101, 0f, gap, out _, out firstEntity) && firstEntity, "recycled EX starts with an empty history");
 

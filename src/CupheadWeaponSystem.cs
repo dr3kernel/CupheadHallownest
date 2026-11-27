@@ -26,6 +26,9 @@ namespace CupheadHallownest
         private bool charging, chargeRelease;
         private float chargeStarted, chargeDuration;
         private int roundaboutIndex;
+        private float convergeAngle = WeaponProfiles.ConvergeFanDegrees;
+        private float lastConvergeTime;
+        private bool convergeLocked;
         private readonly CupheadBullet[] volley = new CupheadBullet[WeaponProfiles.At((int)Weapon.Spread).EX.Count];
         private int volleyCount;
 
@@ -42,6 +45,23 @@ namespace CupheadHallownest
             Suspend();
             nextShot = 0f;
             roundaboutIndex = 0;
+            ResetConverge();
+        }
+
+        private void ResetConverge()
+        {
+            convergeAngle = WeaponProfiles.ConvergeFanDegrees;
+            lastConvergeTime = Time.time;
+            convergeLocked = false;
+        }
+
+        private void UpdateConverge()
+        {
+            if (weapon != Weapon.Converge) return;
+            float now = Time.time;
+            convergeAngle = BallisticRules.NarrowConverge(convergeAngle, convergeLocked, Mathf.Max(0f, now - lastConvergeTime));
+            lastConvergeTime = now;
+            convergeLocked = mod.IsAimLocked;
         }
 
         internal void CycleWeapon(bool forward = true)
@@ -55,6 +75,7 @@ namespace CupheadHallownest
                 if (mod.Atlas.HasWeapon(WeaponNames[(int)weapon])) break;
             }
             nextShot = 0f;
+            ResetConverge();
             string name = WeaponNames[(int)weapon];
             CupheadAudioSystem.Play("sfx_player_weapon_swap");
             mod.UI?.ShowNotification("WEAPON: " + name.ToUpperInvariant());
@@ -72,6 +93,7 @@ namespace CupheadHallownest
                 return;
             }
 
+            UpdateConverge();
             var shot = Profile.Basic;
             if (Time.time < nextShot || !mod.Pool.HasCapacity(shot.Count)) return;
             bool fullCharge = weapon == Weapon.Charge && chargeDuration >= WeaponProfiles.ChargeFullSeconds;
@@ -129,6 +151,14 @@ namespace CupheadHallownest
             bool centered = weapon == Weapon.Spread || weapon == Weapon.Chaser || weapon == Weapon.Charge;
             Collider2D wall = null;
             Vector3 origin = centered ? collider.bounds.center : CupheadCombatSystem.ClipMuzzle(collider.bounds.center, muzzle, out wall);
+            if (weapon == Weapon.Charge)
+            {
+                float offset = WeaponProfiles.ChargeExOffsetPixels * mod.MotionScale * (h.cState.facingRight ? 1f : -1f);
+                Vector3 forward = origin + new Vector3(offset, 0f, 0f);
+                var shifted = CupheadCombatSystem.ClipMuzzle(origin, forward, out wall);
+                if (wall == null) origin = shifted;
+                wall = null;
+            }
             if (weapon == Weapon.Converge && wall != null)
             {
                 // With the artistic anchor blocked, both beam halves still begin on the hero's side.
@@ -194,17 +224,22 @@ namespace CupheadHallownest
                     if (ex)
                     {
                         aim = Rotate(Vector2.right, lane * (360f / shot.Count));
-                        Vector3 ring = origin + (Vector3)(aim * (WeaponProfiles.SpreadExRingPixels * scale));
-                        origin = CupheadCombatSystem.ClipMuzzle(origin, ring, out wall);
                     }
                     else aim = Rotate(aim, (lane - (shot.Count - 1) * .5f) * (WeaponProfiles.SpreadConeDegrees / (shot.Count - 1)));
                     break;
                 case Weapon.Chaser:
                     aim = Rotate(aim, ex ? lane * (360f / shot.Count) :
                         UnityEngine.Random.Range(-WeaponProfiles.ChaserJitterDegrees, WeaponProfiles.ChaserJitterDegrees));
+                    if (!ex)
+                    {
+                        float variation = WeaponProfiles.ChaserSpeedVariationPixels;
+                        speed += UnityEngine.Random.Range(-variation, variation) * scale;
+                        range = speed * WeaponProfiles.ChaserFlightSeconds;
+                    }
                     break;
                 case Weapon.Roundabout:
-                    optionA = ex ? WeaponProfiles.RoundaboutExTurnWorld : WeaponProfiles.RoundaboutTurnPixels(roundaboutIndex) * scale;
+                    optionA = (ex ? WeaponProfiles.RoundaboutExForwardPixels :
+                        WeaponProfiles.RoundaboutTurnPixels(roundaboutIndex)) * scale;
                     break;
                 case Weapon.Lobber:
                     if (!ex)
@@ -218,15 +253,11 @@ namespace CupheadHallownest
                     if (ex || fullCharge) art = "ChargeFull";
                     break;
                 case Weapon.Crackshot:
-                    optionA = WeaponProfiles.CrackshotSplitPixels * scale;
+                    optionA = (ex ? WeaponProfiles.TurretLaunchPixels : WeaponProfiles.CrackshotSplitPixels) * scale;
                     optionB = (ex ? WeaponProfiles.TurretProjectileSpeed : WeaponProfiles.CrackshotCometSpeed) * scale;
                     break;
                 case Weapon.Converge:
-                    if (!ex)
-                    {
-                        float outer = mod.IsAimLocked ? WeaponProfiles.ConvergeLockedFanDegrees : WeaponProfiles.ConvergeFanDegrees;
-                        aim = Rotate(aim, (lane - 1) * outer);
-                    }
+                    if (!ex) aim = Rotate(aim, (lane - 1) * convergeAngle);
                     break;
                 case Weapon.TwistUp:
                     if (!ex)
@@ -290,6 +321,7 @@ namespace CupheadHallownest
                 return;
             }
 
+            UpdateConverge();
             if (weapon == Weapon.Charge)
             {
                 if (isHeld)
@@ -325,6 +357,7 @@ namespace CupheadHallownest
             }
             else
             {
+                if (weapon == Weapon.Chaser && lastHeldFrame >= 0f) mod.Pool.ReleaseChaserOrbit(h);
                 lastHeldFrame = -100f;
                 CupheadAudioSystem.StopFiringLoop();
             }
