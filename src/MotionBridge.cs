@@ -37,7 +37,7 @@ namespace CupheadHallownest
             __state = default;
             if (!ModEntry.Applies(__instance)) return;
             var mod = ModEntry.Instance;
-            bool locked = mod.IsAimLocked || mod.Super?.LocksHorizontalMovement == true;
+            bool locked = (__instance.cState.onGround && mod.IsAimLocked) || mod.Super?.LocksHorizontalMovement == true;
             if (!MotionBridge.Eligible(__instance, requireSourceMovement: !locked) ||
                 (__instance.cState.inWalkZone && !locked)) return;
 

@@ -57,6 +57,60 @@ namespace CupheadHallownest
             if (instance == this) instance = null;
         }
 
+        private float nextHudCheck = 0f;
+        private Renderer[] cachedHealthRenderers;
+        private Renderer[] cachedSoulRenderers;
+
+        private void LateUpdate()
+        {
+            if (mod == null || !mod.Active || !mod.EnableHUD.Value || !mod.SuppressNativeHUD.Value) return;
+            EnforceNativeHUDSuppression();
+        }
+
+        private void EnforceNativeHUDSuppression()
+        {
+            try
+            {
+                if (GameCameras.instance == null) return;
+
+                if (Time.time >= nextHudCheck || cachedHealthRenderers == null || cachedSoulRenderers == null)
+                {
+                    nextHudCheck = Time.time + 0.5f;
+                    Transform cachedHealth = null;
+                    if (GameCameras.instance.hudCanvas != null)
+                        cachedHealth = GameCameras.instance.hudCanvas.transform.Find("Health");
+                    if (cachedHealth == null && GameCameras.instance.soulOrbFSM != null && GameCameras.instance.soulOrbFSM.transform.parent != null)
+                        cachedHealth = GameCameras.instance.soulOrbFSM.transform.parent.Find("Health");
+                    if (cachedHealth != null)
+                        cachedHealthRenderers = cachedHealth.GetComponentsInChildren<Renderer>(true);
+
+                    if (GameCameras.instance.soulOrbFSM != null)
+                    {
+                        cachedSoulRenderers = GameCameras.instance.soulOrbFSM.GetComponentsInChildren<Renderer>(true);
+                    }
+                }
+
+                if (cachedHealthRenderers != null)
+                {
+                    for (int i = 0; i < cachedHealthRenderers.Length; i++)
+                    {
+                        var r = cachedHealthRenderers[i];
+                        if (r != null && r.enabled) r.enabled = false;
+                    }
+                }
+
+                if (cachedSoulRenderers != null)
+                {
+                    for (int i = 0; i < cachedSoulRenderers.Length; i++)
+                    {
+                        var r = cachedSoulRenderers[i];
+                        if (r != null && r.enabled) r.enabled = false;
+                    }
+                }
+            }
+            catch { }
+        }
+
         internal void Init(ModEntry m)
         {
             mod = m;

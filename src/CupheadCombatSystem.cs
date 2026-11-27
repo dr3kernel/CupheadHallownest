@@ -333,17 +333,59 @@ namespace CupheadHallownest
                         var state = fsm.Fsm.ActiveState;
                         int identity = entityId != 0 ? entityId : fsm.GetInstanceID();
                         if (state == null || history.Contains(identity)) continue;
-                        foreach (var action in state.Actions)
+
+                        // Support for native breakables, jar/bottle controllers (e.g. Grub bottle in Crossroads)
+                        string fsmName = fsm.FsmName;
+                        if (fsmName == "Bottle Control" || fsmName == "Jar Control" || fsmName == "Spawn Jar Control")
                         {
-                            if (!(action is ReceivedDamage damage) || !damage.Enabled || damage.sendEvent == null ||
-                                damage.fsmName?.Value != "damages_enemy") continue;
-                            var tag = damage.collideTag;
-                            if (tag != null && !tag.IsNone && !string.IsNullOrEmpty(tag.Value) && tag.Value != "Nail Attack")
-                                continue;
                             history.Add(identity);
                             using (new AttackContact.NativeScope(contact, position, hit))
-                                damage.DoTriggerEnter2D(contact.Collider);
+                            {
+                                fsm.SendEvent("NAIL HIT");
+                                fsm.SendEvent("HIT");
+                                fsm.SendEvent("NAIL");
+                            }
                             return true;
+                        }
+
+                        foreach (var action in state.Actions)
+                        {
+                            if (!action.Enabled) continue;
+
+                            if (action is ReceivedDamage damage && damage.sendEvent != null)
+                            {
+                                var tag = damage.collideTag;
+                                if (tag != null && !tag.IsNone && !string.IsNullOrEmpty(tag.Value) && tag.Value != "Nail Attack")
+                                    continue;
+                                history.Add(identity);
+                                using (new AttackContact.NativeScope(contact, position, hit))
+                                    damage.DoTriggerEnter2D(contact.Collider);
+                                return true;
+                            }
+
+                            if (action is Trigger2dEvent trigger && trigger.sendEvent != null)
+                            {
+                                var tag = trigger.collideTag;
+                                if (tag != null && !tag.IsNone && !string.IsNullOrEmpty(tag.Value) && tag.Value != "Nail Attack")
+                                    continue;
+                                history.Add(identity);
+                                using (new AttackContact.NativeScope(contact, position, hit))
+                                    trigger.DoTriggerEnter2D(contact.Collider);
+                                return true;
+                            }
+                        }
+
+                        // Support for direct FSM attack events
+                        foreach (var transition in state.Transitions)
+                        {
+                            string ev = transition.EventName;
+                            if (ev == "NAIL HIT" || ev == "HIT" || ev == "NAIL" || ev == "TAKE DAMAGE")
+                            {
+                                history.Add(identity);
+                                using (new AttackContact.NativeScope(contact, position, hit))
+                                    fsm.SendEvent(ev);
+                                return true;
+                            }
                         }
                     }
                 }

@@ -392,7 +392,7 @@ namespace CupheadHallownest
                     SetState("duck_idle", true);
                 }
             }
-            else if (!s.onGround && !shooting)
+            else if (!s.onGround)
             {
                 SetState("jump", true);
             }
