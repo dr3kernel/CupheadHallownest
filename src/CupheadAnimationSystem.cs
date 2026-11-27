@@ -388,9 +388,12 @@ namespace CupheadHallownest
                 if (state != "hard_land") SetState("hard_land", false, true);
                 else if (elapsed >= clip.Duration) SetState("idle", true);
             }
-            else if (ModEntry.PendingSaveLoadIntro)
+            else if (ModEntry.PendingSaveLoadIntro && s != null && !s.transitioning &&
+                     hero != null && hero.transitionState != GlobalEnums.HeroTransitionState.ENTERING_SCENE &&
+                     hero.transitionState != GlobalEnums.HeroTransitionState.DROPPING_DOWN &&
+                     (GameManager.instance == null || (!GameManager.instance.IsInSceneTransition && !GameManager.instance.IsLoadingSceneTransition)))
             {
-                if (hero != null)
+                if (state != "hard_land")
                 {
                     hero.RegainControl();
                     hero.StartAnimationControl();
@@ -406,9 +409,7 @@ namespace CupheadHallownest
                         }
                     }
                     catch { }
-                }
-                if (state != "hard_land")
-                {
+
                     cinematicDropSeen = false;
                     hardLandingPlayed = false;
                     SetState("hard_land", false, true);
@@ -418,12 +419,9 @@ namespace CupheadHallownest
                     ModEntry.PendingSaveLoadIntro = false;
                     hardLandingPlayed = true;
                     SetState(moving ? "run" : "idle", true);
-                    if (hero != null)
-                    {
-                        hero.RegainControl();
-                        hero.StartAnimationControl();
-                        hero.AcceptInput();
-                    }
+                    hero.RegainControl();
+                    hero.StartAnimationControl();
+                    hero.AcceptInput();
                 }
             }
             else if (isPhysicallyGrounded && !hardLandingPlayed && (isHardLanding || cinematicDropSeen || (s != null && s.willHardLand)))

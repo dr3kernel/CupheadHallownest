@@ -8,7 +8,7 @@ namespace GlobalEnums
     public enum CollisionSide { Left }
     public enum HazardType { NON_HAZARD }
     public enum HeroSounds { JUMP, WALLJUMP, DASH, TAKE_HIT }
-    public enum HeroTransitionState { WAITING, DROPPING_DOWN, ENTERING_SCENE }
+    public enum HeroTransitionState { WAITING_TO_TRANSITION, EXITING_SCENE, WAITING_TO_ENTER_LEVEL, ENTERING_SCENE, DROPPING_DOWN, WAITING }
     public enum GatePosition { other, top }
     public enum ActorStates { idle, hard_landing }
 }
@@ -54,6 +54,8 @@ public sealed class GameManager
     public static GameManager instance;
     public bool isPaused;
     public bool RespawningHero;
+    public bool IsInSceneTransition;
+    public bool IsLoadingSceneTransition;
 }
 
 public sealed class HeroAudioController : MonoBehaviour { }

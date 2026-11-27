@@ -5,7 +5,7 @@
 **Branch de Destino:** `feat/origin-absolute-fidelity-runtime`  
 **Autoridade de Referência:** Cuphead v1.3.4 (The Delicious Last Course) — `Cuphead_Data\Managed\Assembly-CSharp.dll`  
 **Status da Suíte de Testes:** 88 testes aprovados (82 existentes + 6 regressões adicionadas, 0 falhas) — validação completa de saves, bancos, HUD fluido e escala 1:1 PixelScale  
-**DLL de Produção (SHA-256):** `BCF9BF9E5537B43A6F1153EA214C44A7E283F7903BEA55118E33EA379465A677`
+**DLL de Produção (SHA-256):** `A972E591C2A55ECA5F2067963A72007C74D331D93417472BB1CD9B4760E5A9FC`
 
 ---
 
@@ -84,3 +84,6 @@ A conversão espacial obedece estritamente à escala analítica $S = \frac{1}{55
    - Ao tocar o solo após quedas de qualquer altura, a esfera se desfaz imediatamente. Em quedas longas com `ActorStates.hard_landing`, o estado executa instantaneamente a sequência autêntica de ajeitar as calças (`cuphead_intro_a`/`hard_land`), desacoplada da defasagem de `cState.onGround`, retornando a `idle` sem rotação residual no piso.
 3. **Preservação de Hollow Knight:**
    - Saves, Bancos, Shade, Geo, NPCs, Diálogos, Cutscenes e Progressão permanecem 100% nativos e inalterados.
+4. **Hotfix de Inicialização Segura de Cenas e Respawn:**
+   - Eliminação da tela preta ao carregar saves e no respawn: `PendingSaveLoadIntro` agora aguarda o término completo da transição e fade de câmera do motor (`GameManager.IsInSceneTransition`, `GameManager.IsLoadingSceneTransition`, `hero.transitionState != ENTERING_SCENE/DROPPING_DOWN`, `!cState.transitioning`).
+   - O desbloqueio de controles e a animação de ajeitar as calças ocorrem uma única vez após a cena estar plenamente carregada, preservando a câmera e impedindo sobreposição prematura do HUD.

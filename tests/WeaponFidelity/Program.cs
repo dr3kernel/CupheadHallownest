@@ -2018,11 +2018,17 @@ namespace CupheadHallownest
             ModEntry.PendingSaveLoadIntro = true;
             m.Hero.controlReqlinquished = true;
             m.Hero.acceptingInput = false;
-
-            // Simulate hero spawning at bench upon save load
             m.Hero.animCtrl.animator.CurrentClip.name = "Bench Sit";
 
-            // Advance 1 tick
+            // 1. While scene is transitioning/loading, intro must wait and not interrupt camera/scene initialization
+            m.Hero.transitionState = GlobalEnums.HeroTransitionState.ENTERING_SCENE;
+            m.Hero.cState.transitioning = true;
+            m.Visual.Tick();
+            Check(ModEntry.PendingSaveLoadIntro, "intro must wait until scene initialization is fully safe");
+
+            // 2. Safe scene post-initialization arrived
+            m.Hero.transitionState = GlobalEnums.HeroTransitionState.WAITING_TO_TRANSITION;
+            m.Hero.cState.transitioning = false;
             m.Visual.Tick();
 
             // Must enter hard_land (the intro pants-pulling animation) rather than duck_idle

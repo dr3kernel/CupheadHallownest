@@ -4,7 +4,7 @@
 **Baseline Obrigatória:** `fea955e4300e0968496028554bd63e0edd91c1b1`  
 **Branch:** `feat/origin-absolute-fidelity-runtime`  
 **Referência Comparativa:** Instalação Legítima de Cuphead v1.3.4 Windows (The Delicious Last Course)  
-**DLL de Produção (SHA-256):** `BCF9BF9E5537B43A6F1153EA214C44A7E283F7903BEA55118E33EA379465A677`  
+**DLL de Produção (SHA-256):** `A972E591C2A55ECA5F2067963A72007C74D331D93417472BB1CD9B4760E5A9FC`  
 **Status dos Testes:** 88 testes aprovados (82 baseline + 6 novas regressões comprovadas, 0 falhas) — cobrindo recuperação de saves, repouso em bancos, HUD com preenchimento/consumo fluido e escala 1:1 PixelScale em todo o arsenal
 
 ---

@@ -92,12 +92,13 @@ namespace CupheadHallownest
         private bool CanDraw(HeroController hero)
         {
             if (mod == null || !mod.Active || !mod.EnableHUD.Value || !mod.Meter.IsBound ||
-                GameManager.instance == null || GameManager.instance.isPaused || !ModEntry.Applies(hero)) return false;
+                GameManager.instance == null || GameManager.instance.isPaused ||
+                GameManager.instance.IsInSceneTransition || GameManager.instance.IsLoadingSceneTransition ||
+                !ModEntry.Applies(hero)) return false;
             var state = hero.cState;
             return state != null && !state.dead && !state.transitioning && !state.hazardDeath &&
                    !state.hazardRespawning && hero.transitionState != GlobalEnums.HeroTransitionState.DROPPING_DOWN &&
-                   (hero.transitionState != GlobalEnums.HeroTransitionState.ENTERING_SCENE ||
-                    hero.gatePosition != GlobalEnums.GatePosition.top);
+                   hero.transitionState != GlobalEnums.HeroTransitionState.ENTERING_SCENE;
         }
 
         private bool CanShowHealth(HeroController hero)
