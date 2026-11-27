@@ -7,7 +7,6 @@ namespace CupheadHallownest
 {
     /// <summary>
     /// Authentic Cuphead HUD Manager.
-    /// Eliminates all procedural drawing.
     /// Directly renders original extracted Studio MDHR sprites:
     /// - 24 FPS card flip animation sequence (hud_ch_card_flip_0001 to 0006)
     /// - Original HP badges (hud_hp_1 to 9, hud_hp_dead, hud_hp_1_flash) with 2.0x -> 1.0x scale bounce
@@ -34,7 +33,21 @@ namespace CupheadHallownest
 
         private int lastHealth = 3;
         private float healthChangeTime = -100f;
-        private bool texturesLoaded = false;
+        private string requestedAssetDirectory;
+        private bool loadAttempted;
+        private string capacityLabel;
+        private int lastCapacity;
+        private GUIStyle statusStyle;
+        private string cardsLabel;
+        private int lastCards = -1;
+        private bool hasCardFrames;
+
+        // Unity keeps the native enabled flags. This component owns only the additional rendering veto.
+        private GameCameras cachedCameras;
+        private Transform cachedHealthRoot;
+        private readonly List<Renderer> healthRenderers = new List<Renderer>(24);
+        private readonly List<Renderer> discoveredRenderers = new List<Renderer>(24);
+        private float nextHudCheck;
 
         private void Awake()
         {
@@ -44,112 +57,146 @@ namespace CupheadHallownest
                 return;
             }
             instance = this;
-
-            var others = FindObjectsOfType<UIManager>();
-            foreach (var other in others)
-            {
-                if (other != this) Destroy(other);
-            }
         }
+
+        private void OnDisable() => ResetNativeHud();
 
         private void OnDestroy()
         {
+            ReleaseAssets();
             if (instance == this) instance = null;
         }
 
-        private float nextHudCheck = 0f;
-        private Renderer[] cachedHealthRenderers;
-        private Renderer[] cachedSoulRenderers;
-
         private void LateUpdate()
         {
-            if (mod == null || !mod.Active || !mod.EnableHUD.Value || !mod.SuppressNativeHUD.Value) return;
-            EnforceNativeHUDSuppression();
-        }
-
-        private void EnforceNativeHUDSuppression()
-        {
-            try
+            var hero = HeroController.SilentInstance;
+            if (!CanDraw(hero))
             {
-                if (GameCameras.instance == null) return;
-
-                if (Time.time >= nextHudCheck || cachedHealthRenderers == null || cachedSoulRenderers == null)
-                {
-                    nextHudCheck = Time.time + 0.5f;
-                    Transform cachedHealth = null;
-                    if (GameCameras.instance.hudCanvas != null)
-                        cachedHealth = GameCameras.instance.hudCanvas.transform.Find("Health");
-                    if (cachedHealth == null && GameCameras.instance.soulOrbFSM != null && GameCameras.instance.soulOrbFSM.transform.parent != null)
-                        cachedHealth = GameCameras.instance.soulOrbFSM.transform.parent.Find("Health");
-                    if (cachedHealth != null)
-                        cachedHealthRenderers = cachedHealth.GetComponentsInChildren<Renderer>(true);
-
-                    if (GameCameras.instance.soulOrbFSM != null)
-                    {
-                        cachedSoulRenderers = GameCameras.instance.soulOrbFSM.GetComponentsInChildren<Renderer>(true);
-                    }
-                }
-
-                if (cachedHealthRenderers != null)
-                {
-                    for (int i = 0; i < cachedHealthRenderers.Length; i++)
-                    {
-                        var r = cachedHealthRenderers[i];
-                        if (r != null && r.enabled) r.enabled = false;
-                    }
-                }
-
-                if (cachedSoulRenderers != null)
-                {
-                    for (int i = 0; i < cachedSoulRenderers.Length; i++)
-                    {
-                        var r = cachedSoulRenderers[i];
-                        if (r != null && r.enabled) r.enabled = false;
-                    }
-                }
-            }
-            catch { }
-        }
-
-        internal void Init(ModEntry m)
-        {
-            mod = m;
-            LoadOriginalHUDTextures();
-        }
-
-        private void LoadOriginalHUDTextures()
-        {
-            if (texturesLoaded) return;
-
-            string hudDir = "";
-            string[] possibleDirs = new string[]
-            {
-                @"C:\Users\andre\.gemini\antigravity\scratch\Cuphead-Hallownest\OriginalAssets\hud",
-                Path.Combine(Application.dataPath, @"Managed\OriginalAssets\hud"),
-                @"C:\Users\andre\Games\CupheadHallownest-Test\BepInEx\plugins\CupheadHallownest\OriginalAssets\hud"
-            };
-
-            foreach (var dir in possibleDirs)
-            {
-                if (Directory.Exists(dir) && File.Exists(Path.Combine(dir, "hud_ch_card_flip_0001.png")))
-                {
-                    hudDir = dir;
-                    break;
-                }
-            }
-
-            if (string.IsNullOrEmpty(hudDir))
-            {
-                if (mod != null) mod.Log("CH_HUD_WARNING: Original HUD directory not found.");
+                RestoreNativeHud();
                 return;
             }
 
+            EnsureAssets();
+            if (!mod.SuppressNativeHUD.Value || !CanShowHealth(hero))
+            {
+                RestoreNativeHud();
+                return;
+            }
+            RefreshNativeHud();
+        }
+
+        private bool CanDraw(HeroController hero)
+        {
+            if (mod == null || !mod.Active || !mod.EnableHUD.Value || !mod.Meter.IsBound ||
+                GameManager.instance == null || GameManager.instance.isPaused || !ModEntry.Applies(hero)) return false;
+            var state = hero.cState;
+            return state != null && !state.dead && !state.transitioning && !state.hazardDeath &&
+                   !state.hazardRespawning && hero.acceptingInput && !hero.controlReqlinquished;
+        }
+
+        private bool CanShowHealth(HeroController hero)
+        {
+            var data = hero.playerData;
+            return data != null && data.maxHealth > 0 && data.maxHealth <= 9 &&
+                   data.health > 0 && data.health <= data.maxHealth && data.healthBlue == 0 &&
+                   !data.equippedCharm_27 && !data.equippedCharm_29 && !BossSequenceController.BoundShell &&
+                   hpTextures != null && hpTextures[data.health] != null;
+        }
+
+        private void RefreshNativeHud()
+        {
+            var cameras = GameCameras.instance;
+            if (cameras != cachedCameras)
+            {
+                ResetNativeHud();
+                cachedCameras = cameras;
+            }
+            if (cameras == null || Time.unscaledTime < nextHudCheck) return;
+            nextHudCheck = Time.unscaledTime + 0.5f;
+
+            var root = cameras.hudCanvas != null ? cameras.hudCanvas.transform.Find("Health") : null;
+            if (root == null && cameras.soulOrbFSM != null)
+                root = cameras.soulOrbFSM.transform.parent?.Find("Health");
+            if (root != cachedHealthRoot)
+            {
+                RestoreNativeHud();
+                cachedHealthRoot = root;
+            }
+            if (root == null) return;
+
+            root.GetComponentsInChildren(true, discoveredRenderers);
+            for (int i = healthRenderers.Count - 1; i >= 0; i--)
+            {
+                var renderer = healthRenderers[i];
+                if (renderer != null && discoveredRenderers.Contains(renderer)) continue;
+                if (renderer != null) renderer.forceRenderingOff = false;
+                healthRenderers.RemoveAt(i);
+            }
+            foreach (var renderer in discoveredRenderers)
+            {
+                if (renderer == null || renderer.forceRenderingOff) continue;
+                renderer.forceRenderingOff = true;
+                if (!healthRenderers.Contains(renderer)) healthRenderers.Add(renderer);
+            }
+            discoveredRenderers.Clear();
+        }
+
+        private void RestoreNativeHud()
+        {
+            if (healthRenderers.Count > 0) nextHudCheck = 0f;
+            foreach (var renderer in healthRenderers)
+                if (renderer != null) renderer.forceRenderingOff = false;
+            healthRenderers.Clear();
+        }
+
+        internal void ResetNativeHud()
+        {
+            RestoreNativeHud();
+            cachedCameras = null;
+            cachedHealthRoot = null;
+            nextHudCheck = 0f;
+            discoveredRenderers.Clear();
+        }
+
+        internal void Init(ModEntry m) { mod = m; }
+
+        private void EnsureAssets()
+        {
+            string setting = mod.HudAssetDirectory.Value ?? "";
+            if (loadAttempted && string.Equals(setting, requestedAssetDirectory, StringComparison.Ordinal)) return;
+
+            ReleaseAssets();
+            requestedAssetDirectory = setting;
+            loadAttempted = true;
+            try
+            {
+                string directory = setting.Trim();
+                if (directory.Length == 0) directory = "hud";
+                if (!Path.IsPathRooted(directory)) directory = Path.Combine(mod.AssetRoot, directory);
+                if (!Directory.Exists(directory))
+                {
+                    mod.Log("CH_HUD_WARNING: original HUD directory not found. Native indicators remain available.");
+                    return;
+                }
+                LoadOriginalHUDTextures(directory);
+            }
+            catch (Exception error)
+            {
+                mod.Log("CH_HUD_WARNING: could not load original HUD textures: " + error.Message);
+                ClearTextures();
+            }
+        }
+
+        private void LoadOriginalHUDTextures(string hudDir)
+        {
             // 1. Load Card Flip frames (0001 to 0006)
             cardFrames = new Texture2D[6];
-            for (int i = 0; i < 6; i++)
+            hasCardFrames = true;
+            for (int i = 0; i < cardFrames.Length; i++)
             {
                 string path = Path.Combine(hudDir, $"hud_ch_card_flip_{i + 1:D4}.png");
                 cardFrames[i] = LoadTexture(path);
+                hasCardFrames &= cardFrames[i] != null;
             }
 
             // 2. Load HP badges (0 to 9)
@@ -177,8 +224,34 @@ namespace CupheadHallownest
                 if (tex != null) weaponIcons[key] = tex;
             }
 
-            texturesLoaded = true;
-            if (mod != null) mod.Log("CH_HUD_LOADED | Successfully loaded authentic Studio MDHR HUD sprites.");
+            mod.Log("CH_HUD_ASSETS_READ");
+        }
+
+        internal void ReleaseAssets()
+        {
+            ResetNativeHud();
+            ClearTextures();
+            loadAttempted = false;
+        }
+
+        private void ClearTextures()
+        {
+            if (cardFrames != null)
+                foreach (var texture in cardFrames) DestroyTexture(texture);
+            if (hpTextures != null)
+                foreach (var texture in hpTextures) DestroyTexture(texture);
+            DestroyTexture(hpFlash1);
+            DestroyTexture(hpFlash2);
+            foreach (var texture in weaponIcons.Values) DestroyTexture(texture);
+            hasCardFrames = false;
+            cardFrames = hpTextures = null;
+            hpFlash1 = hpFlash2 = null;
+            weaponIcons.Clear();
+        }
+
+        private static void DestroyTexture(Texture2D texture)
+        {
+            if (texture != null) UnityEngine.Object.Destroy(texture);
         }
 
         private static Texture2D LoadTexture(string path)
@@ -189,8 +262,17 @@ namespace CupheadHallownest
             {
                 filterMode = FilterMode.Bilinear
             };
-            ImageConversion.LoadImage(tex, bytes);
-            return tex;
+            try
+            {
+                if (ImageConversion.LoadImage(tex, bytes, true)) return tex;
+            }
+            catch
+            {
+                DestroyTexture(tex);
+                throw;
+            }
+            DestroyTexture(tex);
+            return null;
         }
 
         internal void ShowNotification(string text, float duration = 2.0f)
@@ -201,14 +283,9 @@ namespace CupheadHallownest
 
         private void OnGUI()
         {
-            if (mod == null || !mod.Active || !mod.EnableHUD.Value || Event.current.type != EventType.Repaint) return;
-            if (GameManager.instance == null || GameManager.instance.isPaused || !mod.Meter.IsBound) return;
+            if (Event.current.type != EventType.Repaint) return;
             var hero = HeroController.SilentInstance;
-            if (!ModEntry.Applies(hero) || hero.cState == null || hero.cState.dead || hero.cState.transitioning ||
-                hero.cState.hazardDeath || hero.cState.hazardRespawning ||
-                !hero.acceptingInput || hero.controlReqlinquished) return;
-
-            if (!texturesLoaded) LoadOriginalHUDTextures();
+            if (!CanDraw(hero)) return;
 
             TrackHealth(hero);
 
@@ -221,7 +298,7 @@ namespace CupheadHallownest
                 float uiScale = Screen.height / 720f;
                 GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1f));
 
-                DrawOriginalHP(hero);
+                if (CanShowHealth(hero)) DrawOriginalHP(hero);
                 DrawOriginalCards(mod.Meter);
                 DrawOriginalWeaponIcon();
 
@@ -248,14 +325,23 @@ namespace CupheadHallownest
 
         private void DrawOriginalCards(SuperMeter meter)
         {
-            if (cardFrames == null || cardFrames[0] == null) return;
+            if (!hasCardFrames)
+            {
+                if (lastCards != meter.Cards)
+                {
+                    lastCards = meter.Cards;
+                    cardsLabel = "Super " + lastCards + "/" + SuperMeter.CardCount;
+                }
+                GUI.Label(new Rect(152f, 674f, 100f, 30f), cardsLabel, StatusStyle());
+                return;
+            }
 
             const float cardW = 20f;
             const float cardH = 30f;
             const float spacing = 18f; // LevelHUDPlayerSuper.cs: private const float SPACE = 18f;
 
             // Positioned at bottom-left next to HP badge in 720p virtual space
-            float startX = 112f;
+            float startX = 152f;
             float baseY = 720f - 46f;
 
             bool superReady = meter.Cards >= SuperMeter.CardCount;
@@ -373,7 +459,17 @@ namespace CupheadHallownest
                 GUI.color = savedHpColor;
                 GUI.matrix = savedHpMatrix;
             }
+
+            if (lastCapacity != hero.playerData.maxHealth)
+            {
+                lastCapacity = hero.playerData.maxHealth;
+                capacityLabel = "/ " + lastCapacity;
+            }
+            GUI.Label(new Rect(x + w + 2f, y, 48f, h), capacityLabel, StatusStyle());
         }
+
+        private GUIStyle StatusStyle() => statusStyle ??
+            (statusStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, fontSize = 16 });
 
         private void DrawOriginalWeaponIcon()
         {

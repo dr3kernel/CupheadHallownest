@@ -1,0 +1,363 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using UnityEngine;
+
+namespace GlobalEnums
+{
+    public enum CollisionSide { Left }
+    public enum HazardType { NON_HAZARD }
+    public enum HeroSounds { JUMP, WALLJUMP }
+    public enum HeroTransitionState { WAITING, DROPPING_DOWN, ENTERING_SCENE }
+    public enum GatePosition { other, top }
+    public enum ActorStates { idle, hard_landing }
+}
+
+public enum AttackTypes { Nail, Spell }
+
+public sealed class HealthManager : MonoBehaviour, IHitResponder
+{
+    public bool isDead, IsInvincible;
+    public int hp = 500;
+    public int Id;
+    internal Action OnHit;
+    public void Hit(HitInstance hit)
+    {
+        if (IsInvincible && !hit.IgnoreInvulnerable) return;
+        hp -= hit.DamageDealt;
+        CupheadHallownest.FixtureCombat.Hits.Add((Id, hit.DamageDealt, hit.AttackType));
+        OnHit?.Invoke();
+    }
+}
+
+public interface IHitResponder { void Hit(HitInstance hit); }
+
+public struct HitInstance
+{
+    public int DamageDealt;
+    public AttackTypes AttackType;
+    public GameObject Source;
+    public float Direction, MagnitudeMultiplier, Multiplier;
+    public bool CircleDirection, IgnoreInvulnerable;
+}
+
+public sealed class Breakable : MonoBehaviour { public bool isBroken; }
+public sealed class BreakableObject : MonoBehaviour { }
+public sealed class BreakablePoleSimple : MonoBehaviour { }
+public sealed class BreakableInfectedVine : MonoBehaviour { }
+public sealed class VinePlatformCut : MonoBehaviour { }
+public sealed class BridgeLever : MonoBehaviour { }
+public sealed class GeoRock : MonoBehaviour { }
+
+public sealed class GameManager
+{
+    public static GameManager instance;
+    public bool isPaused;
+}
+
+public sealed class HeroAudioController : MonoBehaviour { }
+public sealed class HeroAnimationController : MonoBehaviour
+{
+    public AnimationFixture animator;
+    public sealed class AnimationFixture { public AnimationClipFixture CurrentClip; }
+    public sealed class AnimationClipFixture { public string name; }
+}
+
+public sealed class HeroController : MonoBehaviour
+{
+    public bool acceptingInput = true, controlReqlinquished;
+    public HeroControllerStates cState = new HeroControllerStates();
+    public PlayerState playerData = new PlayerState();
+    public InputHandler inputHandler = new InputHandler();
+    public readonly Collider2D Body;
+    public HeroController()
+    {
+        Body = gameObject.AddComponent<Collider2D>();
+        Body.bounds.extents = new Vector3(.5f, .75f, 0f);
+        gameObject.AddComponent<MeshRenderer>();
+        gameObject.AddComponent<Rigidbody2D>();
+    }
+    public GlobalEnums.HeroTransitionState transitionState;
+    public GlobalEnums.GatePosition gatePosition;
+    public GlobalEnums.ActorStates hero_state;
+    public float move_input, vertical_input;
+    public static HeroController SilentInstance => CupheadHallownest.ModEntry.Instance.Hero;
+    public float RUN_SPEED = 8f, RUN_SPEED_CH = 10f, RUN_SPEED_CH_COMBO = 12f, WALK_SPEED = 5f;
+    public float DASH_SPEED = 20f, DASH_TIME = .25f, JUMP_SPEED = 18f;
+    public int JUMP_STEPS = 8;
+    public bool wallLocked, dashingDown;
+    public float dash_timer;
+}
+
+public sealed class HeroControllerStates
+{
+    public bool transitioning, dead, hazardDeath, hazardRespawning, casting, focusing,
+        recoiling, recoilFrozen, superDashing, onGround, inAcid, swimming,
+        recoilingLeft, recoilingRight, backDashing, bouncing, shroomBouncing,
+        wallSliding, wallJumping, inWalkZone, shadowDashing, dashing, jumping, falling, willHardLand;
+    public bool facingRight = true;
+}
+
+public static class BossSequenceController { public static bool BoundShell; }
+
+public sealed class PlayerState
+{
+    public bool hasSuperDash, hasSpell, hasDreamNail, canDash;
+    public int health = 3, maxHealth = 5, healthBlue;
+    public bool equippedCharm_27, equippedCharm_29;
+}
+
+public sealed class InputHandler { public readonly Actions inputActions = new Actions(); }
+public sealed class ActionState { public bool IsPressed, WasPressed; }
+public sealed class Actions
+{
+    public readonly ActionState jump = new ActionState(), dash = new ActionState(), attack = new ActionState(),
+        cast = new ActionState(), dreamNail = new ActionState(), superDash = new ActionState();
+}
+
+namespace CupheadHallownest
+{
+    internal sealed class Setting<T> { internal T Value { get; set; } }
+
+    internal sealed class ModEntry
+    {
+        internal enum Weapon { Peashooter, Spread, Chaser, Roundabout, Lobber, Charge, Crackshot, Converge, TwistUp }
+        internal static ModEntry Instance;
+        internal readonly HeroController Hero = new HeroController();
+        internal readonly SuperMeter Meter = new SuperMeter();
+        internal bool IsAimLocked => Inputs.IsAimLocked;
+        internal readonly Setting<bool> SourceMovement = new Setting<bool> { Value = true };
+        internal readonly Setting<bool> SourceJumpHold = new Setting<bool>();
+        internal readonly Setting<bool> UseOriginalChargeDamage = new Setting<bool>();
+        internal readonly Setting<bool> EnableDiagnostics = new Setting<bool>();
+        internal readonly Setting<KeyCode> CupheadGamepadModifier = new Setting<KeyCode>();
+        internal readonly CupheadAnimationSystem Visual;
+        internal readonly AnimationBank Animations = new AnimationBank();
+        internal readonly Setting<float> VisualY = new Setting<float>();
+        internal readonly Setting<float> VisualSize = new Setting<float> { Value = 1f };
+        internal bool Shooting => Weapons.Shooting;
+        internal readonly OriginalAtlas Atlas = new OriginalAtlas();
+        internal readonly CupheadEffectsSystem Effects = new CupheadEffectsSystem();
+        internal UIManager UI;
+        internal string AssetRoot = "fixture-no-game";
+        internal readonly Setting<string> HudAssetDirectory = new Setting<string>();
+        internal readonly Setting<bool> EnableHUD = new Setting<bool> { Value = true };
+        internal readonly Setting<bool> SuppressNativeHUD = new Setting<bool> { Value = true };
+        internal readonly CupheadCharmSystem Charms = new CupheadCharmSystem();
+        internal readonly AttackContact SuperContact = new AttackContact(new GameObject());
+        internal readonly BulletPool Pool = new BulletPool();
+        internal readonly HollowKnightHostAdapter Host;
+        internal readonly FixtureParryAdapter Parry = new FixtureParryAdapter();
+        internal readonly CupheadWeaponSystem Weapons;
+        internal readonly CupheadInputController Inputs;
+        internal readonly CupheadSuperSystem Super = new CupheadSuperSystem();
+        internal readonly List<ProjectileSample> Trace = new List<ProjectileSample>();
+        internal bool Active = true;
+        internal float MotionScale = ScaleSystem.StandardMotionScale;
+        internal float VisualScale = ScaleSystem.BaseVisualScale;
+
+        internal ModEntry()
+        {
+            Instance = this;
+            Host = new HollowKnightHostAdapter(Hero);
+            Weapons = new CupheadWeaponSystem(this);
+            Inputs = new CupheadInputController(this, Hero);
+            Visual = new CupheadAnimationSystem(Hero, this);
+            Super.Init(this, Hero);
+        }
+
+        internal static bool Applies(HeroController hero) => Instance.Active && hero == Instance.Hero;
+        internal static Vector2 Aim(HeroController hero) => CupheadInputController.GetAimDirection(hero, Instance.Inputs.IsAimLocked);
+        internal void Fail(Exception e) { throw new InvalidOperationException("The controller reported a fixture failure", e); }
+        internal void Log(string text) { }
+        internal void LogSuper(string text) { }
+        internal void MotionLog(string text) { }
+        internal void LogVisual(string text) { }
+        internal void TraceParryFrame(string phase, int index, Sprite sprite, bool right) { }
+        internal void TraceEmission(string pose, int index, Sprite sprite, Vector3 muzzle, Vector2 direction, float pixels, bool shown) { }
+        internal bool TryTraceContact() => false;
+        internal void CycleWeapon(bool forward) => Weapons.CycleWeapon(forward);
+        internal void TraceProjectile(int id, string stage, string weapon, bool ex, SpriteRenderer renderer,
+            Vector3 point, Vector2 direction, int damage, float radius, float speed, float range) =>
+            Trace.Add(new ProjectileSample(id, stage, weapon, ex, point, direction, damage, radius, speed, range));
+    }
+
+    internal sealed class ProjectileSample
+    {
+        internal readonly int Id, Damage;
+        internal readonly string Stage, Weapon;
+        internal readonly bool EX;
+        internal readonly Vector3 Position;
+        internal readonly Vector2 Direction;
+        internal readonly float Radius, Speed, Range;
+        internal ProjectileSample(int id, string stage, string weapon, bool ex, Vector3 position, Vector2 direction,
+            int damage, float radius, float speed, float range)
+        {
+            Id = id; Stage = stage; Weapon = weapon; EX = ex; Position = position;
+            Direction = direction; Damage = damage; Radius = radius; Speed = speed; Range = range;
+        }
+    }
+
+    internal sealed class FixtureParryAdapter
+    {
+        internal readonly CupheadParryEngine Engine = new CupheadParryEngine();
+        internal bool IsFrozen => Engine.IsFrozen;
+        internal bool PoseActive { get; set; }
+        internal bool NativeReplayPending => Engine.NativeReplayPending;
+        internal bool TakeBufferedInput(ParryInput input) => Engine.TakeInput(input);
+        internal void InterruptByAction(bool cancelPassive = true) { Engine.InterruptWindow(); }
+    }
+
+    internal sealed class HollowKnightHostAdapter
+    {
+        internal static readonly FieldInfo InputHandlerField = typeof(HeroController).GetField("inputHandler");
+        internal Collider2D BodyCollider { get; }
+        internal Vector3 Feet => default;
+        internal bool AttackAllowed = true;
+        internal int AttackClears;
+        internal HollowKnightHostAdapter(HeroController owner) { BodyCollider = owner.Body; }
+        internal bool CanAttack(HeroController owner) => AttackAllowed;
+        internal void ClearAttackQueue(HeroController owner) { AttackClears++; }
+    }
+
+    // Synthetic frames with stable names allow a test to read the state actually presented.
+    internal sealed class AnimationBank
+    {
+        internal sealed class Clip
+        {
+            internal readonly Sprite[] Frames;
+            internal readonly float Duration;
+            internal Clip(string name, float duration)
+            {
+                Duration = duration;
+                Frames = new Sprite[8];
+                for (int i = 0; i < Frames.Length; i++)
+                    Frames[i] = new Sprite { name = name + ":" + i };
+            }
+            internal int SampleIndex(float age) => Math.Min(7, (int)(Math.Max(0f, age) * 24f));
+            internal Sprite Sample(float age) => Frames[SampleIndex(age)];
+        }
+
+        internal readonly Sprite[] PinkParryFrames = new Clip("pink", .3333f).Frames;
+        private readonly Dictionary<string, Clip> clips = new Dictionary<string, Clip>();
+        internal Clip Get(string key)
+        {
+            if (!clips.TryGetValue(key, out Clip result))
+            {
+                float duration = key.StartsWith("shoot_", StringComparison.Ordinal) ? .125f : .3333f;
+                result = new Clip(key, duration);
+                clips.Add(key, result);
+            }
+            return result;
+        }
+    }
+
+    internal sealed class OriginalAtlas
+    {
+        private static readonly Sprite[] Frames = { new Sprite() };
+        internal bool HasWeapon(string name) => true;
+        internal Sprite[] MuzzleFlash(string name) => Frames;
+        internal Action OnProjectile;
+        internal Sprite[] Projectile(string name, bool ex)
+        {
+            OnProjectile?.Invoke();
+            return Frames;
+        }
+        internal Sprite[] ImpactEffect(string name, bool ex = false) => Frames;
+        internal float ScaleSequenceWidth(Sprite[] frames, float width) => width;
+        internal float ScaleSequence(Sprite[] frames, float extent) => extent;
+    }
+
+    internal sealed class CupheadEffectsSystem
+    {
+        internal bool GhostActive { get; private set; }
+        internal Vector2 GhostPoint { get; private set; }
+        internal void Spawn(Vector3 point, Sprite[] frames, float angle, float extent, bool impact) { }
+        internal void BeginGhost(Vector2 point) { GhostActive = true; GhostPoint = point; }
+        internal void UpdateGhost(Vector2 point, float elapsed, float horizontal) { GhostPoint = point; }
+        internal void EndGhost() { GhostActive = false; }
+        internal void GroundDash(Vector3 feet) { }
+        internal void GroundJump(Vector3 feet) { }
+    }
+
+    internal static class CupheadAudioSystem
+    {
+        internal static bool Charging { get; private set; }
+        internal static void Play(string name) { }
+        internal static void PlayVariation(string name) { }
+        internal static bool TryPlayVariation(string name) => true;
+        internal static void PlayWeaponFire(string name) { }
+        internal static void StartFiringLoop(string name) { }
+        internal static void StopFiringLoop() { Charging = false; }
+        internal static void StartCharge() { Charging = true; }
+        internal static void ChargeReady() { }
+        internal static void ReleaseCharge(bool full) { Charging = false; }
+        internal static void PlayImpact(string name, bool ex) { }
+        internal static void PlayEX(string name) { }
+        internal static void PlaySuper(int channel, string name, bool loop = false) { }
+        internal static void StopSuper() { }
+    }
+
+    internal sealed class CupheadCharmSystem
+    {
+        internal bool ProtectsDash(HeroController hero) => false;
+        internal void CycleCharm() { }
+        internal bool HasWeaponPenalty => false;
+        internal int WeaponDamage(int damage, out int remainder) { remainder = 0; return damage; }
+        internal void CommitWeaponDamage(int remainder) { }
+    }
+
+
+    internal enum ParryEffectKind { None, Spark, Aura }
+
+    internal sealed class VisualFXPool
+    {
+        internal static VisualFXPool Instance => null;
+        internal void Despawn(VisualFX effect) { }
+    }
+
+    internal sealed class BulletPool
+    {
+        internal static BulletPool Instance => ModEntry.Instance.Pool;
+        internal readonly List<CupheadBullet> Active = new List<CupheadBullet>();
+        private readonly Stack<CupheadBullet> recycled = new Stack<CupheadBullet>();
+        internal int Capacity = 128;
+        internal int FailOnSpawn = -1;
+        private int spawnCalls;
+        internal int ActiveCount => Active.Count;
+        internal bool HasCapacity(int count) => Active.Count + count <= Capacity;
+        internal CupheadBullet Spawn()
+        {
+            if (++spawnCalls == FailOnSpawn || !HasCapacity(1)) return null;
+            CupheadBullet bullet;
+            if (recycled.Count > 0) bullet = recycled.Pop();
+            else
+            {
+                bullet = new CupheadBullet();
+                bullet.SetContact(new AttackContact(new GameObject()));
+            }
+            Active.Add(bullet);
+            return bullet;
+        }
+        internal void Despawn(CupheadBullet bullet)
+        {
+            if (!Active.Remove(bullet)) return;
+            bullet.Release();
+            recycled.Push(bullet);
+        }
+        internal void DespawnAll()
+        {
+            while (Active.Count > 0) Despawn(Active[Active.Count - 1]);
+        }
+        internal void ReleaseChaserOrbit(HeroController owner)
+        {
+            foreach (var bullet in Active) bullet.ReleaseOrbit(owner);
+        }
+    }
+
+    internal static class FixtureCombat
+    {
+        internal static readonly List<(int Id, int Damage, AttackTypes Type)> Hits =
+            new List<(int, int, AttackTypes)>();
+    }
+}

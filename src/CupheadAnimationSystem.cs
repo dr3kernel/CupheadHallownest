@@ -30,7 +30,7 @@ namespace CupheadHallownest
         private string state;
         private AnimationBank.Clip clip;
         private float elapsed;
-        private bool loop, moving, cinematicDropSeen;
+        private bool loop, moving, cinematicDropSeen, hardLandingPlayed, powerupPlayed;
         private int emissionFrame = -1;
         private MuzzleRules.Pose firePose;
         private float fireUntil = -100f;
@@ -226,8 +226,12 @@ namespace CupheadHallownest
             if (crouching) heading = MuzzleRules.FacesRight(direction.x, s.facingRight) ? Vector2.right : Vector2.left;
             firePose = MuzzleRules.Resolve(heading.x, heading.y, s.onGround, moving, crouching, mod.IsAimLocked);
             bool parryOwnsPose = mod.Parry?.PoseActive == true;
-            if (!parryOwnsPose && s.onGround) SetState(firePose.Clip, firePose.Running, !firePose.Running);
-            var firingClip = parryOwnsPose || !s.onGround ? mod.Animations.Get(firePose.Clip) : clip;
+            if (!parryOwnsPose)
+            {
+                bool isPoseChange = state != firePose.Clip;
+                SetState(firePose.Clip, firePose.Running, isPoseChange && !firePose.Running);
+            }
+            var firingClip = parryOwnsPose ? mod.Animations.Get(firePose.Clip) : clip;
             int index = firePose.Running ? firingClip.SampleIndex(elapsed) : firePose.EmissionIndex;
             var sprite = firingClip.Frames[index];
             if (sprite == null) return false;
@@ -236,7 +240,7 @@ namespace CupheadHallownest
             float cadence = mod.Weapons?.CurrentCadence ?? 0.15f;
             fireUntil = Time.time + (firePose.Running ? Mathf.Max(cadence + 0.05f, 0.15f) : firingClip.Duration);
             fireDirection = heading;
-            if (!parryOwnsPose && s.onGround) PresentFrame(sprite);
+            if (!parryOwnsPose) PresentFrame(sprite);
             UpdateTransformAndVisibility(s, heading);
             // The atlas stores pivots in sprite-local coordinates. The renderer's
             // world transform already includes the calibrated scale, VisualY and crouch.
@@ -253,6 +257,8 @@ namespace CupheadHallownest
         internal void ResetScene()
         {
             cinematicDropSeen = false;
+            hardLandingPlayed = false;
+            powerupPlayed = false;
             moving = false;
             RestoreDefaultState();
         }
@@ -295,7 +301,7 @@ namespace CupheadHallownest
 
             bool paused = GameManager.instance == null || GameManager.instance.isPaused;
 
-            if (!paused && clip != null && (state == "idle" || emissionFrame != Time.frameCount || state == "parry"))
+            if (!paused && clip != null && (state == "idle" || emissionFrame != Time.frameCount || state == "parry" || !s.onGround))
             {
                 elapsed += Mathf.Max(0f, Time.deltaTime);
                 if (loop) elapsed = Mathf.Repeat(elapsed, clip.Duration);
@@ -307,6 +313,11 @@ namespace CupheadHallownest
                 PresentFrame(clip.Sample(elapsed));
                 UpdateTransformAndVisibility(s, ModEntry.Aim(hero));
                 return;
+            }
+
+            if (!s.onGround)
+            {
+                hardLandingPlayed = false;
             }
 
             UpdateMoving();
@@ -325,6 +336,13 @@ namespace CupheadHallownest
             if (animCtrl != null && animCtrl.animator != null && animCtrl.animator.CurrentClip != null)
             {
                 hkAnim = animCtrl.animator.CurrentClip.name;
+            }
+
+            bool isNativePowerup = hkAnim.IndexOf("Get", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                  hkAnim.IndexOf("Power", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (!isNativePowerup)
+            {
+                powerupPlayed = false;
             }
 
             bool isDroppingCinematic = hero.transitionState == GlobalEnums.HeroTransitionState.DROPPING_DOWN ||
@@ -350,7 +368,7 @@ namespace CupheadHallownest
                 if (state != "hard_land") SetState("hard_land", false);
                 else if (elapsed >= clip.Duration) SetState("idle", true);
             }
-            else if (s.onGround && (cinematicDropSeen || s.willHardLand || hkAnim == "HardLand" ||
+            else if (s.onGround && !hardLandingPlayed && (cinematicDropSeen || s.willHardLand || hkAnim == "HardLand" ||
                                     hero.hero_state == GlobalEnums.ActorStates.hard_landing))
             {
                 if (state != "hard_land")
@@ -361,7 +379,7 @@ namespace CupheadHallownest
                 else if (elapsed >= clip.Duration)
                 {
                     cinematicDropSeen = false;
-                    s.willHardLand = false;
+                    hardLandingPlayed = true;
                     SetState("idle", true);
                 }
             }
@@ -370,7 +388,7 @@ namespace CupheadHallownest
                 if (elapsed >= clip.Duration)
                 {
                     cinematicDropSeen = false;
-                    s.willHardLand = false;
+                    hardLandingPlayed = true;
                     SetState("idle", true);
                 }
             }
@@ -378,17 +396,31 @@ namespace CupheadHallownest
             {
                 SetState("duck_idle", true);
             }
-            else if (hkAnim.IndexOf("Get", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     hkAnim.IndexOf("Power", StringComparison.OrdinalIgnoreCase) >= 0)
+            else if (isNativePowerup)
             {
-                if (state != "powerup") SetState("powerup", false);
-                else if (elapsed >= clip.Duration) SetState("idle", true);
+                if (!powerupPlayed)
+                {
+                    if (state != "powerup") SetState("powerup", false);
+                    else if (elapsed >= clip.Duration)
+                    {
+                        powerupPlayed = true;
+                        SetState("idle", true);
+                    }
+                }
             }
             else if (state == "powerup")
             {
-                if (elapsed >= clip.Duration) SetState("idle", true);
+                if (elapsed >= clip.Duration)
+                {
+                    powerupPlayed = true;
+                    SetState("idle", true);
+                }
             }
-            else if (s.onGround && firingPose && !s.transitioning)
+            else if (airPose == "parry" || airPose == "dash_air" || airPose == "dash_ground" || (!s.onGround && isDroppingCinematic))
+            {
+                SetState(airPose ?? "jump_descend", airPose == "jump_descend" || s.superDashing);
+            }
+            else if (firingPose && !s.transitioning)
             {
                 SetState(firePose.Clip, firePose.Running);
             }

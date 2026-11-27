@@ -1,0 +1,133 @@
+using System;
+
+namespace CupheadHallownest
+{
+    internal readonly struct ShotProfile
+    {
+        internal readonly float OriginalDamage;
+        internal readonly int HostDamage;
+        internal readonly float SpeedPixels;
+        internal readonly int Count;
+        private readonly float distance;
+        private readonly bool pixels;
+
+        internal ShotProfile(float originalDamage, int hostDamage, float speedPixels, float distance,
+                             int count = 1, bool pixels = false)
+        {
+            OriginalDamage = originalDamage;
+            HostDamage = hostDamage;
+            SpeedPixels = speedPixels;
+            Count = count;
+            this.distance = distance;
+            this.pixels = pixels;
+        }
+
+        internal float Range(float scale) => pixels ? distance * scale : distance;
+    }
+
+    internal readonly struct WeaponProfile
+    {
+        internal readonly float Cadence;
+        internal readonly ShotProfile Basic, EX;
+
+        internal WeaponProfile(float cadence, ShotProfile basic, ShotProfile ex)
+        {
+            Cadence = cadence;
+            Basic = basic;
+            EX = ex;
+        }
+    }
+
+    internal static class WeaponProfiles
+    {
+        // Cuphead 1.3.4 references: parameter JSON, projectile asset map and the AGY handoff.
+        // The handoff reports the actual five directions. The older asset map reports a 45-degree cone.
+        internal const float SpreadConeDegrees = 60f;
+        internal const float SpreadExRingPixels = 100f;
+        internal const float ChaserFlightSeconds = 2.5f;
+        internal const float ChaserHomingEaseSeconds = 0.40f;
+        internal const float ChaserOrbitPixels = 100f;
+        internal const float ChaserOrbitEnterSeconds = 0.75f;
+        internal const int LobberGroundBounces = 2;
+        internal const float LobberBounceRatio = 1.3f;
+        internal const float LobberGravity = 3600f;
+        internal const float LobberExGravity = 2750f;
+        internal const float LobberExFuseSeconds = 2f;
+        internal const float RoundaboutReturnMultiplier = 1.6f;
+        internal const int RoundaboutExPulseDamage = 5;
+        internal const int RoundaboutExMaxDamage = 35;
+        internal const float RoundaboutExPulseSeconds = 0.20f;
+        internal const int PeashooterExMaxDamage = 25;
+        internal const float PeashooterExPulseDistancePixels = 80f;
+        internal const int PeashooterExTargetLimit = 5;
+        internal const float ChargeMediumSeconds = .4f;
+        internal const int ChargeMediumDamage = 20;
+        internal const float ChargeFullSeconds = 1f;
+        internal const float CrackshotSplitPixels = 290f;
+        internal const float CrackshotCometSpeed = 2500f;
+        internal const float CrackshotCometOriginalDamage = 6.70f;
+        internal const int TurretShots = 5;
+        internal const int TurretParryDamage = 14;
+        internal const float TurretProjectileSpeed = 2000f;
+        internal const float ChargeExRadiusPixels = 300f;
+        internal const float ConvergeFanDegrees = 25f;
+        internal const float ConvergeLockedFanDegrees = 10f;
+        internal const float ConvergeExHeightPixels = 86.5f;
+        internal const float ConvergeExDuration = 0.30f;
+        internal const int CyclonePulseDamage = 8;
+        internal const int CycloneMaxDamage = 37;
+        internal const float CyclonePulseSeconds = 0.30f;
+
+        // Hallownest calibration. All unscaled distances below are host world units.
+        internal const float PeashooterRadius = .35f;
+        internal const float ChargeExExtent = 1.40f;
+        internal const float ChaserTurnRate = 8f;
+        internal const float ChaserJitterDegrees = 5f;
+        internal const int RoundaboutReturnHostDamage = 8;
+        internal const float RoundaboutReturnOriginalDamage = 12.75f;
+        internal const float RoundaboutExTurnWorld = .4f;
+        internal const float TurretCadenceSeconds = .28f;
+        internal const float HomingScanRadius = 9f;
+        internal const float LobberBounceMinimum = 2f;
+        internal const float LobberBounceLossPixels = 800f;
+        internal const int CrackshotCometHostDamage = 3;
+        internal const int LobberExGroundBounces = 1;
+        internal static readonly ShotProfile ChargeFull = new ShotProfile(46f, 28, 1300f, 30f);
+
+        private static readonly float[] RoundaboutTurn = { 550f, 450f, 520f, 480f };
+        private static readonly float[] TwistUpHorizontal = { 630f, 819f, 945f };
+        private static readonly float[] TwistUpRamp = { 1.08f, .81f, .945f };
+
+        private static readonly WeaponProfile[] Profiles =
+        {
+            new WeaponProfile(.11f, new ShotProfile(4f, 4, 2250f, 30f), new ShotProfile(8.334f, PeashooterExMaxDamage, 1500f, 30f)),
+            new WeaponProfile(.13f, new ShotProfile(1.24f, 2, 2250f, 375f, count: 5, pixels: true), new ShotProfile(4.3f, 4, 500f, 18f, count: 8)),
+            new WeaponProfile(.15f, new ShotProfile(2.85f, 3, 1000f, 1000f * ChaserFlightSeconds, pixels: true), new ShotProfile(7f, 7, 1500f, 25f, count: 4)),
+            new WeaponProfile(.25f, new ShotProfile(8.5f, 5, 1400f, 30f), new ShotProfile(RoundaboutExPulseDamage, RoundaboutExPulseDamage, 1000f, 30f)),
+            new WeaponProfile(.33f, new ShotProfile(11.6f, 7, 1200f, 30f), new ShotProfile(28f, 28, 1600f, 0f)),
+            new WeaponProfile(.25f, new ShotProfile(6f, 4, 1050f, 30f), new ShotProfile(26f, 26, 0f, ChargeExRadiusPixels, pixels: true)),
+            new WeaponProfile(.32f, new ShotProfile(10.56f, 5, 1050f, 30f), new ShotProfile(TurretParryDamage, TurretParryDamage, 950f, 25f)),
+            new WeaponProfile(.22f, new ShotProfile(2.67f, 2, 1800f, 2000f, count: 3, pixels: true), new ShotProfile(21f, 21, 0f, 28f)),
+            new WeaponProfile(.20f, new ShotProfile(2.33f, 2, 0f, 30f, count: 3), new ShotProfile(CyclonePulseDamage, CyclonePulseDamage, 1100f, 25f))
+        };
+
+        internal static WeaponProfile At(int weapon) => Profiles[weapon];
+
+        internal static int ChargeDamage(ShotProfile shot, float elapsed, bool original)
+        {
+            if (!original) return shot.HostDamage;
+            if (elapsed >= ChargeMediumSeconds && elapsed < ChargeFullSeconds) return ChargeMediumDamage;
+            return (int)shot.OriginalDamage;
+        }
+        internal static float RoundaboutTurnPixels(int shot) => RoundaboutTurn[shot & 3];
+        internal static float TwistSpeed(int lane) => TwistUpHorizontal[lane];
+        internal static float TwistRamp(int lane) => TwistUpRamp[lane];
+
+        internal static float NextShot(float now, float scheduled, float cadence, float frame, bool continuous)
+        {
+            // Keep small frame quantization errors out of a held burst. Never bank a missed shot.
+            float lag = now - scheduled;
+            return (continuous && scheduled > 0f && lag >= 0f && lag <= Math.Min(frame, cadence) ? scheduled : now) + cadence;
+        }
+    }
+}

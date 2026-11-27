@@ -1,0 +1,70 @@
+using UnityEngine;
+
+public sealed class GameCameras
+{
+    public static GameCameras instance;
+    public GameObject hudCanvas;
+    public PlayMakerFSM soulOrbFSM;
+}
+
+namespace UnityEngine
+{
+    public static class Application { public static string dataPath => "fixture-no-game"; }
+    public static class Screen { public static int width => 1280; public static int height => 720; }
+    public enum TextureFormat { RGBA32 }
+    public enum FilterMode { Bilinear }
+    public enum FontStyle { Bold }
+    public enum TextAnchor { MiddleCenter }
+    public enum EventType { Repaint }
+    public sealed class Event
+    {
+        public static readonly Event current = new Event();
+        public EventType type => EventType.Repaint;
+    }
+    public sealed class Texture2D
+    {
+        public static readonly Texture2D whiteTexture = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+        public readonly int width, height;
+        public FilterMode filterMode;
+        public bool Destroyed;
+        public Texture2D(int width, int height, TextureFormat format, bool mipmaps)
+        {
+            this.width = width;
+            this.height = height;
+        }
+    }
+    public static class ImageConversion
+    {
+        internal static Texture2D LastDecoded;
+        public static bool LoadImage(Texture2D texture, byte[] bytes, bool markNonReadable = false)
+        {
+            LastDecoded = texture;
+            return bytes.Length > 0 && bytes[0] != 0;
+        }
+    }
+    public struct Rect { public Rect(float x, float y, float width, float height) { } }
+    public struct Matrix4x4 { public static Matrix4x4 TRS(Vector3 p, Quaternion q, Vector3 s) => default; }
+    public sealed class GUIStyle
+    {
+        public GUIStyle() { }
+        public GUIStyle(GUIStyle original) { }
+        public int fontSize;
+        public FontStyle fontStyle;
+        public TextAnchor alignment;
+        public readonly LabelStyle normal = new LabelStyle();
+        public sealed class LabelStyle { public Color textColor; }
+    }
+    public static class GUIUtility { public static void ScaleAroundPivot(Vector2 scale, Vector2 pivot) { } }
+    public static class GUI
+    {
+        internal static int DrawCalls;
+        internal static string LastLabel;
+        public static Color color;
+        public static Matrix4x4 matrix;
+        public static readonly Skin skin = new Skin();
+        public sealed class Skin { public readonly GUIStyle label = new GUIStyle(); }
+        public static void DrawTexture(Rect rect, Texture2D texture) { DrawCalls++; }
+        public static void DrawTextureWithTexCoords(Rect rect, Texture2D texture, Rect uv) { DrawCalls++; }
+        public static void Label(Rect rect, string label, GUIStyle style) { LastLabel = label; }
+    }
+}

@@ -4,33 +4,33 @@ namespace CupheadHallownest
 {
     internal static class BallisticRules
     {
-        internal const float PeashooterCadence = 0.11f;
-        internal const float PeashooterRadius = 0.35f;
-        internal const float PeashooterRange = 30f;
-        internal const int PeashooterDamage = 4;
-        internal const float RoundaboutReturnMultiplier = 1.6f;
-        internal const float CrackshotSplitPixels = 290f;
-        internal const float CrackshotCometPixelsPerSecond = 2500f;
-        internal const int CrackshotCometDamage = 3;
+        internal static float PeashooterCadence => WeaponProfiles.At(0).Cadence;
+        internal const float PeashooterRadius = WeaponProfiles.PeashooterRadius;
+        internal static float PeashooterRange => WeaponProfiles.At(0).Basic.Range(1f);
+        internal static int PeashooterDamage => WeaponProfiles.At(0).Basic.HostDamage;
+        internal const float RoundaboutReturnMultiplier = WeaponProfiles.RoundaboutReturnMultiplier;
+        internal const float CrackshotSplitPixels = WeaponProfiles.CrackshotSplitPixels;
+        internal const float CrackshotCometPixelsPerSecond = WeaponProfiles.CrackshotCometSpeed;
+        internal const int CrackshotCometDamage = WeaponProfiles.CrackshotCometHostDamage;
 
-        internal const float PeashooterExSpeedPixels = 1500f;
-        internal const float PeashooterExPulseDistancePixels = 80f;
-        internal const int PeashooterExMaxDamage = 25;
-        internal const float SpreadCadence = 0.13f;
-        internal const float SpreadExSpeedPixels = 500f;
-        internal const float ChaserExSpeedPixels = 1500f;
-        internal const float ChaserExOrbitPixels = 100f;
-        internal const float ChaserExOrbitEnterSeconds = 0.75f;
-        internal const float ChargeExRadiusPixels = 300f;
-        internal const float ChargeExExtent = 1.40f;
-        internal const float CrackshotCadence = 0.32f;
-        internal const float TurretCadenceSeconds = 0.28f; // Existing port cadence.
-        internal const int TurretShots = 5;
-        internal const int TurretParryDamage = 14;
-        internal const float TurretProjectileSpeedPixels = 2000f;
-        internal const float ConvergeExHeightPixels = 86.5f;
-        internal const float ConvergeExDuration = 0.30f;
-        internal const int ConvergeExDamage = 21;
+        internal static float PeashooterExSpeedPixels => WeaponProfiles.At(0).EX.SpeedPixels;
+        internal const float PeashooterExPulseDistancePixels = WeaponProfiles.PeashooterExPulseDistancePixels;
+        internal const int PeashooterExMaxDamage = WeaponProfiles.PeashooterExMaxDamage;
+        internal static float SpreadCadence => WeaponProfiles.At(1).Cadence;
+        internal static float SpreadExSpeedPixels => WeaponProfiles.At(1).EX.SpeedPixels;
+        internal static float ChaserExSpeedPixels => WeaponProfiles.At(2).EX.SpeedPixels;
+        internal const float ChaserExOrbitPixels = WeaponProfiles.ChaserOrbitPixels;
+        internal const float ChaserExOrbitEnterSeconds = WeaponProfiles.ChaserOrbitEnterSeconds;
+        internal const float ChargeExRadiusPixels = WeaponProfiles.ChargeExRadiusPixels;
+        internal const float ChargeExExtent = WeaponProfiles.ChargeExExtent;
+        internal static float CrackshotCadence => WeaponProfiles.At(6).Cadence;
+        internal const float TurretCadenceSeconds = WeaponProfiles.TurretCadenceSeconds;
+        internal const int TurretShots = WeaponProfiles.TurretShots;
+        internal const int TurretParryDamage = WeaponProfiles.TurretParryDamage;
+        internal const float TurretProjectileSpeedPixels = WeaponProfiles.TurretProjectileSpeed;
+        internal const float ConvergeExHeightPixels = WeaponProfiles.ConvergeExHeightPixels;
+        internal const float ConvergeExDuration = WeaponProfiles.ConvergeExDuration;
+        internal static int ConvergeExDamage => WeaponProfiles.At(7).EX.HostDamage;
         internal const float BeamDuration = 1.25f;
         internal const float BeamInterval = 0.25f;
         internal const int BeamPulseCount = 5;
@@ -68,18 +68,42 @@ namespace CupheadHallownest
         internal static bool SuperPulseDue(bool executing, int pulses, int limit, float elapsed, float interval) =>
             executing && pulses < limit && elapsed >= pulses * interval;
 
-        private const float LobberExFuseSeconds = 2f;
         internal static bool LobberFuseElapsed(bool ex, string weapon, float age) =>
-            ex && weapon == "Lobber" && age >= LobberExFuseSeconds;
+            ex && weapon == "Lobber" && age >= WeaponProfiles.LobberExFuseSeconds;
 
         internal static float LobberAcceleration(float scale, bool ex = false) =>
-            -(ex ? 2750f : 3600f) * scale;
+            -(ex ? WeaponProfiles.LobberExGravity : WeaponProfiles.LobberGravity) * scale;
 
         // Twist-Up has no recovered acceleration in the supplied evidence.
         internal static float TwistUpAcceleration(float scale, float ramp) => 28f * 50f * scale * (ramp > 0f ? ramp : 1f);
 
         internal static float Displacement(float velocity, float acceleration, float dt) =>
             (velocity + 0.5f * acceleration * dt) * dt;
+
+        internal static float SliceAtApex(float velocityY, float acceleration, float dt)
+        {
+            if (velocityY * acceleration >= 0f) return dt;
+            float apex = -velocityY / acceleration;
+            return apex > .000001f && apex < dt ? apex : dt;
+        }
+
+        internal static float SweepContactTime(float initialSpeed, float acceleration, float distance, float dt)
+        {
+            if (distance <= 0f) return 0f;
+            float discriminant = initialSpeed * initialSpeed + 2f * acceleration * distance;
+            if (discriminant < 0f) return dt;
+            float denominator = initialSpeed + (float)Math.Sqrt(discriminant);
+            return denominator > 0f ? Math.Min(dt, 2f * distance / denominator) : dt;
+        }
+
+        internal static float HomingStep(float age, float dt, float turnRate, float easeSeconds)
+        {
+            if (easeSeconds <= 0f || age >= easeSeconds) return dt * turnRate;
+            float end = age + dt;
+            float easeEnd = Math.Min(easeSeconds, end);
+            float easeArea = (easeEnd - age) * (age + easeEnd) / (2f * easeSeconds);
+            return turnRate * (easeArea + end - easeEnd);
+        }
 
         internal static float TimeToStage(float speed, float travelled, float threshold, float dt) =>
             speed > 0f ? Math.Min(dt, Math.Max(0f, threshold - travelled) / speed) : dt;
@@ -103,7 +127,7 @@ namespace CupheadHallownest
             internal float NextDistance;
         }
 
-        private readonly Contact[] contacts = new Contact[5];
+        private readonly Contact[] contacts = new Contact[WeaponProfiles.PeashooterExTargetLimit];
         private int count;
 
         internal void Clear() { count = 0; }
@@ -132,6 +156,8 @@ namespace CupheadHallownest
     }
 
 
+    // Timed EX damage budget shared by Cyclone and Jumbo Rebound. Keep the
+    // existing name and method signature used by the native combat adapter.
     internal sealed class CycloneHits
     {
         private struct Target
@@ -143,28 +169,39 @@ namespace CupheadHallownest
 
         private Target[] targets = new Target[4];
         private int count;
+        private int pulseDamage = WeaponProfiles.CyclonePulseDamage;
+        private int maxDamage = WeaponProfiles.CycloneMaxDamage;
+        private float interval = WeaponProfiles.CyclonePulseSeconds;
 
         internal void Clear() { count = 0; }
+
+        internal void Reset(bool roundabout)
+        {
+            Clear();
+            pulseDamage = roundabout ? WeaponProfiles.RoundaboutExPulseDamage : WeaponProfiles.CyclonePulseDamage;
+            maxDamage = roundabout ? WeaponProfiles.RoundaboutExMaxDamage : WeaponProfiles.CycloneMaxDamage;
+            interval = roundabout ? WeaponProfiles.RoundaboutExPulseSeconds : WeaponProfiles.CyclonePulseSeconds;
+        }
 
         internal bool TryTake(int id, float time, out int damage)
         {
             for (int i = 0; i < count; i++)
             {
                 if (targets[i].Id != id) continue;
-                if (time < targets[i].NextHit || targets[i].Damage >= 37)
+                if (time < targets[i].NextHit || targets[i].Damage >= maxDamage)
                 {
                     damage = 0;
                     return false;
                 }
-                damage = Math.Min(8, 37 - targets[i].Damage);
+                damage = Math.Min(pulseDamage, maxDamage - targets[i].Damage);
                 targets[i].Damage += damage;
-                targets[i].NextHit = time + 0.30f;
+                targets[i].NextHit = time + interval;
                 return true;
             }
 
             if (count == targets.Length) Array.Resize(ref targets, targets.Length * 2);
-            damage = 8;
-            targets[count++] = new Target { Id = id, Damage = damage, NextHit = time + 0.30f };
+            damage = Math.Min(pulseDamage, maxDamage);
+            targets[count++] = new Target { Id = id, Damage = damage, NextHit = time + interval };
             return true;
         }
     }
