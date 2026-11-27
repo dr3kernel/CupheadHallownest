@@ -36,6 +36,7 @@ namespace CupheadHallownest
         internal int Count => clips.Count;
         internal Sprite[] PinkParryFrames { get; private set; }
         internal string ParrySpriteDiagnostic { get; private set; }
+        internal bool HasWhetstonePose => clips.ContainsKey("parry_axe");
 
         internal AnimationBank(OriginalAtlas atlas)
         {
@@ -175,6 +176,7 @@ namespace CupheadHallownest
                 new string[] { "cuphead_aim_diagonal_down_0001", "cuphead_aim_diagonal_down_0002", "cuphead_aim_diagonal_down_0003", "cuphead_aim_diagonal_down_0004", "cuphead_aim_diagonal_down_0005", "cuphead_aim_diagonal_down_0005", "cuphead_aim_diagonal_down_0004", "cuphead_aim_diagonal_down_0003", "cuphead_aim_diagonal_down_0002", "cuphead_aim_diagonal_down_0001", "cuphead_aim_diagonal_down_0001" });
 
             AddParry(atlas);
+            clips.Add("bench_rest", clips["duck_idle"]);
 
             // SUPER I: BEAM (24 FPS, 41 frames)
             try
@@ -206,7 +208,7 @@ namespace CupheadHallownest
             }
             catch { }
 
-            // INTRO / HARD LAND (24 FPS, authentic 28 frames)
+            // The existing host hard-landing presentation shares the intro artwork.
             try
             {
                 var introSeq = atlas.Sequence("cuphead_intro_a");
@@ -256,11 +258,18 @@ namespace CupheadHallownest
                                                 variant.pivot.x, variant.pivot.y, variant.pixelsPerUnit))
                     pink[index] = variant;
                 else issues.Add(pinkName + " incompatible rect, pivot or PPU");
-                string axePose = ParryArt.FrameName("ch_charm_parry_attack_", index);
-                if (atlas.TryExact(axePose) == null) issues.Add(axePose + " missing (optional action art)");
                 times[index] = ParryArt.Duration(index);
             }
             clips.Add("parry", new Clip(frames, times, ParryArt.Duration(frames.Length), false));
+            var axeFrames = atlas.ReadParryFrames(ParryArt.WhetstonePosePrefix, ParryArt.PoseFrames, issues);
+            if (axeFrames != null)
+            {
+                var axeTimes = new float[axeFrames.Length];
+                for (int i = 0; i < axeTimes.Length; i++)
+                    axeTimes[i] = i / (float)ParryArt.WhetstonePoseFramesPerSecond;
+                clips.Add("parry_axe", new Clip(axeFrames, axeTimes,
+                    axeFrames.Length / (float)ParryArt.WhetstonePoseFramesPerSecond, false));
+            }
             PinkParryFrames = pink;
             ParrySpriteDiagnostic = string.Join(", ", issues);
         }

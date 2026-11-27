@@ -29,10 +29,12 @@ namespace CupheadHallownest
     {
         internal const int FramesPerSecond = 24;
         internal const int PoseFrames = 8;
+        internal const int WhetstonePoseFramesPerSecond = 30;
         internal const int SlapFrames = 9;
         internal const int AxeFrames = 5;
         internal const int AuraFrames = 2;
         internal const string PosePrefix = "cuphead_parry_";
+        internal const string WhetstonePosePrefix = "ch_charm_parry_attack_";
         internal const string PinkPrefix = "cuphead_parry_pink_";
         internal const string SlapPrefix = "cuphead_slap_spark_";
         internal const string AxePrefix = "ch_charm_parry_attack_spark_";

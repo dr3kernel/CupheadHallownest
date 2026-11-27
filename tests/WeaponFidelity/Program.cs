@@ -130,6 +130,8 @@ namespace CupheadHallownest
             Run("landing from high fall immediately breaks sphere into hard land without delay", LandingFromHighFallBreaksSphereImmediately);
             Run("all nine weapons and EX projectiles render at authentic 1:1 pixel scale matching Cuphead body", AllWeaponsProjectilesRenderAtAuthenticPixelScale);
             Run("spawn intro waits for scene and bench control and plays once", SaveLoadIntroWaitsForNativeControl);
+            Run("movement, jump, dash and real emission cancel the spawn intro", SpawnIntroInterruptions);
+            Run("Whetstone keeps its own body frame through hit-stop and leaves bench poses behind", WhetstonePresentation);
             Run("keyboard routes A to Soul healing, V to EX and B to Super", KeyboardHealExAndSuper);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
@@ -2174,27 +2176,28 @@ namespace CupheadHallownest
                 m.Hero.controlReqlinquished = true;
                 m.Hero.acceptingInput = false;
                 m.Hero.cState.onGround = true;
+                m.Hero.playerData.atBench = true;
                 m.Hero.animCtrl.animator.CurrentClip.name = "Bench Sit";
                 m.Hero.transitionState = GlobalEnums.HeroTransitionState.ENTERING_SCENE;
                 m.Hero.cState.transitioning = true;
                 m.Visual.Tick();
-                Check(!StateIs(m, "hard_land"), "intro leaves entry and its fade under native control");
+                Check(!StateIs(m, "intro"), "intro leaves entry and its fade under native control");
 
                 m.Hero.transitionState = GlobalEnums.HeroTransitionState.WAITING_TO_TRANSITION;
                 m.Hero.cState.transitioning = false;
                 m.Visual.Tick();
-                Check(StateIs(m, "duck_idle") && m.Hero.controlReqlinquished && !m.Hero.acceptingInput,
+                Check(StateIs(m, "bench_rest") && m.Hero.controlReqlinquished && !m.Hero.acceptingInput,
                       "bench still owns control after entry finishes");
 
                 m.Hero.controlReqlinquished = false;
                 m.Hero.acceptingInput = true;
-                m.Hero.animCtrl.animator.CurrentClip.name = "Idle";
+                m.Hero.playerData.atBench = false;
                 GameManager.instance.IsLoadingSceneTransition = true;
                 m.Visual.Tick();
-                Check(!StateIs(m, "hard_land"), "camera transition still blocks the intro");
+                Check(StateIs(m, "idle"), "a stale Bench Sit clip cannot reapply resting after the bench releases");
                 GameManager.instance.IsLoadingSceneTransition = false;
                 m.Visual.Tick();
-                Check(StateIs(m, "hard_land"), "native control and settled scene allow the intro");
+                Check(StateIs(m, "intro"), "native control and settled scene allow the intro");
 
                 Time.deltaTime = 1f;
                 m.Visual.Tick();
@@ -2206,6 +2209,67 @@ namespace CupheadHallownest
             m.Visual.ResetScene();
             m.Visual.Tick();
             Check(StateIs(m, "idle"), "scene reset discards a stale intro");
+        }
+
+        private static void SpawnIntroInterruptions()
+        {
+            var cases = new (Action<ModEntry> Start, string Pose)[]
+            {
+                (m =>
+                {
+                    m.Hero.move_input = 1f;
+                    m.Hero.GetComponent<Rigidbody2D>().velocity = Vector2.right;
+                }, "run"),
+                (m => m.Hero.cState.onGround = false, "jump"),
+                (m => m.Hero.cState.dashing = true, "dash_ground"),
+                (m => m.Weapons.TryShoot(m.Hero), "shoot_forward_fire")
+            };
+            foreach (var item in cases)
+            {
+                var m = Fixture();
+                m.Visual.QueueSaveLoadIntro();
+                m.Visual.Tick();
+                Check(StateIs(m, "intro"), "intro starts before the action");
+                item.Start(m);
+                m.Visual.Tick();
+                Check(StateIs(m, item.Pose), "action owns the pose immediately: " + item.Pose);
+                if (item.Pose == "shoot_forward_fire")
+                    Check(m.Trace.Count == 1, "the shot is emitted without waiting for the intro");
+            }
+        }
+
+        private static void WhetstonePresentation()
+        {
+            var m = Fixture();
+            m.Hero.playerData.atBench = true;
+            m.Hero.animCtrl.animator.CurrentClip.name = "Bench Sit";
+            m.Visual.Tick();
+            Check(StateIs(m, "bench_rest"), "native rest owns the grounded bench pose");
+            m.Hero.playerData.atBench = false;
+            m.Hero.cState.onGround = false;
+            m.Parry.PoseActive = true;
+            m.Visual.RestartParryPose("parry_axe");
+            Time.deltaTime = .071f;
+            m.Visual.Tick();
+            var strikeFrame = CurrentSprite(m);
+            Check(strikeFrame.name == "parry_axe:2", "Whetstone body advances at 30 FPS");
+
+            var engine = m.Parry.Engine;
+            Check(engine.TryStart(0, false, false, true) && engine.ObserveContact(.01f, true) == ParryOutcome.Hit &&
+                  engine.TryBeginFreeze(.01d, true), "axe hit-stop starts");
+            m.Visual.HoldParryFrame();
+            m.Visual.Tick();
+            Check(CurrentSprite(m) == strikeFrame, "hit-stop keeps the axe body rather than swapping to normal pink Parry");
+
+            engine.AdvanceFreeze(.15d, ParryInput.None);
+            engine.CompleteRecovery();
+            m.Visual.ReleaseParryFrame();
+            m.Parry.PoseActive = false;
+            m.Visual.Tick();
+            Check(StateIs(m, "jump"), "axe recovery returns to airborne movement despite the stale bench clip");
+            m.Hero.cState.onGround = true;
+            m.Visual.Tick();
+            Check(StateIs(m, "idle"), "landing has no residual crouch after Whetstone");
         }
 
         private static void KeyboardHealExAndSuper()

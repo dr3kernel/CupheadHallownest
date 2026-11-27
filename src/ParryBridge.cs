@@ -237,8 +237,11 @@ namespace CupheadHallownest
 
         private void BeginPose()
         {
-            poseUntil = Time.time + mod.Animations.Get("parry").Duration;
-            mod.Visual?.RestartParryPose();
+            bool attack = mod.Charms?.CanUseWhetstone(true) == true;
+            string pose = attack && mod.Animations.HasWhetstonePose ? "parry_axe" : "parry";
+            poseUntil = Time.time + mod.Animations.Get(pose).Duration;
+            mod.Visual?.RestartParryPose(pose);
+            if (attack) CupheadAudioSystem.PlayVariation("sfx_player_parry_axe");
             mod.Effects?.ParryAura(mod.Visual, mod.ParryAura.Value);
             phase = motion != null && motion.velocity.y > 0f ? "rising" : "falling";
             mod.ParryLog("START window=0.20s " + phase);
@@ -333,7 +336,7 @@ namespace CupheadHallownest
             {
                 bool axe = target.Kind == ParryTargetKind.Whetstone;
                 slapHits.Clear();
-                int damage = axe ? mod.Charms.WhetstoneDamage : 8;
+                int damage = axe ? CupheadCharmSystem.WhetstoneDamage : 8;
                 var hit = CupheadCombatSystem.CreateHit(hero, damage, AttackTypes.Nail, Vector2.up);
                 hit.MagnitudeMultiplier = 1f;
                 int previousHp = axe ? target.Enemy.hp : 0;
@@ -360,10 +363,9 @@ namespace CupheadHallownest
             pendingKind = target.Kind;
             bool freezing = BeginHitStop(whetstone);
             CupheadAudioSystem.PlayVariation("sfx_player_parry_slap");
-            if (whetstone) CupheadAudioSystem.PlayVariation("sfx_player_parry_axe");
 
             // Contact is the only award point. Resumption owns animation, impulse and buffered inputs.
-            ParryReward reward = mod.Charms.ClaimParryReward(hero, engine);
+            ParryReward reward = whetstone ? default : mod.Charms.ClaimParryReward(hero, engine);
             mod.Effects.ParrySpark(targetOrigin, contactPoint, whetstone, reward.SuppressNormalSpark);
 #if ATHENA_VERIFICATION
             AthenaProbe.ObserveParry(attemptId, "hit", phase, targetName, reward.Meter);
@@ -458,8 +460,8 @@ namespace CupheadHallownest
                 bool marked = HasParryTag(col.gameObject) || (entity != col.gameObject && HasParryTag(entity));
                 bool whetstone = shroom == null && mod.Charms.CanUseWhetstone(health != null) && IsHostileEnemy(health, hazard);
                 var kind = shroom != null ? ParryTargetKind.NativeShroom :
-                    whetstone ? ParryTargetKind.Whetstone :
                     marked ? ParryTargetKind.Marked :
+                    whetstone ? ParryTargetKind.Whetstone :
                     health != null ? ParryTargetKind.NativeHealth :
                     pogoHazard ? ParryTargetKind.NativeHazard : ParryTargetKind.None;
                 if (kind == ParryTargetKind.None) continue;

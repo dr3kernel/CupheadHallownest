@@ -246,14 +246,16 @@ namespace CupheadHallownest
         {
             internal readonly Sprite[] Frames;
             internal readonly float Duration;
+            private readonly float framesPerSecond;
             internal Clip(string name, float duration)
             {
                 Duration = duration;
+                framesPerSecond = name == "parry_axe" ? ParryArt.WhetstonePoseFramesPerSecond : 24f;
                 Frames = new Sprite[8];
                 for (int i = 0; i < Frames.Length; i++)
                     Frames[i] = new Sprite { name = name + ":" + i };
             }
-            internal int SampleIndex(float age) => Math.Min(7, (int)(Math.Max(0f, age) * 24f));
+            internal int SampleIndex(float age) => Math.Min(7, (int)(Math.Max(0f, age) * framesPerSecond));
             internal Sprite Sample(float age) => Frames[SampleIndex(age)];
         }
 
@@ -263,7 +265,8 @@ namespace CupheadHallownest
         {
             if (!clips.TryGetValue(key, out Clip result))
             {
-                float duration = key.StartsWith("shoot_", StringComparison.Ordinal) ? .125f : .3333f;
+                float duration = key == "parry_axe" ? ParryArt.PoseFrames / (float)ParryArt.WhetstonePoseFramesPerSecond :
+                    key.StartsWith("shoot_", StringComparison.Ordinal) ? .125f : .3333f;
                 result = new Clip(key, duration);
                 clips.Add(key, result);
             }

@@ -26,6 +26,7 @@ namespace CupheadHallownest
 
         private readonly ParryFrameLatch parryFrame = new ParryFrameLatch();
         private readonly AnimationBank.Clip parryClip;
+        private string parryPose = "parry";
 
         private string state;
         private AnimationBank.Clip clip;
@@ -156,7 +157,7 @@ namespace CupheadHallownest
 
         internal void HoldParryFrame()
         {
-            int index = state == "parry" ? parryClip.SampleIndex(elapsed) : 0;
+            int index = state == parryPose ? clip.SampleIndex(elapsed) : 0;
             parryFrame.Hold(index, FacingRight);
             PresentFrame(clip.Sample(elapsed));
             mod.TraceParryFrame("freeze", index, replacement.sprite, FacingRight);
@@ -171,14 +172,17 @@ namespace CupheadHallownest
             mod.TraceParryFrame("release", clip.SampleIndex(elapsed), replacement.sprite, FacingRight);
         }
 
-        internal void RestartParryPose()
+        internal void RestartParryPose(string pose)
         {
-            if (!customStateActive) SetState("parry", false, true);
+            parryPose = pose;
+            playingSaveLoadIntro = false;
+            if (!customStateActive) SetState(pose, false, true);
         }
 
         private void PresentFrame(Sprite sprite)
         {
-            Sprite frame = parryFrame.Select(sprite, mod.Animations.PinkParryFrames, parryClip.Frames);
+            Sprite frame = state == "parry_axe" && parryFrame.Frozen ? clip.Frames[parryFrame.FrozenIndex] :
+                parryFrame.Select(sprite, mod.Animations.PinkParryFrames, parryClip.Frames);
             if (replacement.sprite != frame) replacement.sprite = frame;
         }
 
@@ -237,6 +241,7 @@ namespace CupheadHallownest
             var sprite = firingClip.Frames[index];
             if (sprite == null) return false;
 
+            pendingSaveLoadIntro = playingSaveLoadIntro = false;
             emissionFrame = Time.frameCount;
             float cadence = mod.Weapons?.CurrentCadence ?? 0.15f;
             fireUntil = Time.time + (firePose.Running ? Mathf.Max(cadence + 0.05f, 0.15f) : Mathf.Max(firingClip.Duration, cadence));
@@ -260,6 +265,7 @@ namespace CupheadHallownest
         internal void ResetScene()
         {
             pendingSaveLoadIntro = playingSaveLoadIntro = false;
+            parryPose = "parry";
             cinematicDropSeen = false;
             hardLandingPlayed = false;
             powerupPlayed = false;
@@ -305,7 +311,7 @@ namespace CupheadHallownest
 
             bool paused = GameManager.instance == null || GameManager.instance.isPaused;
 
-            if (!paused && clip != null && (state == "idle" || emissionFrame != Time.frameCount || state == "parry" || !s.onGround))
+            if (!paused && clip != null && (state == "idle" || emissionFrame != Time.frameCount || state == parryPose || !s.onGround))
             {
                 float animSpeed = 1f;
                 if (state != null && state.EndsWith("_fire", StringComparison.Ordinal) && clip.Duration > 0f)
@@ -380,16 +386,22 @@ namespace CupheadHallownest
                 s.dashing || s.shadowDashing, isPhysicallyGrounded, s.wallSliding, falling);
 
             var game = GameManager.instance;
+            bool atBench = hero.playerData?.atBench == true;
+            bool introInterrupted = moving || (!mod.IsAimLocked && Mathf.Abs(hero.move_input) > 0.05f) ||
+                shooting || s.jumping || s.dashing || s.shadowDashing || s.superDashing || parry ||
+                s.focusing || s.casting || s.recoiling || s.recoilFrozen;
             bool canPresentIntro = !paused && s.onGround && !s.transitioning &&
                 hero.transitionState == GlobalEnums.HeroTransitionState.WAITING_TO_TRANSITION &&
                 hero.acceptingInput && !hero.controlReqlinquished &&
-                !game.IsInSceneTransition && !game.IsLoadingSceneTransition &&
-                !MuzzleRules.IsBenchPose(hkAnim) && hero.playerData?.atBench != true;
+                !game.IsInSceneTransition && !game.IsLoadingSceneTransition && !atBench;
 
             if (s.dead || s.hazardDeath || s.hazardRespawning)
                 pendingSaveLoadIntro = playingSaveLoadIntro = false;
-            else if (!paused && (!canPresentIntro || state != "hard_land"))
+            else if (!paused && (!canPresentIntro || introInterrupted || state != "intro"))
                 playingSaveLoadIntro = false;
+
+            bool beginIntro = pendingSaveLoadIntro && canPresentIntro && !introInterrupted;
+            if (canPresentIntro) pendingSaveLoadIntro = false;
 
             if (s.dead)
             {
@@ -409,16 +421,18 @@ namespace CupheadHallownest
                 if (elapsed >= clip.Duration)
                 {
                     playingSaveLoadIntro = false;
-                    hardLandingPlayed = true;
                     SetState("idle", true);
                 }
             }
-            else if (pendingSaveLoadIntro && canPresentIntro)
+            else if (beginIntro)
             {
-                pendingSaveLoadIntro = false;
                 playingSaveLoadIntro = true;
                 cinematicDropSeen = false;
-                SetState("hard_land", false, true);
+                SetState("intro", false, true);
+            }
+            else if (airPose == "parry" || airPose == "dash_air" || airPose == "dash_ground" || (!isPhysicallyGrounded && isDroppingCinematic))
+            {
+                SetState(airPose == "parry" ? parryPose : airPose ?? "jump_descend", airPose == "jump_descend" || s.superDashing);
             }
             else if (isPhysicallyGrounded && !hardLandingPlayed && (isHardLanding || cinematicDropSeen || (s != null && s.willHardLand)))
             {
@@ -449,9 +463,9 @@ namespace CupheadHallownest
                     SetState("idle", true);
                 }
             }
-            else if (MuzzleRules.IsBenchPose(hkAnim))
+            else if (atBench && isPhysicallyGrounded && !introInterrupted && MuzzleRules.IsBenchPose(hkAnim))
             {
-                SetState("duck_idle", true);
+                SetState("bench_rest", true);
             }
             else if (isNativePowerup)
             {
@@ -472,10 +486,6 @@ namespace CupheadHallownest
                     powerupPlayed = true;
                     SetState("idle", true);
                 }
-            }
-            else if (airPose == "parry" || airPose == "dash_air" || airPose == "dash_ground" || (!isPhysicallyGrounded && isDroppingCinematic))
-            {
-                SetState(airPose ?? "jump_descend", airPose == "jump_descend" || s.superDashing);
             }
             else if (isPhysicallyGrounded && firingPose && !s.transitioning)
             {
@@ -591,7 +601,7 @@ namespace CupheadHallownest
             replacement.enabled = visible;
             SuppressHostRenderer();
 #if ATHENA_VERIFICATION
-            AthenaProbe.ObserveOriginVisual(parryFrame.Frozen ? "parry" : state,
+            AthenaProbe.ObserveOriginVisual(parryFrame.Frozen ? parryPose : state,
                 parryFrame.Frozen ? parryFrame.FrozenIndex : clip.SampleIndex(elapsed), replacement);
 #endif
 

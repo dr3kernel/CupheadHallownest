@@ -167,7 +167,7 @@ namespace CupheadHallownest
             return new HealthScope(this, profile, bonusHpApplied);
         }
 
-        internal int WhetstoneDamage => Mathf.RoundToInt(16f * GetNailMultiplier());
+        internal const int WhetstoneDamage = 16;
         internal bool CanUseWhetstone(bool enemy) => whetstone.CanStrike(HasWhetstone, enemy);
         internal bool ConsumeWhetstone(bool acceptedEnemyHit) => whetstone.Consume(HasWhetstone, acceptedEnemyHit);
 
@@ -198,15 +198,6 @@ namespace CupheadHallownest
             BallisticRules.DiscountWeaponDamage(damage, HasTwinHeart ? 90 : 95, weaponDamageCarry, out remainder);
 
         internal void CommitWeaponDamage(int remainder) { weaponDamageCarry = remainder; }
-
-        internal float GetNailMultiplier()
-        {
-            var pd = PlayerData.instance;
-            if (pd == null) return 1.0f;
-            int nailDmg = pd.nailDamage;
-            // Old Nail = 5 (1.0x), Sharpened = 9 (1.20x), Channeled = 13 (1.40x), Coiled = 17 (1.60x), Pure = 21 (1.80x)
-            return Mathf.Max(1.0f, 1.0f + (nailDmg - 5) * 0.05f);
-        }
 
         internal string GetDisplayName()
         {
