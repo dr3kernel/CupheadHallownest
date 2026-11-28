@@ -257,11 +257,21 @@ namespace CupheadHallownest
         {
             bool left = Input.GetKey(KeyCode.LeftArrow), right = Input.GetKey(KeyCode.RightArrow);
             bool down = Input.GetKey(KeyCode.DownArrow), up = Input.GetKey(KeyCode.UpArrow);
-            if (left || right || down || up)
-                return new Vector2((right ? 1 : 0) - (left ? 1 : 0), (up ? 1 : 0) - (down ? 1 : 0));
+            bool keyboard = left || right || down || up;
+            var arrows = new Vector2((right ? 1 : 0) - (left ? 1 : 0), (up ? 1 : 0) - (down ? 1 : 0));
+            bool partialUpperLeftShot = !right && !down && (left != up) && Input.GetKey(KeyShoot);
+            if (keyboard && !partialUpperLeftShot) return arrows;
 
             if (handler == null) handler = HollowKnightHostAdapter.InputHandlerField?.GetValue(hero) as InputHandler;
-            return handler?.inputActions?.moveVector?.Vector ?? new Vector2(hero.move_input, hero.vertical_input);
+            var sampled = new Vector2(hero.move_input, hero.vertical_input);
+            var native = handler?.inputActions?.moveVector?.Vector ?? sampled;
+            if (!partialUpperLeftShot) return native;
+
+            // A partial arrow sample must not discard an upper-left chord already seen by the host.
+            MuzzleRules.AimAxes(native.x, native.y, false, out int x, out int y);
+            bool upperLeft = (x < 0 && y > 0) ||
+                (x <= 0 && y >= 0 && sampled.x < -.25f && sampled.y > .25f);
+            return upperLeft ? new Vector2(-1f, 1f) : arrows;
         }
     }
 }

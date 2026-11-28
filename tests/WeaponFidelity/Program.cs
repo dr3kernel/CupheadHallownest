@@ -114,6 +114,7 @@ namespace CupheadHallownest
             Run("Parry hands native jump and dash replay off before buffered shot", BufferedShot);
             Run("airborne diagonal input uses directional aim; progression keeps its chord", Direction);
             Run("eight-way aiming agrees across input, poses, muzzle and all nine weapons", EightWayAiming);
+            Run("upper-left keyboard shot keeps a direction already sampled by the host", UpperLeftKeyboardChord);
             Run("ordinary shots preserve distinct simultaneous projectile identities", ConcurrentShots);
             Run("aim lock affects native horizontal speeds only on the ground", AimLockMotion);
             Run("source jump release preserves ascent and restores host fields", JumpReleaseMotion);
@@ -2461,6 +2462,33 @@ namespace CupheadHallownest
             turret.LaunchTurret(Vector2.right);
             Near(turret.transform.position.y, realPosV.y, "turret launch origin matches instantaneous vertical oscillation");
             Near(turret.transform.position.x, realPosV.x, "turret launch origin matches instantaneous horizontal oscillation");
+        }
+
+        private static void UpperLeftKeyboardChord()
+        {
+            void Shoot(KeyCode arrow, Vector2 native, Vector2 sampled, Vector2 expected, string pose)
+            {
+                var m = Fixture();
+                m.Hero.inputHandler.inputActions.moveVector = new MoveVectorAction { Vector = native };
+                m.Hero.move_input = sampled.x;
+                m.Hero.vertical_input = sampled.y;
+                Input.Held.UnionWith(new[] { KeyCode.X, arrow });
+                m.Inputs.PollInput();
+                var shot = m.Trace.Single();
+                Near(shot.Direction.x, expected.x, "keyboard launch X");
+                Near(shot.Direction.y, expected.y, "keyboard launch Y");
+                Near(shot.Position.x, m.LastEmission.Muzzle.x, "launch and authored muzzle agree");
+                Check(m.LastEmission.Pose == pose && m.Visual.FacingRight == (expected.x >= 0f),
+                    "the firing pose and facing use the same keyboard direction");
+                if (expected.x < 0f) Check(shot.Position.x < 0f, "the left-facing muzzle is mirrored");
+            }
+
+            var upperLeft = new Vector2(-1f, 1f).normalized;
+            Shoot(KeyCode.LeftArrow, upperLeft, Vector2.zero, upperLeft, "shoot_diagonal_up_fire");
+            Shoot(KeyCode.UpArrow, Vector2.up, upperLeft, upperLeft, "shoot_diagonal_up_fire");
+            Shoot(KeyCode.UpArrow, Vector2.right, upperLeft, Vector2.up, "shoot_up_fire");
+            Shoot(KeyCode.UpArrow, Vector2.up, Vector2.zero, Vector2.up, "shoot_up_fire");
+            Shoot(KeyCode.LeftArrow, Vector2.left, Vector2.zero, Vector2.left, "shoot_forward_fire");
         }
 
         private static void EightWayAiming()
