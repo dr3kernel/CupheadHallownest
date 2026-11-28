@@ -14,6 +14,29 @@ namespace CupheadHallownest
         private readonly HeroController hero;
         private InputHandler handler;
         private bool checkingHeal;
+        private bool facingRight, lastNativeFacingRight, hasAimFacing;
+
+        internal readonly struct Aim
+        {
+            internal readonly Vector2 Direction;
+            internal readonly bool FacingRight, Crouching, Grounded, Locked;
+
+            internal Aim(Vector2 direction, bool facingRight, bool crouching, bool grounded, bool locked)
+            {
+                Direction = direction;
+                FacingRight = facingRight;
+                Crouching = crouching;
+                Grounded = grounded;
+                Locked = locked;
+            }
+
+            internal bool Matches(Aim other) => Direction.x == other.Direction.x && Direction.y == other.Direction.y &&
+                FacingRight == other.FacingRight && Crouching == other.Crouching &&
+                Grounded == other.Grounded && Locked == other.Locked;
+
+            internal MuzzleRules.Pose EmissionPose(bool moving) =>
+                MuzzleRules.Resolve(Direction.x, Direction.y, Grounded, moving, Crouching, Locked);
+        }
 
         // Configurable Keybindings (Default classic layout)
         public KeyCode KeyJump = KeyCode.Z;
@@ -205,63 +228,40 @@ namespace CupheadHallownest
             }
         }
 
-        /// <summary>
-        /// Computes authentic Cuphead 8-way directional aiming.
-        /// Zero mouse dependency. Uses purely directional inputs (Arrows / WASD / D-Pad / Analog).
-        /// </summary>
-        internal static Vector2 GetAimDirection(HeroController h, bool isAimLocked = false)
+        internal Aim ReadAim()
         {
-            if (h == null || h.cState == null) return Vector2.right;
+            if (hero == null || hero.cState == null)
+                return new Aim(Vector2.right, true, false, false, false);
 
-            float x = 0f;
-            float y = 0f;
+            var state = hero.cState;
+            bool allowed = IsInputAllowed() && !mod.EquipmentCapturesInput;
+            if (!hasAimFacing || state.facingRight != lastNativeFacingRight)
+                facingRight = state.facingRight;
+            hasAimFacing = true;
+            lastNativeFacingRight = state.facingRight;
 
-            // Read directional inputs from HeroController
-            if (Mathf.Abs(h.move_input) > 0.25f)
-            {
-                x = Mathf.Sign(h.move_input);
-            }
+            bool locked = allowed && IsAimLocked;
+            bool groundUnlocked = state.onGround && !locked;
+            var direction = allowed ? ReadDirectionalInput() : Vector2.zero;
+            MuzzleRules.AimAxes(direction.x, direction.y, groundUnlocked, out int x, out int y);
+            if (x != 0) facingRight = x > 0;
 
-            if (Mathf.Abs(h.vertical_input) > 0.25f)
-            {
-                y = Mathf.Sign(h.vertical_input);
-            }
+            bool crouching = groundUnlocked && y < 0 &&
+                (!state.inWalkZone || Mathf.Abs(hero.move_input) <= .05f);
+            if (groundUnlocked && y < 0) y = 0;
+            if (x == 0 && y == 0) x = facingRight ? 1 : -1;
+            return new Aim(new Vector2(x, y).normalized, facingRight, crouching, state.onGround, locked);
+        }
 
-            // Fallback to direct keyboard arrows if input handler is in transition
-            if (x == 0f && y == 0f)
-            {
-                if (Input.GetKey(KeyCode.RightArrow) || Input.GetKey(KeyCode.D)) x += 1f;
-                if (Input.GetKey(KeyCode.LeftArrow)) x -= 1f;
-                if (Input.GetKey(KeyCode.UpArrow) || Input.GetKey(KeyCode.W)) y += 1f;
-                if (Input.GetKey(KeyCode.DownArrow) || Input.GetKey(KeyCode.S)) y -= 1f;
-            }
+        private Vector2 ReadDirectionalInput()
+        {
+            bool left = Input.GetKey(KeyCode.LeftArrow), right = Input.GetKey(KeyCode.RightArrow);
+            bool down = Input.GetKey(KeyCode.DownArrow), up = Input.GetKey(KeyCode.UpArrow);
+            if (left || right || down || up)
+                return new Vector2((right ? 1 : 0) - (left ? 1 : 0), (up ? 1 : 0) - (down ? 1 : 0));
 
-            bool onGround = h.cState.onGround;
-
-            // In Cuphead:
-            // 1. When on ground without Lock Aim:
-            //    - Down input makes the player crouch/duck, aiming forward horizontally.
-            //    - Diagonals are Up-Right and Up-Left.
-            // 2. When on ground WITH Lock Aim (Shift):
-            //    - Down-Right and Down-Left are available while standing still!
-            //    - Down alone aims horizontally forward while ducking.
-            // 3. In the air:
-            //    - Down and all 4 diagonals are fully available.
-            if (onGround && !isAimLocked)
-            {
-                if (y < 0f)
-                {
-                    y = 0f; // Ducking on ground aims horizontally
-                }
-            }
-
-            // If no directional input is active, aim in the direction the character is facing
-            if (x == 0f && y == 0f)
-            {
-                x = h.cState.facingRight ? 1f : -1f;
-            }
-
-            return new Vector2(x, y).normalized;
+            if (handler == null) handler = HollowKnightHostAdapter.InputHandlerField?.GetValue(hero) as InputHandler;
+            return handler?.inputActions?.moveVector?.Vector ?? new Vector2(hero.move_input, hero.vertical_input);
         }
     }
 }

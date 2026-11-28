@@ -68,7 +68,7 @@ namespace CupheadHallownest
             Run("held shots keep cadence phase without accumulating missed fire", HeldCadence);
             Run("Spread EX starts centrally, reaches 100 px and stops at nearer terrain", SpreadShape);
             Run("Converge range follows the recovered 2000 pixels", ConvergeRange);
-            Run("Converge aim lock narrows the fan and EX follows the vertical axis", ConvergeAim);
+            Run("Converge aim lock narrows the fan and EX follows the selected axis", ConvergeAim);
             Run("Roundabout crosses turn threshold within a step at 50/120 Hz", RoundaboutStage);
             Run("Roundabout return delivers calibrated damage through the native Nail contract", RoundaboutReturnDamage);
             Run("Crackshot emits a separate second-stage trace at 290 pixels", CrackshotStage);
@@ -113,6 +113,7 @@ namespace CupheadHallownest
             Run("Parry hit-stop delays regular shot, EX and Super activation", FrozenBlocks);
             Run("Parry hands native jump and dash replay off before buffered shot", BufferedShot);
             Run("airborne diagonal input uses directional aim; progression keeps its chord", Direction);
+            Run("eight-way aiming agrees across input, poses, muzzle and all nine weapons", EightWayAiming);
             Run("ordinary shots preserve distinct simultaneous projectile identities", ConcurrentShots);
             Run("aim lock affects native horizontal speeds only on the ground", AimLockMotion);
             Run("source jump release preserves ascent and restores host fields", JumpReleaseMotion);
@@ -473,6 +474,7 @@ namespace CupheadHallownest
             m.Weapons.TryShoot(m.Hero);
             var opening = m.Trace[9].Direction;
             Near((float)Math.Atan2(opening.y, opening.x) * Mathf.Rad2Deg, -14.5f, "halfway through 1.8-second opening");
+            m.Hero.vertical_input = 1f;
             m.Weapons.TriggerEXShot(m.Hero);
             Near(m.Trace.Last().Direction.x, 0f, "EX zero horizontal component");
             Near(m.Trace.Last().Direction.y, 1f, "EX vertical launch");
@@ -979,6 +981,7 @@ namespace CupheadHallownest
         private static void Converge()
         {
             var m = Fixture("Converge");
+            m.Hero.vertical_input = 1f;
             Collider2D front = Target(1, 2), behind = Target(2, 5), wall = Target(0, 3, true), below = Target(3, 6);
             Vector3 anchor = default;
             int queries = 0;
@@ -1324,11 +1327,11 @@ namespace CupheadHallownest
             m.Hero.move_input = -1f;
             m.Hero.vertical_input = -1f;
             m.Hero.cState.onGround = false;
-            var d = CupheadInputController.GetAimDirection(m.Hero);
+            var d = m.Inputs.ReadAim().Direction;
             Near(d.x, -.707107f, "air x");
             Near(d.y, -.707107f, "air y");
             m.Hero.cState.onGround = true;
-            Near(CupheadInputController.GetAimDirection(m.Hero).y, 0f, "ground crouch");
+            Near(m.Inputs.ReadAim().Direction.y, 0f, "ground crouch");
             var actions = m.Hero.inputHandler.inputActions;
             m.Hero.playerData.hasSpell = true;
             actions.cast.IsPressed = actions.cast.WasPressed = true;
@@ -2417,6 +2420,115 @@ namespace CupheadHallownest
             Near(turret.transform.position.x, realPosV.x, "turret launch origin matches instantaneous horizontal oscillation");
         }
 
+        private static void EightWayAiming()
+        {
+            var axes = new[]
+            {
+                Vector2.right, new Vector2(1, 1), Vector2.up, new Vector2(-1, 1),
+                Vector2.left, new Vector2(-1, -1), Vector2.down, new Vector2(1, -1)
+            };
+            foreach (string weapon in Enum.GetNames(typeof(ModEntry.Weapon)))
+            {
+                foreach (var axis in axes)
+                {
+                    var m = Fixture(weapon);
+                    m.Hero.cState.onGround = false;
+                    m.Hero.inputHandler.inputActions.moveVector = new MoveVectorAction { Vector = axis };
+                    m.Hero.move_input = -axis.x;
+                    var heading = axis.normalized;
+                    if (weapon == "Charge")
+                    {
+                        m.Weapons.HandleAttackInput(m.Hero, true);
+                        Time.time = .1f;
+                        m.Weapons.HandleAttackInput(m.Hero, false);
+                    }
+                    else m.Weapons.TryShoot(m.Hero);
+
+                    int middle = weapon == "Spread" ? 2 : weapon == "Converge" ? 1 : 0;
+                    var shot = m.Trace[middle];
+                    var emission = m.LastEmission;
+                    Near(emission.Direction.x, heading.x, weapon + " muzzle horizontal");
+                    Near(emission.Direction.y, heading.y, weapon + " muzzle vertical");
+                    string suffix = MuzzleRules.DirectionSuffix(heading.x, heading.y);
+                    Check(emission.Pose == "shoot_" + suffix + "_fire" &&
+                        StateIs(m, "jump") && m.Visual.FacingRight == (axis.x >= 0f), weapon + " shared facing and air pose");
+                    Near(shot.Position.x, emission.Muzzle.x, weapon + " spawn X");
+                    Near(shot.Position.y, emission.Muzzle.y, weapon + " spawn Y");
+                    float angle = Mathf.Atan2(heading.y, heading.x) * Mathf.Rad2Deg;
+                    if (weapon == "Lobber" && axis.x != 0f)
+                        angle += (axis.y == 0f ? 22.5f : axis.y < 0f ? 10f : 0f) * Math.Sign(axis.x);
+                    Near(shot.Direction.x, Mathf.Cos(angle * Mathf.Deg2Rad), weapon + " launch X");
+                    Near(shot.Direction.y, Mathf.Sin(angle * Mathf.Deg2Rad), weapon + " launch Y");
+
+                    int basicCount = m.Trace.Count;
+                    m.Weapons.TriggerEXShot(m.Hero);
+                    Near(m.LastEmission.Direction.x, heading.x, weapon + " EX muzzle horizontal");
+                    Near(m.LastEmission.Direction.y, heading.y, weapon + " EX muzzle vertical");
+                    if (weapon == "Spread")
+                    {
+                        Check(m.Trace.Count == basicCount + 8 &&
+                            m.Trace.Skip(basicCount).Any(lane => (lane.Direction - heading).sqrMagnitude < .0001f),
+                            "Spread EX retains all eight radial lanes");
+                    }
+                    else
+                    {
+                        var ex = m.Trace[basicCount];
+                        Near(ex.Direction.x, Mathf.Cos(angle * Mathf.Deg2Rad), weapon + " EX launch X");
+                        Near(ex.Direction.y, Mathf.Sin(angle * Mathf.Deg2Rad), weapon + " EX launch Y");
+                    }
+                }
+            }
+
+            var locked = Fixture();
+            locked.Hero.move_input = 1f;
+            locked.Hero.inputHandler.inputActions.moveVector = new MoveVectorAction { Vector = Vector2.up };
+            locked.Hero.transform.localScale = new Vector3(-1f, 1f, 1f);
+            Input.Held.UnionWith(new[] { KeyCode.LeftShift, KeyCode.LeftArrow, KeyCode.DownArrow, KeyCode.X });
+            locked.Inputs.PollInput();
+            Check(StateIs(locked, "shoot_diagonal_down_fire") && !locked.Visual.FacingRight &&
+                locked.LastEmission.Muzzle.x < locked.Hero.transform.position.x, "Shift down-left matches the mirrored muzzle despite stale movement");
+            Input.Held.Remove(KeyCode.LeftArrow);
+            Time.time = .02f;
+            Time.frameCount++;
+            locked.Inputs.PollInput();
+            locked.Visual.Tick();
+            Check(StateIs(locked, "shoot_down_hold") && !locked.Visual.FacingRight && locked.Trace.Count == 1,
+                "pure vertical keeps the last horizontal facing and updates the held pose between shots");
+            Input.Held.Remove(KeyCode.LeftShift);
+            Time.time = .16f;
+            Time.frameCount++;
+            locked.Inputs.PollInput();
+            Check(StateIs(locked, "duck_shooting_fire") && locked.Trace.Last().Direction.x < -.99f &&
+                locked.Trace.Last().Direction.y == 0f, "releasing Shift turns ground down into a horizontal crouched shot");
+
+            var analog = Fixture();
+            analog.Hero.cState.onGround = false;
+            var stick = analog.Hero.inputHandler.inputActions.moveVector = new MoveVectorAction { Vector = new Vector2(-.28f, .2f) };
+            Near(analog.Inputs.ReadAim().Direction.x, 1f, "radial dead zone preserves facing");
+            stick.Vector = new Vector2(.9f, .3f);
+            Near(analog.Inputs.ReadAim().Direction.y, 0f, "shallow analog deflection stays horizontal");
+            stick.Vector = new Vector2(.7f, -.7f);
+            Near(analog.Inputs.ReadAim().Direction.y, -.707107f, "air stick selects diagonal down");
+
+            var converge = Fixture("Converge");
+            Input.Held.UnionWith(new[] { KeyCode.LeftShift, KeyCode.LeftArrow, KeyCode.DownArrow });
+            converge.Inputs.PollInput();
+            converge.Weapons.TriggerEXShot(converge.Hero);
+            Near(converge.Trace.Single().Direction.x, -.707107f, "Converge EX diagonal horizontal");
+            Near(converge.Trace.Single().Direction.y, -.707107f, "Converge EX diagonal vertical");
+            Check(converge.LastEmission.Pose == "shoot_diagonal_down_fire", "Converge EX uses the matching muzzle");
+
+            var twist = Fixture("TwistUp");
+            twist.Hero.cState.onGround = false;
+            twist.Hero.vertical_input = 1;
+            twist.Weapons.TryShoot(twist.Hero);
+            var bullet = twist.Pool.Active.First();
+            Vector3 start = bullet.transform.position;
+            Step(twist, .04f);
+            Check(bullet.transform.position.y > start.y && bullet.transform.position.x < start.x,
+                "Twist-Up rotates its existing arc into the selected vertical axis");
+        }
+
         private static void DashPresentation()
         {
             foreach (bool grounded in new[] { true, false })
@@ -2535,7 +2647,7 @@ namespace CupheadHallownest
             m.Hero.cState.onGround = true;
 
             // Shot 1: Standing forward emission starts at frame 0
-            bool shot1 = m.Visual.TryPrepareEmission(Vector2.right, out _, out _);
+            bool shot1 = m.Visual.TryPrepareEmission(m.Inputs.ReadAim(), out _);
             Check(shot1, "first emission must succeed");
             Check(StateIs(m, "shoot_forward_fire"), "state must be shoot_forward_fire on first emission");
             var spr1 = CurrentSprite(m);
@@ -2565,7 +2677,7 @@ namespace CupheadHallownest
             Time.time += 0.02f;
             Time.deltaTime = 0.02f;
             Time.frameCount++;
-            bool shot2 = m.Visual.TryPrepareEmission(Vector2.right, out _, out _);
+            bool shot2 = m.Visual.TryPrepareEmission(m.Inputs.ReadAim(), out _);
             Check(shot2, "consecutive emission must succeed");
             Check(StateIs(m, "shoot_forward_fire"), "state must remain shoot_forward_fire on consecutive emission");
             var spr4 = CurrentSprite(m);
@@ -2574,7 +2686,7 @@ namespace CupheadHallownest
 
             // Ducking emission test
             m.Hero.vertical_input = -1f;
-            bool duckShot1 = m.Visual.TryPrepareEmission(Vector2.right, out _, out _);
+            bool duckShot1 = m.Visual.TryPrepareEmission(m.Inputs.ReadAim(), out _);
             Check(duckShot1, "ducking emission must succeed");
             Check(StateIs(m, "duck_shooting_fire"), "state must be duck_shooting_fire");
             var duckSpr1 = CurrentSprite(m);
@@ -2586,7 +2698,7 @@ namespace CupheadHallownest
             Time.deltaTime = 0.06f;
             Time.frameCount++;
             m.Visual.Tick();
-            bool duckShot2 = m.Visual.TryPrepareEmission(Vector2.right, out _, out _);
+            bool duckShot2 = m.Visual.TryPrepareEmission(m.Inputs.ReadAim(), out _);
             Check(duckShot2, "consecutive ducking emission must succeed");
             var duckSpr2 = CurrentSprite(m);
             Check(duckSpr2 != null && duckSpr2.name == "duck_shooting_fire:0",

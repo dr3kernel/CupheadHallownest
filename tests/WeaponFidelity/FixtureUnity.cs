@@ -128,8 +128,11 @@ namespace UnityEngine
             parent?.Children.Add(this);
         }
         public Vector3 InverseTransformPoint(Vector3 point) => point - position;
-        public Vector3 TransformPoint(float x, float y, float z) =>
-            position + localPosition + new Vector3(x * localScale.x, y * localScale.y, z * localScale.z);
+        public Vector3 TransformPoint(float x, float y, float z)
+        {
+            var point = localPosition + new Vector3(x * localScale.x, y * localScale.y, z * localScale.z);
+            return parent == null ? position + point : parent.TransformPoint(point.x, point.y, point.z);
+        }
         public Quaternion rotation;
         public Quaternion localRotation { get => rotation; set => rotation = value; }
         internal Transform(GameObject owner) { gameObject = owner; }

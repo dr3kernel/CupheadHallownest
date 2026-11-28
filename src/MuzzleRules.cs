@@ -22,21 +22,36 @@ namespace CupheadHallownest
             }
         }
 
+        internal static void AimAxes(float x, float y, bool groundUnlocked, out int horizontal, out int vertical)
+        {
+            float magnitude = (float)Math.Sqrt(x * x + y * y);
+            horizontal = 0;
+            vertical = 0;
+            if (magnitude < .375f) return;
+            if (Math.Abs(x) > .38268f * magnitude) horizontal = Math.Sign(x);
+            if (y > .5f * magnitude) vertical = 1;
+            else if (y < (groundUnlocked ? -.705f : -.5f) * magnitude) vertical = -1;
+        }
+
+        internal static string DirectionSuffix(float x, float y) =>
+            y > .3f ? (Math.Abs(x) > .3f ? "diagonal_up" : "up") :
+            y < -.3f ? (Math.Abs(x) > .3f ? "diagonal_down" : "down") : "forward";
+
         internal static Pose Resolve(float x, float y, bool grounded, bool moving, bool crouching, bool locked)
         {
             if (crouching) return new Pose("duck_shooting_fire", 102f, 24f);
-            bool diagonal = Math.Abs(x) > 0.3f;
-            if (y > 0.3f)
+            switch (DirectionSuffix(x, y))
             {
-                if (!diagonal) return new Pose("shoot_up_fire", grounded ? 27f : 0f, 158f);
-                if (grounded && moving && !locked) return new Pose("run_shoot_diagonal_up", 73f, 107f, true);
-                return new Pose("shoot_diagonal_up_fire", 71f, 107f);
+                case "up": return new Pose("shoot_up_fire", grounded ? 27f : 0f, 158f);
+                case "down": return new Pose("shoot_down_fire", grounded ? 28f : 0f, -11f);
+                case "diagonal_up":
+                    if (grounded && moving && !locked) return new Pose("run_shoot_diagonal_up", 73f, 107f, true);
+                    return new Pose("shoot_diagonal_up_fire", 71f, 107f);
+                case "diagonal_down": return new Pose("shoot_diagonal_down_fire", 71f, 20f);
+                default:
+                    if (grounded && moving && !locked) return new Pose("run_shoot_forward", 70f, 46f, true);
+                    return new Pose("shoot_forward_fire", 78f, 64f);
             }
-            if (y < -0.3f)
-                return diagonal ? new Pose("shoot_diagonal_down_fire", 71f, 20f)
-                    : new Pose("shoot_down_fire", grounded ? 28f : 0f, -11f);
-            if (grounded && moving && !locked) return new Pose("run_shoot_forward", 70f, 46f, true);
-            return new Pose("shoot_forward_fire", 78f, 64f);
         }
 
         internal static bool FacesRight(float aimX, bool facingRight) =>

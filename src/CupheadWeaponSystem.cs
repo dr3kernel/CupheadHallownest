@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using Weapon = CupheadHallownest.ModEntry.Weapon;
+using Aim = CupheadHallownest.CupheadInputController.Aim;
 
 namespace CupheadHallownest
 {
@@ -141,16 +142,17 @@ namespace CupheadHallownest
             bool fullCharge = weapon == Weapon.Charge && chargeDuration >= WeaponProfiles.ChargeFullSeconds;
             if (fullCharge) shot = WeaponProfiles.ChargeFull;
 
-            PrepareMuzzle(hero, ModEntry.Aim(hero), out Vector3 muzzle, out Vector2 dir);
+            Aim aim = mod.Inputs.ReadAim();
+            Vector3 muzzle = PrepareMuzzle(hero, aim);
             Vector3 origin = CupheadCombatSystem.ClipMuzzle(mod.Host.BodyCollider.bounds.center, muzzle, out Collider2D wall);
-            if (!LaunchVolley(hero, origin, dir, wall, shot, ex: false, fullCharge: fullCharge)) return;
+            if (!LaunchVolley(hero, origin, aim, wall, shot, ex: false, fullCharge: fullCharge)) return;
 
             chargeRelease = false;
             if (weapon == Weapon.Roundabout) roundaboutIndex++;
             string name = WeaponNames[(int)weapon];
             lastShot = Time.time;
             nextShot = WeaponProfiles.NextShot(lastShot, nextShot, CurrentCadence, Time.deltaTime, continuous);
-            ShowMuzzle(name, origin, dir, false);
+            ShowMuzzle(name, origin, aim.Direction, false);
             if (weapon == Weapon.Charge) CupheadAudioSystem.ReleaseCharge(fullCharge);
             else if (weapon == Weapon.Peashooter || weapon == Weapon.Spread || weapon == Weapon.Chaser || weapon == Weapon.TwistUp)
                 CupheadAudioSystem.StartFiringLoop(name);
@@ -160,7 +162,7 @@ namespace CupheadHallownest
 #endif
             mod.Host.ClearAttackQueue(hero);
             if (mod.EnableDiagnostics.Value && (++shots <= 12 || shots % 25 == 0))
-                mod.Log("CH_SHOT count=" + shots + " weapon=" + name + " dir=" + dir);
+                mod.Log("CH_SHOT count=" + shots + " weapon=" + name + " dir=" + aim.Direction);
         }
 
         private bool CanShoot(HeroController h)
@@ -181,9 +183,9 @@ namespace CupheadHallownest
             var collider = mod.Host.BodyCollider;
             var shot = Profile.EX;
             if (collider == null || mod.Pool == null || !mod.Pool.HasCapacity(shot.Count) || !mod.Super.CanUseEX()) return;
-            Vector2 requestedAim = weapon == Weapon.Converge ? Vector2.up : ModEntry.Aim(h);
-            PrepareMuzzle(h, requestedAim, out Vector3 muzzle, out Vector2 dir);
-            if (weapon == Weapon.Converge) dir = Vector2.up;
+            Aim aim = mod.Inputs.ReadAim();
+            Vector3 muzzle = PrepareMuzzle(h, aim);
+            Vector2 dir = aim.Direction;
 
             bool centered = weapon == Weapon.Spread || weapon == Weapon.Chaser || weapon == Weapon.Charge;
             Collider2D wall = null;
@@ -203,7 +205,7 @@ namespace CupheadHallownest
                     origin + (Vector3)(dir * (WeaponProfiles.ConvergeExOffsetPixels * mod.MotionScale)), out _);
                 wall = null;
             }
-            if (!LaunchVolley(h, origin, dir, wall, shot, ex: true, fullCharge: false)) return;
+            if (!LaunchVolley(h, origin, aim, wall, shot, ex: true, fullCharge: false)) return;
 
             if (weapon == Weapon.Charge) charging = chargeRelease = false;
             mod.Parry?.InterruptByAction();
@@ -214,7 +216,7 @@ namespace CupheadHallownest
             if (mod.EnableDiagnostics.Value) mod.Log("CH_EX_TRIGGERED weapon=" + name + " cardsRemaining=" + mod.Super.Cards);
         }
 
-        private bool LaunchVolley(HeroController hero, Vector3 origin, Vector2 aim, Collider2D wall,
+        private bool LaunchVolley(HeroController hero, Vector3 origin, Aim aim, Collider2D wall,
                                   ShotProfile shot, bool ex, bool fullCharge)
         {
             var pool = mod.Pool;
@@ -240,7 +242,7 @@ namespace CupheadHallownest
                     for (int i = 0; i < volleyCount; i++) volley[i].Bullet.ArmOrbit(hero);
                 }
                 else if (ex && weapon == Weapon.Crackshot)
-                    pool.ReplaceTurret(hero, volley[0].Bullet, aim);
+                    pool.ReplaceTurret(hero, volley[0].Bullet, aim.Direction);
                 return true;
             }
             finally
@@ -264,9 +266,10 @@ namespace CupheadHallownest
             }
         }
 
-        private bool SpawnLane(HeroController hero, Vector3 origin, Vector2 aim, Collider2D wall,
+        private bool SpawnLane(HeroController hero, Vector3 origin, Aim shotAim, Collider2D wall,
                                ShotProfile shot, bool ex, bool fullCharge, int lane)
         {
+            Vector2 aim = shotAim.Direction;
             float scale = mod.MotionScale;
             float speed = shot.SpeedPixels * scale;
             float range = shot.Range(scale);
@@ -306,12 +309,9 @@ namespace CupheadHallownest
                         WeaponProfiles.RoundaboutLateralPixels(roundaboutIndex)) * scale;
                     break;
                 case Weapon.Lobber:
-                    if (!ex)
-                    {
-                        float lobAngle = Mathf.Abs(aim.y) < .1f ? 22.5f * Mathf.Sign(aim.x) :
-                            aim.y < -.1f && Mathf.Abs(aim.x) > .1f ? 10f * Mathf.Sign(aim.x) : 0f;
-                        aim = Rotate(aim, lobAngle);
-                    }
+                    float lobAngle = Mathf.Abs(aim.y) < .1f ? 22.5f * Mathf.Sign(aim.x) :
+                        aim.y < -.1f && Mathf.Abs(aim.x) > .1f ? 10f * Mathf.Sign(aim.x) : 0f;
+                    aim = Rotate(aim, lobAngle);
                     break;
                 case Weapon.Charge:
                     if (ex || fullCharge) art = "ChargeFull";
@@ -326,7 +326,6 @@ namespace CupheadHallownest
                 case Weapon.TwistUp:
                     if (!ex)
                     {
-                        aim = MuzzleRules.FacesRight(aim.x, hero.cState.facingRight) ? Vector2.right : Vector2.left;
                         speed = WeaponProfiles.TwistSpeed(lane) * scale;
                         optionA = WeaponProfiles.TwistRamp(lane);
                     }
@@ -344,28 +343,23 @@ namespace CupheadHallownest
             var bullet = CupheadBullet.SpawnPooled(mod, hero, origin, aim, damage, speed, range, homing, art,
                 ex, optionA, optionB, wall, deferOrbit: ex && weapon == Weapon.Chaser,
                 originalMilliDamage: mod.DamageProfile.Value == WeaponDamageProfile.OriginalCuphead
-                    ? WeaponProfiles.ToMilliDamage(shot.OriginalDamage) : 0);
+                    ? WeaponProfiles.ToMilliDamage(shot.OriginalDamage) : 0, aimFacingRight: shotAim.FacingRight);
             if (bullet == null) return false;
             volley[volleyCount++] = (bullet, bullet.ProjectileId);
             return true;
         }
 
-        private void PrepareMuzzle(HeroController hero, Vector2 aim, out Vector3 muzzle, out Vector2 heading)
+        private Vector3 PrepareMuzzle(HeroController hero, Aim aim)
         {
             // Let the AGY controller place the authored muzzle and notify the pose when possible.
             // A missing or temporarily unavailable pose cannot veto a mechanically legal volley.
-            if (mod.Visual != null && mod.Visual.TryPrepareEmission(aim, out muzzle, out heading)) return;
+            if (mod.Visual != null && mod.Visual.TryPrepareEmission(aim, out Vector3 muzzle)) return muzzle;
 
-            var state = hero.cState;
             bool moving = Mathf.Abs(hero.move_input) > .05f;
-            bool crouching = (!state.inWalkZone || !moving) &&
-                CupheadMotor.Crouches(state.onGround, hero.move_input, hero.vertical_input, mod.IsAimLocked);
-            bool facingRight = MuzzleRules.FacesRight(aim.x, state.facingRight);
-            heading = crouching ? (facingRight ? Vector2.right : Vector2.left) : aim;
-            var pose = MuzzleRules.Resolve(heading.x, heading.y, state.onGround, moving, crouching, mod.IsAimLocked);
+            var pose = aim.EmissionPose(moving);
             var bounds = mod.Host.BodyCollider.bounds;
             float scale = mod.Visual?.PixelScale ?? mod.VisualScale;
-            muzzle = new Vector3(bounds.center.x + (facingRight ? pose.X : -pose.X) * scale,
+            return new Vector3(bounds.center.x + (aim.FacingRight ? pose.X : -pose.X) * scale,
                 bounds.min.y + pose.Y * scale, hero.transform.position.z);
         }
 

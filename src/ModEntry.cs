@@ -312,7 +312,7 @@ namespace CupheadHallownest
 
         internal static Vector2 Aim(HeroController h)
         {
-            return CupheadInputController.GetAimDirection(h, Instance != null && Instance.IsAimLocked);
+            return Instance?.Inputs?.ReadAim().Direction ?? (h?.cState?.facingRight == false ? Vector2.left : Vector2.right);
         }
 
         internal void MotionLog(string detail) { Logger.LogInfo("CH_MOTION " + detail); }

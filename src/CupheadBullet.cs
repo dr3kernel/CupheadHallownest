@@ -95,7 +95,8 @@ namespace CupheadHallownest
 
         internal static CupheadBullet SpawnPooled(ModEntry mod, HeroController owner, Vector3 pos, Vector2 direction,
             int damage, float speed, float range, bool homing, string weaponName, bool isEX,
-            float optionA, float optionB, Collider2D muzzleObstruction, bool deferOrbit, int originalMilliDamage = 0)
+            float optionA, float optionB, Collider2D muzzleObstruction, bool deferOrbit, int originalMilliDamage = 0,
+            bool? aimFacingRight = null)
         {
             var pool = mod.Pool;
             var bullet = pool?.Spawn();
@@ -105,7 +106,7 @@ namespace CupheadHallownest
             try
             {
                 bullet.Init(projectileId, mod, owner, pos, direction, damage, speed, range, homing, weaponName, isEX, optionA, optionB,
-                    muzzleObstruction, deferOrbit, originalMilliDamage);
+                    muzzleObstruction, deferOrbit, originalMilliDamage, aimFacingRight);
                 return bullet.IsCurrent(projectileId) ? bullet : null;
             }
             catch
@@ -125,7 +126,7 @@ namespace CupheadHallownest
 
         private void Init(int projectileId, ModEntry modRef, HeroController ownerRef, Vector3 pos, Vector2 dir,
                           int dmg, float spd, float rng, bool home, string wName, bool ex, float optA, float optB,
-                          Collider2D obstruction, bool deferOrbit, int originalMilliDamage)
+                          Collider2D obstruction, bool deferOrbit, int originalMilliDamage, bool? aimFacingRight)
         {
             contact.ProjectileId = projectileId;
             contact.ProjectileWeapon = wName;
@@ -157,7 +158,7 @@ namespace CupheadHallownest
             launchPoint = pos;
             turretBasePos = Vector2.zero;
             spiralTime = 0f;
-            spiralDirection = MuzzleRules.FacesRight(dir.x, owner.cState.facingRight) ? 1f : -1f;
+            spiralDirection = (aimFacingRight ?? MuzzleRules.FacesRight(dir.x, owner.cState.facingRight)) ? 1f : -1f;
             groundedAt = reboundPhaseTime = 0f;
             lobberRiseAt = float.NegativeInfinity;
             projectileFreezeUntil = float.NegativeInfinity;
@@ -201,7 +202,7 @@ namespace CupheadHallownest
             contact.SetPayload(CupheadCombatSystem.CreateHit(owner, damage, ex ? AttackTypes.Spell : AttackTypes.Nail, direction));
 
             initialDirection = direction;
-            velocityVector = initialDirection * speed;
+            velocityVector = !ex && wName == "TwistUp" ? Vector2.right * speed : initialDirection * speed;
             mod.TraceProjectile(projectileId, "spawn", wName, ex, renderer, pos, direction, damage, radius, speed, remaining);
             if (!IsCurrent(projectileId)) return;
 #if ATHENA_VERIFICATION
@@ -342,6 +343,10 @@ namespace CupheadHallownest
                     {
                         displacement = new Vector2(velocityVector.x * slice,
                             BallisticRules.Displacement(velocityVector.y, acceleration, slice));
+                        // Twist-Up uses the same local arc for every aiming axis.
+                        if (twist)
+                            displacement = initialDirection * displacement.x +
+                                new Vector2(-initialDirection.y, initialDirection.x) * (displacement.y * spiralDirection);
                     }
                     else
                     {

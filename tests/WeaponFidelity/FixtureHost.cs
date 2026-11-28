@@ -136,8 +136,10 @@ public sealed class PlayerState
 
 public sealed class InputHandler { public readonly Actions inputActions = new Actions(); }
 public sealed class ActionState { public bool IsPressed, WasPressed; }
+public sealed class MoveVectorAction { public Vector2 Vector; }
 public sealed class Actions
 {
+    public MoveVectorAction moveVector;
     public readonly ActionState jump = new ActionState(), dash = new ActionState(), attack = new ActionState(),
         cast = new ActionState(), dreamNail = new ActionState(), superDash = new ActionState();
 }
@@ -183,6 +185,7 @@ namespace CupheadHallownest
         internal readonly CupheadInputController Inputs;
         internal readonly CupheadSuperSystem Super = new CupheadSuperSystem();
         internal readonly List<ProjectileSample> Trace = new List<ProjectileSample>();
+        internal (string Pose, Vector3 Muzzle, Vector2 Direction) LastEmission;
         internal bool Active = true;
         internal bool EquipmentCapturesInput { get; set; }
         internal float MotionScale = ScaleSystem.StandardMotionScale;
@@ -199,14 +202,14 @@ namespace CupheadHallownest
         }
 
         internal static bool Applies(HeroController hero) => Instance.Active && hero == Instance.Hero;
-        internal static Vector2 Aim(HeroController hero) => CupheadInputController.GetAimDirection(hero, Instance.Inputs.IsAimLocked);
         internal void Fail(Exception e) { throw new InvalidOperationException("The controller reported a fixture failure", e); }
         internal void Log(string text) { }
         internal void LogSuper(string text) { }
         internal void MotionLog(string text) { }
         internal void LogVisual(string text) { }
         internal void TraceParryFrame(string phase, int index, Sprite sprite, bool right) { }
-        internal void TraceEmission(string pose, int index, Sprite sprite, Vector3 muzzle, Vector2 direction, float pixels, bool shown) { }
+        internal void TraceEmission(string pose, int index, Sprite sprite, Vector3 muzzle, Vector2 direction, float pixels, bool shown) =>
+            LastEmission = (pose, muzzle, direction);
         internal bool TryTraceContact() => false;
         internal void CycleWeapon(bool forward) => Weapons.CycleWeapon(forward);
         internal void SwapEquippedWeapon() => CycleWeapon(true);

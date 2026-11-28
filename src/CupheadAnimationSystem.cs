@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using Aim = CupheadHallownest.CupheadInputController.Aim;
 
 namespace CupheadHallownest
 {
@@ -40,7 +41,7 @@ namespace CupheadHallownest
         private int emissionFrame = -1;
         private MuzzleRules.Pose firePose;
         private float fireUntil = -100f;
-        private Vector2 fireDirection;
+        private Aim fireAim;
         private bool pendingSaveLoadIntro, playingSaveLoadIntro;
         private bool observedBench;
         private string dashPose;
@@ -227,10 +228,9 @@ namespace CupheadHallownest
             }
         }
 
-        internal bool TryPrepareEmission(Vector2 direction, out Vector3 muzzle, out Vector2 heading)
+        internal bool TryPrepareEmission(Aim aim, out Vector3 muzzle)
         {
             muzzle = default;
-            heading = direction;
             var s = hero.cState;
             if (parryFrame.Frozen || customStateActive || s == null || s.dashing || s.shadowDashing || s.superDashing ||
                 s.wallSliding || s.swimming || s.inAcid || s.focusing ||
@@ -238,9 +238,7 @@ namespace CupheadHallownest
                 return false;
 
             UpdateMoving();
-            bool crouching = IsCrouching(s);
-            if (crouching) heading = MuzzleRules.FacesRight(direction.x, s.facingRight) ? Vector2.right : Vector2.left;
-            firePose = MuzzleRules.Resolve(heading.x, heading.y, s.onGround, moving, crouching, mod.IsAimLocked);
+            firePose = aim.EmissionPose(moving);
             bool parryOwnsPose = mod.Parry?.PoseActive == true;
             if (!parryOwnsPose && s.onGround)
             {
@@ -256,9 +254,9 @@ namespace CupheadHallownest
             emissionFrame = Time.frameCount;
             float cadence = mod.Weapons?.CurrentCadence ?? 0.15f;
             fireUntil = Time.time + (firePose.Running ? Mathf.Max(cadence + 0.05f, 0.15f) : Mathf.Max(firingClip.Duration, cadence));
-            fireDirection = heading;
+            fireAim = aim;
             if (!parryOwnsPose && s.onGround) PresentFrame(sprite);
-            UpdateTransformAndVisibility(s, heading);
+            UpdateTransformAndVisibility(s, aim.FacingRight);
             // The atlas stores pivots in sprite-local coordinates. The renderer's
             // world transform already includes the calibrated scale, VisualY and crouch.
             // Compensate a trimmed running frame without changing other poses' shared feet datum.
@@ -267,7 +265,7 @@ namespace CupheadHallownest
             float x = MuzzleRules.ArtCoordinate(0f, firePose.X, sprite.pixelsPerUnit);
             float y = MuzzleRules.ArtCoordinate(frameFeet, firePose.Y, sprite.pixelsPerUnit);
             muzzle = replacement.transform.TransformPoint(replacement.flipX ? -x : x, y, 0f);
-            mod.TraceEmission(firePose.Clip, index, sprite, muzzle, heading, scale / sprite.pixelsPerUnit, !parryOwnsPose);
+            mod.TraceEmission(firePose.Clip, index, sprite, muzzle, aim.Direction, scale / sprite.pixelsPerUnit, !parryOwnsPose);
             return true;
         }
 
@@ -307,7 +305,7 @@ namespace CupheadHallownest
                 elapsed = clip.Duration * (standing ? 1f - progress : progress);
             }
             PresentFrame(clip.Sample(elapsed));
-            UpdateTransformAndVisibility(s, Vector2.zero);
+            UpdateTransformAndVisibility(s, s.facingRight);
             return true;
         }
 
@@ -339,9 +337,6 @@ namespace CupheadHallownest
             moving = (hasMoveInput || vx > 0.55f) && (moving ? vx > 0.20f : vx > 0.40f);
         }
 
-        private bool IsCrouching(HeroControllerStates s) =>
-            (!s.inWalkZone || !moving) && CupheadMotor.Crouches(s.onGround, hero.move_input, hero.vertical_input, mod.IsAimLocked);
-
         internal void Tick()
         {
             if (hero == null || original == null || child == null || replacement == null) return;
@@ -362,7 +357,7 @@ namespace CupheadHallownest
                 else
                 {
                     PresentFrame(clip.Sample(elapsed));
-                    UpdateTransformAndVisibility(s, Vector2.zero);
+                    UpdateTransformAndVisibility(s, s.facingRight);
                     return;
                 }
             }
@@ -396,7 +391,7 @@ namespace CupheadHallownest
             if (customStateActive)
             {
                 PresentFrame(clip.Sample(elapsed));
-                UpdateTransformAndVisibility(s, ModEntry.Aim(hero));
+                UpdateTransformAndVisibility(s, s.facingRight);
                 return;
             }
 
@@ -406,16 +401,16 @@ namespace CupheadHallownest
             }
 
             UpdateMoving();
+            Aim aim = mod.Inputs.ReadAim();
+            if (Time.time < fireUntil && emissionFrame != Time.frameCount && !fireAim.Matches(aim))
+                ResetEmission();
             bool firingPose = !paused && Time.time < fireUntil &&
                               !s.transitioning && !s.dead && !s.hazardDeath;
             bool shooting = mod.Shooting || firingPose;
-            Vector2 direction = firingPose ? fireDirection : ModEntry.Aim(hero);
-            bool diagonal = Mathf.Abs(direction.x) > 0.3f && Mathf.Abs(direction.y) > 0.3f;
-            string suffix = diagonal ? (direction.y > 0f ? "diagonal_up" : "diagonal_down") :
-                            direction.y > 0.5f ? "up" :
-                            direction.y < -0.5f ? "down" : "forward";
-
-            bool crouching = IsCrouching(s);
+            if (firingPose) aim = fireAim;
+            string suffix = MuzzleRules.DirectionSuffix(aim.Direction.x, aim.Direction.y);
+            bool crouching = aim.Crouching;
+            var aimPose = aim.EmissionPose(moving);
 
             bool isNativePowerup = hkAnim != "Get Off" &&
                 (hkAnim.IndexOf("Get", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -527,11 +522,11 @@ namespace CupheadHallownest
             }
             else if (isPhysicallyGrounded && state == "hard_land")
             {
-                if (!isHardLanding && moving)
+                if (!isHardLanding && moving && !aim.Locked)
                 {
                     cinematicDropSeen = false;
                     hardLandingPlayed = true;
-                    SetState(!shooting ? "run" : (diagonal && direction.y > 0f ? "run_shoot_diagonal_up" : "run_shoot_forward"), true);
+                    SetState(!shooting ? "run" : aimPose.Running ? aimPose.Clip : "shoot_" + suffix + "_hold", true);
                 }
                 else if (elapsed >= clip.Duration)
                 {
@@ -609,22 +604,22 @@ namespace CupheadHallownest
             {
                 SetState("jump", true);
             }
-            else if (isPhysicallyGrounded && moving && (!shooting || (Mathf.Abs(direction.x) > 0.3f && direction.y >= 0f)))
+            else if (isPhysicallyGrounded && moving && !aim.Locked && (!shooting || aimPose.Running))
             {
-                SetState(!shooting ? "run" : (diagonal && direction.y > 0f ? "run_shoot_diagonal_up" : "run_shoot_forward"), true);
+                SetState(!shooting ? "run" : aimPose.Clip, true);
             }
             else if (shooting)
             {
                 SetState("shoot_" + suffix + "_hold", true);
             }
-            else if (mod.IsAimLocked)
+            else if (aim.Locked)
             {
                 // Locked 8-direction aim stance
                 SetState("locked_" + suffix, true);
             }
-            else if (hero.vertical_input > 0.5f)
+            else if (aim.Direction.y > 0f)
             {
-                SetState("locked_up", true);
+                SetState("locked_" + suffix, true);
             }
             else if (state == "duck_transition_out")
             {
@@ -641,10 +636,10 @@ namespace CupheadHallownest
 
             PresentFrame(clip.Sample(elapsed));
 
-            UpdateTransformAndVisibility(s, direction);
+            UpdateTransformAndVisibility(s, aim.FacingRight);
         }
 
-        private void UpdateTransformAndVisibility(HeroControllerStates s, Vector2 direction)
+        private void UpdateTransformAndVisibility(HeroControllerStates s, bool aimFacingRight)
         {
             Vector3 parent = hero.transform.lossyScale;
             child.transform.localScale = new Vector3(scale / Mathf.Max(Mathf.Abs(parent.x), 0.01f), scale / Mathf.Max(Mathf.Abs(parent.y), 0.01f), 1f);
@@ -667,10 +662,7 @@ namespace CupheadHallownest
                     (125f * mod.MotionScale * (Time.time - deathGhostStartedAt)))
                 : baseOffset;
 
-            // Facing direction: align with shot direction if shooting or locked, else facingRight
-            bool faceRight = !(s.dashing || s.shadowDashing || s.superDashing) &&
-                (mod.Shooting || mod.IsAimLocked || emissionFrame == Time.frameCount || Time.time < fireUntil)
-                ? MuzzleRules.FacesRight(direction.x, s.facingRight) : s.facingRight;
+            bool faceRight = s.dashing || s.shadowDashing || s.superDashing ? s.facingRight : aimFacingRight;
             FacingRight = parryFrame.Frozen ? parryFrame.FacingRight : faceRight;
             replacement.flipX = ParryArt.RendererFlipX(FacingRight, parent.x < 0f);
 
