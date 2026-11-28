@@ -154,7 +154,7 @@ namespace CupheadHallownest
         internal readonly CupheadAnimationSystem Visual;
         internal readonly AnimationBank Animations = new AnimationBank();
         internal readonly Setting<float> VisualY = new Setting<float>();
-        internal readonly Setting<float> BenchExitIdleSeconds = new Setting<float> { Value = 5f };
+        internal readonly Setting<WeaponDamageProfile> DamageProfile = new Setting<WeaponDamageProfile>();
         internal readonly Setting<float> VisualSize = new Setting<float> { Value = 1f };
         internal bool Shooting => Weapons.Shooting;
         internal readonly OriginalAtlas Atlas = new OriginalAtlas();
@@ -199,6 +199,7 @@ namespace CupheadHallownest
         internal void TraceEmission(string pose, int index, Sprite sprite, Vector3 muzzle, Vector2 direction, float pixels, bool shown) { }
         internal bool TryTraceContact() => false;
         internal void CycleWeapon(bool forward) => Weapons.CycleWeapon(forward);
+        internal void SwapEquippedWeapon() => CycleWeapon(true);
         internal void TraceProjectile(int id, string stage, string weapon, bool ex, SpriteRenderer renderer,
             Vector3 point, Vector2 direction, int damage, float radius, float speed, float range) =>
             Trace.Add(new ProjectileSample(id, stage, weapon, ex, point, direction, damage, radius, speed, range));
@@ -261,6 +262,7 @@ namespace CupheadHallownest
         }
 
         internal readonly Sprite[] PinkParryFrames = new Clip("pink", .3333f).Frames;
+        internal bool HasClip(string name) => true;
         private readonly Dictionary<string, Clip> clips = new Dictionary<string, Clip>();
         internal Clip Get(string key)
         {
@@ -324,6 +326,9 @@ namespace CupheadHallownest
 
     internal sealed class CupheadCharmSystem
     {
+        private OriginalDamageCarry originalDamageCarry;
+        internal int PreviewOriginalDamage(int milliDamage, out int delta) => originalDamageCarry.Preview(milliDamage, 100, out delta);
+        internal void CommitOriginalDamage(int delta) => originalDamageCarry.Commit(delta);
         internal CupheadCharm ActiveCharm => CupheadCharm.SmokeBomb;
         internal string GetDisplayName() => "Smoke Bomb";
         internal bool ProtectsDash(HeroController hero) => false;

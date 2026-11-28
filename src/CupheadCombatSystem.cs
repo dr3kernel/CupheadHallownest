@@ -15,6 +15,7 @@ namespace CupheadHallownest
         internal readonly PlayMakerFSM Fsm;
         internal int ProjectileId;
         internal string ProjectileWeapon;
+        internal int OriginalMilliDamage;
         private HitInstance payload;
         internal readonly List<PlayMakerFSM> CandidateFsms = new List<PlayMakerFSM>(4);
         private readonly FsmFloat direction = new FsmFloat("direction");
@@ -229,6 +230,7 @@ namespace CupheadHallownest
                 bool hasHealth = health != null;
                 int before = hasHealth ? health.hp : 0;
                 var charms = health != null && weaponDamage ? ModEntry.Instance?.Charms : null;
+                bool originalDamage = charms != null && !tracksPulse && contact.OriginalMilliDamage > 0;
                 int remainder = 0;
                 var mod = ModEntry.Instance;
                 bool manualTrace = (breakable != null || health != null) && mod?.TryTraceContact() == true;
@@ -258,7 +260,9 @@ namespace CupheadHallownest
                         if (!reserved) return false;
                         hit.DamageDealt = damage;
                     }
-                    if (charms?.HasWeaponPenalty == true)
+                    if (originalDamage)
+                        hit.DamageDealt = charms.PreviewOriginalDamage(contact.OriginalMilliDamage, out remainder);
+                    else if (charms?.HasWeaponPenalty == true)
                         hit.DamageDealt = charms.WeaponDamage(hit.DamageDealt, out remainder);
                     using (new HitScope.Lease(targetComp, hit.Source, rapidProjectile && targetComp is HealthManager))
                     {
@@ -290,7 +294,8 @@ namespace CupheadHallownest
                 int after = health != null ? health.hp : 0;
                 if (hasHealth && after < before)
                 {
-                    if (charms?.HasWeaponPenalty == true) charms.CommitWeaponDamage(remainder);
+                    if (originalDamage) charms.CommitOriginalDamage(remainder);
+                    else if (charms?.HasWeaponPenalty == true) charms.CommitWeaponDamage(remainder);
                     if (buildMeter) mod?.Super?.AddMeter(BallisticRules.MeterForWeaponDamage(before, after));
                 }
                 if (manualTrace)

@@ -19,6 +19,7 @@ namespace CupheadHallownest
         // 2. MOTION SCALE (Physics velocity conversion from Cuphead px/s to HK world units/s)
         // Standard Cuphead 55 pixels per world unit: 1/55 = ~0.01818182f
         public const float StandardMotionScale = 1f / 55f;
+        internal static float HudScale(int width, int height) => System.Math.Min(height / 720f, width / 640f);
 
         // 3. PROJECTILE VISUAL SCALE (World unit dimensions of weapon bullets)
         // Authored to match Cuphead's relative weapon-to-character proportions (Peashot ~32% height, Charge ~56% height)

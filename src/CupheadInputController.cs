@@ -25,8 +25,6 @@ namespace CupheadHallownest
         public KeyCode KeyLockAim = KeyCode.LeftShift;
         public KeyCode KeyLockAimAlt = KeyCode.RightShift;
         public KeyCode KeySwitchWeapon = KeyCode.Tab;
-        public KeyCode KeyCycleSuper = KeyCode.F7;
-        public KeyCode KeyCycleCharm = KeyCode.F9;
 
         internal bool IsAimLocked { get; private set; }
 
@@ -38,6 +36,26 @@ namespace CupheadHallownest
             mod = m;
             hero = h;
             handler = HollowKnightHostAdapter.InputHandlerField?.GetValue(h) as InputHandler;
+        }
+
+        internal bool TryApplyKeyboardLayout(string value)
+        {
+            var entries = (value ?? "").Split(',');
+            if (entries.Length != 8) return false;
+            var keys = new KeyCode[entries.Length];
+            for (int i = 0; i < keys.Length; i++)
+            {
+                if (!Enum.TryParse(entries[i].Trim(), true, out keys[i]) ||
+                    !Enum.IsDefined(typeof(KeyCode), keys[i]) || keys[i] == KeyCode.None ||
+                    keys[i] == KeyCode.UpArrow || keys[i] == KeyCode.DownArrow ||
+                    keys[i] == KeyCode.LeftArrow || keys[i] == KeyCode.RightArrow ||
+                    entries[i].Trim().Equals("F1", StringComparison.OrdinalIgnoreCase) ||
+                    entries[i].Trim().Equals("F2", StringComparison.OrdinalIgnoreCase)) return false;
+                for (int j = 0; j < i; j++) if (keys[j] == keys[i]) return false;
+            }
+            KeyJump = keys[0]; KeyShoot = keys[1]; KeyDash = keys[2]; KeyEX = keys[3];
+            KeySuper = keys[4]; KeyHeal = keys[5]; KeyLockAim = keys[6]; KeySwitchWeapon = keys[7];
+            return true;
         }
 
         internal bool IsInputAllowed()
@@ -135,18 +153,7 @@ namespace CupheadHallownest
 
             if (switchWeaponKeyboard || switchWeaponGamepad)
             {
-                mod.CycleWeapon(true);
-            }
-
-            // 5. Hotkeys: Super Art (F7) & Charm (F9)
-            if (Input.GetKeyDown(KeyCycleSuper) && mod.Super != null)
-            {
-                mod.Super.CycleSuper();
-            }
-
-            if (Input.GetKeyDown(KeyCycleCharm) && mod.Charms != null)
-            {
-                mod.Charms.CycleCharm();
+                mod.SwapEquippedWeapon();
             }
         }
 

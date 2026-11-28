@@ -2,6 +2,21 @@ using System;
 
 namespace CupheadHallownest
 {
+    public enum WeaponDamageProfile { HallownestBalanced, OriginalCuphead }
+
+    internal struct OriginalDamageCarry
+    {
+        private int remainder;
+        internal int Preview(int milliDamage, int percent, out int delta)
+        {
+            int scaled = milliDamage * percent;
+            int damage = (remainder + scaled) / 100000;
+            delta = scaled - damage * 100000;
+            return damage;
+        }
+        internal void Commit(int delta) { remainder += delta; }
+    }
+
     internal readonly struct ShotProfile
     {
         internal readonly float OriginalDamage;
@@ -40,6 +55,7 @@ namespace CupheadHallownest
 
     internal static class WeaponProfiles
     {
+        internal static int ToMilliDamage(float damage) => (int)Math.Round(damage * 1000f);
         // Cuphead 1.3.4 references: parameter JSON, projectile asset map and the AGY handoff.
         internal const float SpreadExRangePixels = 100f;
         internal const float ChaserFlightSeconds = 2.5f;

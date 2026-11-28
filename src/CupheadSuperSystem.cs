@@ -55,6 +55,8 @@ namespace CupheadHallownest
             if (mod != null && mod.EnableDiagnostics.Value) mod.LogSuper("CYCLED_SUPER: " + currentSuper);
         }
 
+        internal void SelectSuper(SuperType selection) => currentSuper = selection;
+
         public string GetDisplayName()
         {
             switch (currentSuper)

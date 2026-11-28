@@ -41,8 +41,10 @@ namespace CupheadHallownest
         private Vector2 fireDirection;
         private bool pendingSaveLoadIntro, playingSaveLoadIntro;
         private bool observedBench;
-        private float benchExitUntil = -1f;
+        private float benchRecoveryStart = -1f;
         private bool lastVisible = true;
+        private Vector3 deathGhostOrigin;
+        private float deathGhostStartedAt;
         private int stateChanges;
 
         private bool customStateActive = false;
@@ -195,7 +197,12 @@ namespace CupheadHallownest
 
             clip = mod.Animations.Get(name);
             state = name;
-            if (name == "death_legacy")
+            if (name == "death_ghost")
+            {
+                deathGhostOrigin = child.transform.position;
+                deathGhostStartedAt = Time.time;
+            }
+            if (name == "death_start" || (name == "death_ghost" && !mod.Animations.HasClip("death_start")))
             {
                 CupheadAudioSystem.StopFiringLoop();
                 CupheadAudioSystem.PlayVariation("sfx_player_death");
@@ -270,35 +277,34 @@ namespace CupheadHallownest
                 s.transitioning || s.dead || s.hazardDeath || s.hazardRespawning)
             {
                 observedBench = false;
-                benchExitUntil = -1f;
+                benchRecoveryStart = -1f;
                 return false;
             }
             if (hero.playerData?.atBench == true)
             {
                 observedBench = true;
-                benchExitUntil = -1f;
+                benchRecoveryStart = -1f;
                 return false;
             }
             if (observedBench && !game.isPaused && hero.acceptingInput && !hero.controlReqlinquished &&
                 hero.hero_state != GlobalEnums.ActorStates.no_input)
             {
                 observedBench = false;
-                float delay = mod.BenchExitIdleSeconds.Value;
-                if (delay > 0f && !float.IsInfinity(delay))
-                {
-                    benchExitUntil = Time.time + delay;
-                    pendingSaveLoadIntro = playingSaveLoadIntro = false;
-                    ResetEmission();
-                }
+                benchRecoveryStart = Time.time;
+                pendingSaveLoadIntro = playingSaveLoadIntro = false;
+                ResetEmission();
             }
-            return Time.time < benchExitUntil;
+            if (benchRecoveryStart < 0f) return false;
+            if (Time.time - benchRecoveryStart < mod.Animations.Get("bench_recovery").Duration) return true;
+            benchRecoveryStart = -1f;
+            return false;
         }
 
         internal void ResetScene()
         {
             pendingSaveLoadIntro = playingSaveLoadIntro = false;
             observedBench = false;
-            benchExitUntil = -1f;
+            benchRecoveryStart = -1f;
             parryPose = "parry";
             parryStartedFrame = -1;
             cinematicDropSeen = false;
@@ -443,7 +449,10 @@ namespace CupheadHallownest
 
             if (s.dead)
             {
-                SetState("death_legacy", false);
+                if (state == "death_ghost" || (state == "death_start" && elapsed >= clip.Duration) ||
+                    !mod.Animations.HasClip("death_start"))
+                    SetState("death_ghost", true);
+                else SetState("death_start", false);
             }
             else if (s.recoiling || s.recoilFrozen || s.hazardDeath)
             {
@@ -460,7 +469,8 @@ namespace CupheadHallownest
             }
             else if (benchExitHold)
             {
-                SetState("idle", true);
+                SetState("bench_recovery", false);
+                elapsed = Time.time - benchRecoveryStart;
             }
             else if (playingSaveLoadIntro && (canPresentIntro || paused))
             {
@@ -631,7 +641,10 @@ namespace CupheadHallownest
             }
 
             // Idle and crouch share the source pivot and foot line.
-            child.transform.localPosition = baseOffset;
+            child.transform.localPosition = state == "death_ghost"
+                ? hero.transform.InverseTransformPoint(deathGhostOrigin + Vector3.up *
+                    (125f * mod.MotionScale * (Time.time - deathGhostStartedAt)))
+                : baseOffset;
 
             // Facing direction: align with shot direction if shooting or locked, else facingRight
             bool faceRight = mod.Shooting || mod.IsAimLocked || emissionFrame == Time.frameCount || Time.time < fireUntil
@@ -642,7 +655,7 @@ namespace CupheadHallownest
             MatchNativeSorting();
 
             // Cuphead is visible during all active states, alive or ghost
-            bool visible = true;
+            bool visible = s.dead || s.hazardDeath || mod.Charms?.ProtectsDash(hero) != true;
             replacement.enabled = visible;
             SuppressHostRenderer();
 #if ATHENA_VERIFICATION

@@ -30,6 +30,7 @@ namespace CupheadHallownest
         internal ParryBridge Parry;
         internal CupheadAnimationSystem Visual;
         internal CupheadInputController Inputs;
+        private EquipmentPanel equipment;
         internal UIManager UI;
         internal CupheadCharmSystem Charms;
 
@@ -42,12 +43,14 @@ namespace CupheadHallownest
         internal ConfigEntry<bool> EnableHUD;
         internal ConfigEntry<bool> SuppressNativeHUD;
         internal ConfigEntry<bool> ShowSoulStatus;
-        internal ConfigEntry<float> BenchExitIdleSeconds;
         internal ConfigEntry<string> HudAssetDirectory;
         internal string AssetRoot { get; private set; }
         internal ConfigEntry<KeyCode> CupheadGamepadModifier;
         internal ConfigEntry<float> SpatialScale;
         internal ConfigEntry<bool> UseOriginalChargeDamage;
+        internal ConfigEntry<WeaponDamageProfile> DamageProfile;
+        private ConfigEntry<string> keyboardLayout;
+        internal ConfigEntry<bool> ShowPerformance;
         private readonly ActivationGate activation = new ActivationGate();
         private bool CanAutoAttach => activation.CanAttach(ready, AutoActivate?.Value == true);
 
@@ -85,6 +88,11 @@ namespace CupheadHallownest
             try
             {
                 SpatialScale = Config.Bind("OriginalCombat", "UnitsPerPixel", ScaleSystem.StandardMotionScale, "Spatial conversion scale from Cuphead pixels to Hollow Knight units (1/55 = 0.01818182).");
+                DamageProfile = Config.Bind("OriginalCombat", "DamageProfile", WeaponDamageProfile.HallownestBalanced,
+                    "Use original Cuphead weapon damage or retain the Hallownest campaign calibration.");
+                keyboardLayout = Config.Bind("Controls", "KeyboardLayout", "Z,X,C,V,B,A,LeftShift,Tab",
+                    "Comma-separated keys for Jump, Shoot, Dash, EX, Super, Heal, Aim Lock, Swap. F1/F2 and arrows are reserved.");
+                ShowPerformance = Config.Bind("Diagnostics", "ShowPerformance", false, "Show FPS, frame time and active projectiles.");
                 UseOriginalChargeDamage = Config.Bind("OriginalCombat", "UseOriginalChargeDamage", false,
                     "Use the recovered integer Charge damages (6 and 46) instead of the Hallownest calibration (4 and 28).");
                 AutoActivate = Config.Bind("General", "AutoActivate", true, "Automatically replace the Knight with Cuphead when entering gameplay.");
@@ -105,8 +113,6 @@ namespace CupheadHallownest
                     "Replace native HP, Soul and Geo renderers when the Cuphead HUD can present their information.");
                 ShowSoulStatus = Config.Bind("UI", "ShowSoulStatus", false,
                     "Show an optional Soul and reserve readout near the Cuphead cards. The native Orb remains visible.");
-                BenchExitIdleSeconds = Config.Bind("Movement", "BenchExitIdleSeconds", 5f,
-                    "Idle time after native bench exit, in gameplay seconds. Zero disables the input delay.");
                 HudAssetDirectory = Config.Bind("UI", "HudAssetDirectory", "",
                     "Local directory of extracted HUD sprites. Empty uses the hud subdirectory of asset-root.txt. Relative paths use the same asset root.");
                 traceManualCombat = Config.Bind("Debug", "TraceManualCombat", false,
@@ -154,6 +160,8 @@ namespace CupheadHallownest
                 UI = gameObject.GetComponent<UIManager>();
                 if (UI == null) UI = gameObject.AddComponent<UIManager>();
                 UI.Init(this);
+                equipment = gameObject.AddComponent<EquipmentPanel>();
+                equipment.Init(this);
 
                 // 6. Harmony Patches
                 harmony = new Harmony(Id);
@@ -228,10 +236,16 @@ namespace CupheadHallownest
                     respawnEntryComplete = false;
                 }
                 Meter.Bind(current.playerData);
+                if (GameManager.instance != null) equipment?.Bind(GameManager.instance.profileID);
+                equipment?.Poll();
 
                 Inputs?.PollInput();
 
+#if ATHENA_VERIFICATION
                 if (Input.GetKeyDown(KeyCode.F6)) CycleWeapon(true);
+                if (Input.GetKeyDown(KeyCode.F7)) Super?.CycleSuper();
+                if (Input.GetKeyDown(KeyCode.F9)) Charms?.CycleCharm();
+#endif
                 Charms?.Tick(current);
 
             }
@@ -242,6 +256,7 @@ namespace CupheadHallownest
         }
 
         public void CycleWeapon(bool forward = true) => Weapons?.CycleWeapon(forward);
+        internal void SwapEquippedWeapon() => equipment?.Swap();
 
         private void Attach(HeroController h)
         {
@@ -261,6 +276,8 @@ namespace CupheadHallownest
             Host = new HollowKnightHostAdapter(this, h);
             Parry = new ParryBridge(h, this);
             Inputs = new CupheadInputController(this, h);
+            if (!Inputs.TryApplyKeyboardLayout(keyboardLayout.Value))
+                Logger.LogWarning("CH_KEYBOARD_LAYOUT invalid or conflicting, using defaults");
 
             Super = h.gameObject.GetComponent<CupheadSuperSystem>();
             if (Super == null) Super = h.gameObject.AddComponent<CupheadSuperSystem>();

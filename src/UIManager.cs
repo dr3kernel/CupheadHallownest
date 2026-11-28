@@ -85,8 +85,7 @@ namespace CupheadHallownest
 
         private void LateUpdate()
         {
-            var hero = HeroController.SilentInstance;
-            if (!CanDraw(hero))
+            if (!CanOwnHud())
             {
                 RestoreNativeHud();
                 return;
@@ -95,16 +94,18 @@ namespace CupheadHallownest
             try
             {
                 EnsureAssets();
-                if (mod.SuppressNativeHUD.Value && hero.playerData != null)
-                    RefreshNativeHud(CanShowHealth(hero));
+                if (mod.SuppressNativeHUD.Value)
+                    RefreshNativeHud(true);
                 else RestoreNativeHud();
             }
             catch (Exception error) { FailRendering(error); }
         }
 
+        private bool CanOwnHud() => !renderingFailed && mod != null && mod.Active && mod.EnableHUD.Value;
+
         private bool CanDraw(HeroController hero)
         {
-            if (renderingFailed || mod == null || !mod.Active || !mod.EnableHUD.Value || !mod.Meter.IsBound ||
+            if (!CanOwnHud() || !mod.Meter.IsBound ||
                 GameManager.instance == null || GameManager.instance.isPaused ||
                 GameManager.instance.IsInSceneTransition || GameManager.instance.IsLoadingSceneTransition ||
                 !ModEntry.Applies(hero)) return false;
@@ -117,9 +118,7 @@ namespace CupheadHallownest
         private bool CanShowHealth(HeroController hero)
         {
             var data = hero.playerData;
-            return data != null && data.maxHealth > 0 && data.maxHealth <= 9 &&
-                   data.health > 0 && data.health <= data.maxHealth && data.healthBlue == 0 &&
-                   !data.equippedCharm_27 && !data.equippedCharm_29 && !BossSequenceController.BoundShell &&
+            return data != null && data.health >= 0 && data.health <= 9 &&
                    hpTextures != null && hpTextures[data.health] != null;
         }
 
@@ -152,24 +151,38 @@ namespace CupheadHallownest
                 ownedRenderers.RemoveAt(i);
             }
             // Keep discovery limited to the three counters the mod actually displays.
-            SuppressSubtree(health);
+            SuppressSubtree(health, preserveHealthEffects: true);
             SuppressSubtree(soul);
             SuppressSubtree(geo);
         }
 
         private static bool InSubtree(Transform t, Transform root) => root != null && (t == root || t.IsChildOf(root));
 
-        private void SuppressSubtree(Transform root)
+        private void SuppressSubtree(Transform root, bool preserveHealthEffects = false)
         {
             if (root == null) return;
             root.GetComponentsInChildren(true, discoveredRenderers);
             foreach (var renderer in discoveredRenderers)
             {
                 if (renderer == null || renderer.forceRenderingOff) continue;
+                if (preserveHealthEffects && IsHealthEffect(renderer.transform, root)) continue;
                 renderer.forceRenderingOff = true;
                 if (!ownedRenderers.Contains(renderer)) ownedRenderers.Add(renderer);
             }
             discoveredRenderers.Clear();
+        }
+
+        private static bool IsHealthEffect(Transform leaf, Transform root)
+        {
+            for (var node = leaf; node != null && node != root; node = node.parent)
+            {
+                string name = node.name;
+                if (name.StartsWith("Max Up", StringComparison.Ordinal) ||
+                    name.StartsWith("Low Health", StringComparison.Ordinal) ||
+                    name == "Fury Particle" || name == "Hive Recovery Blob" || name == "Idle Hive")
+                    return true;
+            }
+            return false;
         }
 
         private void RestoreNativeHud()
@@ -334,14 +347,15 @@ namespace CupheadHallownest
             var hero = HeroController.SilentInstance;
             if (!CanDraw(hero))
             {
-                RestoreNativeHud();
+                if (!CanOwnHud() || !mod.SuppressNativeHUD.Value) RestoreNativeHud();
+                else RefreshNativeHud(true);
                 return;
             }
             EnsureAssets();
             bool exclusive = mod.SuppressNativeHUD.Value && hero.playerData != null;
             bool showHealth = exclusive && CanShowHealth(hero);
             if (!exclusive) RestoreNativeHud();
-            else RefreshNativeHud(showHealth);
+            else RefreshNativeHud(true);
 
             TrackHealth(hero);
 
@@ -351,15 +365,18 @@ namespace CupheadHallownest
             try
             {
                 // Set reference virtual resolution to 1280x720 (Cuphead native canvas reference resolution)
-                float uiScale = Screen.height / 720f;
+                float uiScale = ScaleSystem.HudScale(Screen.width, Screen.height);
                 GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1f));
 
                 if (showHealth) DrawOriginalHP(hero);
+                else if (exclusive) GUI.Label(new Rect(HealthX, RowY, 158f, 30f),
+                    "HP " + hero.playerData.health + " / " + hero.playerData.CurrentMaxHealth, StatusStyle());
                 DrawOriginalCards(mod.Meter);
                 DrawOriginalWeaponIcon();
                 DrawCharm();
                 if (exclusive)
                 {
+                    DrawSpecialHealth(hero);
                     int geo = hero.playerData.geo;
                     if (geoLabel == null || lastGeo != geo) geoLabel = "Geo " + (lastGeo = geo);
                     GUI.Label(new Rect(HealthX, RowY + 42f, 120f, 27f), geoLabel, StatusStyle());
@@ -374,6 +391,23 @@ namespace CupheadHallownest
                 GUI.color = previousColor;
                 GUI.matrix = previousMatrix;
             }
+        }
+
+        private string specialHealthLabel;
+        private (int Blue, bool Joni, bool Hive, bool Bound) lastSpecialHealth;
+        private void DrawSpecialHealth(HeroController hero)
+        {
+            var data = hero.playerData;
+            var status = (data.healthBlue, data.equippedCharm_27, data.equippedCharm_29, BossSequenceController.BoundShell);
+            if (!lastSpecialHealth.Equals(status))
+            {
+                lastSpecialHealth = status;
+                specialHealthLabel = (status.healthBlue > 0 ? "Lifeblood +" + status.healthBlue : "") +
+                    (status.equippedCharm_27 ? "  Joni" : "") + (status.equippedCharm_29 ? "  Hiveblood" : "") +
+                    (status.BoundShell ? "  Shell bound" : "");
+            }
+            if (!string.IsNullOrEmpty(specialHealthLabel))
+                GUI.Label(new Rect(HealthX, RowY + 68f, 360f, 27f), specialHealthLabel, StatusStyle());
         }
 
         private void TrackHealth(HeroController hero)

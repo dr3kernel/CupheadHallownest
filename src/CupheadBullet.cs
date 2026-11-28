@@ -87,7 +87,7 @@ namespace CupheadHallownest
 
         internal static CupheadBullet SpawnPooled(ModEntry mod, HeroController owner, Vector3 pos, Vector2 direction,
             int damage, float speed, float range, bool homing, string weaponName, bool isEX,
-            float optionA, float optionB, Collider2D muzzleObstruction, bool deferOrbit)
+            float optionA, float optionB, Collider2D muzzleObstruction, bool deferOrbit, int originalMilliDamage = 0)
         {
             var pool = mod.Pool;
             var bullet = pool?.Spawn();
@@ -97,7 +97,7 @@ namespace CupheadHallownest
             try
             {
                 bullet.Init(projectileId, mod, owner, pos, direction, damage, speed, range, homing, weaponName, isEX, optionA, optionB,
-                    muzzleObstruction, deferOrbit);
+                    muzzleObstruction, deferOrbit, originalMilliDamage);
                 return bullet.IsCurrent(projectileId) ? bullet : null;
             }
             catch
@@ -115,10 +115,11 @@ namespace CupheadHallownest
 
         private void Init(int projectileId, ModEntry modRef, HeroController ownerRef, Vector3 pos, Vector2 dir,
                           int dmg, float spd, float rng, bool home, string wName, bool ex, float optA, float optB,
-                          Collider2D obstruction, bool deferOrbit)
+                          Collider2D obstruction, bool deferOrbit, int originalMilliDamage)
         {
             contact.ProjectileId = projectileId;
             contact.ProjectileWeapon = wName;
+            contact.OriginalMilliDamage = originalMilliDamage;
             done = false;
             mod = modRef;
             owner = ownerRef;
@@ -668,6 +669,8 @@ namespace CupheadHallownest
                 if (!isEX)
                 {
                     damage = WeaponProfiles.RoundaboutReturnHostDamage;
+                    if (contact.OriginalMilliDamage > 0)
+                        contact.OriginalMilliDamage = WeaponProfiles.ToMilliDamage(WeaponProfiles.RoundaboutReturnOriginalDamage);
                     pierceCount = 5;
                     SetAnimation("RoundaboutReturn", 0.65f);
                     if (!IsCurrent(projectileId)) return;
@@ -687,6 +690,8 @@ namespace CupheadHallownest
                 homing = true;
                 speed = optionB;
                 damage = BallisticRules.CrackshotCometDamage;
+                if (contact.OriginalMilliDamage > 0)
+                    contact.OriginalMilliDamage = WeaponProfiles.ToMilliDamage(WeaponProfiles.CrackshotCometOriginalDamage);
                 SetAnimation(weaponName, 0.70f);
                 if (!IsCurrent(projectileId)) return;
             }
@@ -1043,6 +1048,7 @@ namespace CupheadHallownest
             frames = null;
             contact.ProjectileId = 0;
             contact.ProjectileWeapon = null;
+            contact.OriginalMilliDamage = 0;
             if (contact.Collider != null) contact.Collider.transform.localPosition = Vector3.zero;
             contact.SetPayload(default);
             previousPosition = Vector3.zero;

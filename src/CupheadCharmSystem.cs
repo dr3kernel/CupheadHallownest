@@ -27,6 +27,10 @@ namespace CupheadHallownest
         private bool healthSuspended;
         private WhetstoneUse whetstone;
         private int weaponDamageCarry = 50;
+        private OriginalDamageCarry originalDamageCarry;
+        internal int PreviewOriginalDamage(int milliDamage, out int delta) =>
+            originalDamageCarry.Preview(milliDamage, HasTwinHeart ? 90 : HasHeart ? 95 : 100, out delta);
+        internal void CommitOriginalDamage(int delta) => originalDamageCarry.Commit(delta);
 
         internal CupheadCharm ActiveCharm => activeCharm;
 
@@ -72,6 +76,13 @@ namespace CupheadHallownest
             {
                 mod.Log("CH_CHARM_EQUIPPED charm=" + activeCharm);
             }
+        }
+
+        internal void SelectCharm(CupheadCharm selection)
+        {
+            if (selection == activeCharm) return;
+            activeCharm = selection;
+            weaponDamageCarry = 50;
         }
 
         internal void Tick(HeroController hero)

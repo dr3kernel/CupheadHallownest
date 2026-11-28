@@ -114,6 +114,7 @@ namespace UnityEngine
     public sealed class Transform
     {
         private readonly GameObject gameObject;
+        public string name => gameObject.name;
         public Transform parent;
         internal readonly List<Transform> Children = new List<Transform>();
         internal int RendererScans;

@@ -216,6 +216,7 @@ namespace CupheadHallownest
                 for (int i = 0; i < introTimes.Length; i++) introTimes[i] = i / 24f;
                 clips.Add("intro", new Clip(introSeq, introTimes, introSeq.Length / 24f, false));
                 clips.Add("hard_land", new Clip(introSeq, introTimes, introSeq.Length / 24f, false));
+                clips.Add("bench_recovery", clips["hard_land"]);
             }
             catch { }
 
@@ -229,15 +230,24 @@ namespace CupheadHallownest
             }
             catch { }
 
-            // DEATH
-            try
-            {
-                var ghost = atlas.Sequence("cuphead_ghost");
-                var ghostTimes = new float[ghost.Length];
-                for (int i = 0; i < ghostTimes.Length; i++) ghostTimes[i] = i / 12f;
-                clips.Add("death_legacy", new Clip(ghost, ghostTimes, ghost.Length / 12f, false));
-            }
-            catch { }
+            // sharedassets8.assets 56 and 51, in serialized playback order.
+            var death = new[] { "cuphead_hit_air_0001", "cuphead_hit_air_0002", "cuphead_hit_air_0003",
+                "cuphead_hit_air_0004", "cuphead_hit_air_0003", "cuphead_hit_air_0004", "cuphead_hit_air_0003",
+                "cuphead_hit_air_0004", "cuphead_hit_air_0003", "cuphead_hit_air_0004", "cuphead_death_body_0001" };
+            var body = Array.ConvertAll(death, atlas.TryExact);
+            if (Array.TrueForAll(body, sprite => sprite != null))
+                clips.Add("death_start", UniformClip(body, 24f, false));
+            var ghost = atlas.ReadParryFrames("cuphead_ghost_", 24, new List<string>());
+            if (ghost != null) clips.Add("death_ghost", UniformClip(ghost, 24f, true));
+        }
+
+        internal bool HasClip(string name) => clips.ContainsKey(name);
+
+        private static Clip UniformClip(Sprite[] frames, float rate, bool loop)
+        {
+            var times = new float[frames.Length];
+            for (int i = 0; i < times.Length; i++) times[i] = i / rate;
+            return new Clip(frames, times, frames.Length / rate, loop);
         }
 
         private void AddParry(OriginalAtlas atlas)

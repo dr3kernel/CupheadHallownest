@@ -91,21 +91,36 @@ namespace CupheadHallownest
 
         internal void CycleWeapon(bool forward = true)
         {
-            Suspend();
             int count = WeaponNames.Length;
             int delta = forward ? 1 : count - 1;
+            var candidate = weapon;
             for (int i = 0; i < count; i++)
             {
-                weapon = (Weapon)(((int)weapon + delta) % count);
-                if (mod.Atlas.HasWeapon(WeaponNames[(int)weapon])) break;
+                candidate = (Weapon)(((int)candidate + delta) % count);
+                if (SelectWeapon(candidate, true)) return;
             }
+        }
+
+        internal bool HasWeapon(Weapon candidate) =>
+            (int)candidate >= 0 && (int)candidate < WeaponNames.Length && mod.Atlas.HasWeapon(WeaponNames[(int)candidate]);
+
+        internal bool SelectWeapon(Weapon candidate, bool notify)
+        {
+            if (!HasWeapon(candidate)) return false;
+            if (weapon == candidate) return true;
+            Suspend();
+            weapon = candidate;
             nextShot = 0f;
             ResetConverge();
             ResetChaserLock();
             string name = WeaponNames[(int)weapon];
-            CupheadAudioSystem.Play("sfx_player_weapon_swap");
-            mod.UI?.ShowNotification("WEAPON: " + name.ToUpperInvariant());
+            if (notify)
+            {
+                CupheadAudioSystem.Play("sfx_player_weapon_swap");
+                mod.UI?.ShowNotification("WEAPON: " + name.ToUpperInvariant());
+            }
             if (mod.EnableDiagnostics.Value) mod.Log("CH_WEAPON_SELECTED " + name);
+            return true;
         }
 
         internal void TryShoot(HeroController hero) => TryShoot(hero, false);
@@ -310,7 +325,9 @@ namespace CupheadHallownest
             int damage = !ex && weapon == Weapon.Charge
                 ? WeaponProfiles.ChargeDamage(shot, mod.UseOriginalChargeDamage.Value) : shot.HostDamage;
             var bullet = CupheadBullet.SpawnPooled(mod, hero, origin, aim, damage, speed, range, homing, art,
-                ex, optionA, optionB, wall, deferOrbit: ex && weapon == Weapon.Chaser);
+                ex, optionA, optionB, wall, deferOrbit: ex && weapon == Weapon.Chaser,
+                originalMilliDamage: mod.DamageProfile.Value == WeaponDamageProfile.OriginalCuphead
+                    ? WeaponProfiles.ToMilliDamage(shot.OriginalDamage) : 0);
             if (bullet == null) return false;
             volley[volleyCount++] = (bullet, bullet.ProjectileId);
             return true;
