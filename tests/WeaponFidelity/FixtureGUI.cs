@@ -43,7 +43,14 @@ namespace UnityEngine
             return bytes.Length > 0 && bytes[0] != 0;
         }
     }
-    public struct Rect { public Rect(float x, float y, float width, float height) { } }
+    public struct Rect
+    {
+        public readonly float x, y, width, height;
+        public Rect(float x, float y, float width, float height)
+        {
+            this.x = x; this.y = y; this.width = width; this.height = height;
+        }
+    }
     public struct Matrix4x4 { public static Matrix4x4 TRS(Vector3 p, Quaternion q, Vector3 s) => default; }
     public sealed class GUIStyle
     {
@@ -61,12 +68,14 @@ namespace UnityEngine
         internal static int DrawCalls;
         internal static string LastLabel;
         internal static readonly List<string> Labels = new List<string>();
+        internal static readonly List<Rect> TextureRects = new List<Rect>();
+        internal static readonly List<(Rect Draw, Rect UV)> CroppedTextures = new List<(Rect, Rect)>();
         public static Color color;
         public static Matrix4x4 matrix;
         public static readonly Skin skin = new Skin();
         public sealed class Skin { public readonly GUIStyle label = new GUIStyle(); }
-        public static void DrawTexture(Rect rect, Texture2D texture) { DrawCalls++; }
-        public static void DrawTextureWithTexCoords(Rect rect, Texture2D texture, Rect uv) { DrawCalls++; }
+        public static void DrawTexture(Rect rect, Texture2D texture) { DrawCalls++; TextureRects.Add(rect); }
+        public static void DrawTextureWithTexCoords(Rect rect, Texture2D texture, Rect uv) { DrawCalls++; CroppedTextures.Add((rect, uv)); }
         public static void Label(Rect rect, string label, GUIStyle style) { LastLabel = label; Labels.Add(label); }
     }
 }

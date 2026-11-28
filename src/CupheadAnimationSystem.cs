@@ -14,7 +14,9 @@ namespace CupheadHallownest
         private readonly Rigidbody2D body;
         private HeroAnimationController animCtrl;
         private readonly float scale;
-        private readonly Vector3 baseOffset;
+        private Vector3 baseOffset;
+        private readonly Collider2D bodyCollider;
+        private bool anchoredToBody;
         private readonly float feetInSprite;
         internal float PixelScale { get; }
         internal Vector3 VisualFeet => child.transform.TransformPoint(0f, feetInSprite, 0f);
@@ -55,6 +57,7 @@ namespace CupheadHallownest
             mod = m;
             parryClip = m.Animations.Get("parry");
             body = h.GetComponent<Rigidbody2D>();
+            bodyCollider = h.GetComponent<Collider2D>();
             animCtrl = h.GetComponent<HeroAnimationController>();
             original = h.GetComponent<MeshRenderer>();
             if (original == null) throw new MissingComponentException("Hero MeshRenderer not found.");
@@ -67,16 +70,7 @@ namespace CupheadHallownest
                 child.transform.SetParent(h.transform, false);
                 replacement = child.AddComponent<SpriteRenderer>();
 
-                // Set reliable sorting layer and order so Cuphead is always in front
-                if (original.sortingLayerID != 0)
-                {
-                    replacement.sortingLayerID = original.sortingLayerID;
-                }
-                else
-                {
-                    replacement.sortingLayerName = "Actors";
-                }
-                replacement.sortingOrder = Mathf.Max(original.sortingOrder + 2, 5);
+                MatchNativeSorting();
 
                 SetState("idle", true);
                 var idle = clip.Frames[0];
@@ -107,14 +101,16 @@ namespace CupheadHallownest
                     scale = ScaleSystem.BaseVisualScale * idle.pixelsPerUnit * heightMultiplier;
                 }
 
-                var collider = h.GetComponent<Collider2D>();
                 var bounds = original.bounds;
-                float centerX = collider != null ? collider.bounds.center.x : h.transform.position.x;
-                // Anchor feet directly to physical collision boundary
-                float groundY = collider != null ? collider.bounds.min.y : (bounds.size.y > 0.5f ? bounds.min.y : h.transform.position.y - 0.70f);
+                var bodyBounds = bodyCollider != null ? bodyCollider.bounds : default;
+                anchoredToBody = bodyBounds.size.y > 0f;
+                float centerX = anchoredToBody ? bodyBounds.center.x : h.transform.position.x;
+                float groundY = anchoredToBody ? bodyBounds.min.y :
+                    bounds.size.y > 0.5f ? bounds.min.y : h.transform.position.y - 0.70f;
                 feetInSprite = low.y;
                 PixelScale = scale / idle.pixelsPerUnit;
-                var pivot = new Vector3(centerX, groundY - low.y * scale + mod.VisualY.Value, bounds.center.z - 0.01f);
+                var pivot = new Vector3(centerX, groundY - low.y * scale + mod.VisualY.Value,
+                    bounds.size.y > 0f ? bounds.center.z : h.transform.position.z);
                 baseOffset = h.transform.InverseTransformPoint(pivot);
                 child.transform.localPosition = baseOffset;
 
@@ -576,13 +572,20 @@ namespace CupheadHallownest
             Vector3 parent = hero.transform.lossyScale;
             child.transform.localScale = new Vector3(scale / Mathf.Max(Mathf.Abs(parent.x), 0.01f), scale / Mathf.Max(Mathf.Abs(parent.y), 0.01f), 1f);
 
-            Vector3 localPos = baseOffset;
-            bool crouching = IsCrouching(s);
-            if (crouching)
+            if (!anchoredToBody && bodyCollider != null)
             {
-                localPos.y -= 0.15f;
+                var bounds = bodyCollider.bounds;
+                if (bounds.size.y > 0f)
+                {
+                    var pivot = new Vector3(bounds.center.x, bounds.min.y - feetInSprite * scale + mod.VisualY.Value,
+                        child.transform.position.z);
+                    baseOffset = hero.transform.InverseTransformPoint(pivot);
+                    anchoredToBody = true;
+                }
             }
-            child.transform.localPosition = localPos;
+
+            // Idle and crouch share the source pivot and foot line.
+            child.transform.localPosition = baseOffset;
 
             // Facing direction: align with shot direction if shooting or locked, else facingRight
             bool faceRight = mod.Shooting || mod.IsAimLocked || emissionFrame == Time.frameCount || Time.time < fireUntil
@@ -590,11 +593,7 @@ namespace CupheadHallownest
             FacingRight = parryFrame.Frozen ? parryFrame.FacingRight : faceRight;
             replacement.flipX = ParryArt.RendererFlipX(FacingRight, parent.x < 0f);
 
-            if (original.sortingLayerID != 0)
-            {
-                replacement.sortingLayerID = original.sortingLayerID;
-            }
-            replacement.sortingOrder = Mathf.Max(original.sortingOrder + 2, 5);
+            MatchNativeSorting();
 
             // Cuphead is visible during all active states, alive or ghost
             bool visible = true;
@@ -610,6 +609,12 @@ namespace CupheadHallownest
                 lastVisible = visible;
                 mod.LogVisual("VISIBILITY " + visible);
             }
+        }
+
+        private void MatchNativeSorting()
+        {
+            replacement.sortingLayerID = original.sortingLayerID;
+            replacement.sortingOrder = original.sortingOrder;
         }
 
         internal void SuppressHostRenderer()

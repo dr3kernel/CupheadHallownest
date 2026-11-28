@@ -30,7 +30,11 @@ namespace CupheadHallownest
         // Spin animation cycle (anim_hud_card_cuphead_spin_a at 24 FPS)
         // Order: 0001 -> 0002 -> 0003 -> 0004 -> 0005 -> 0006 -> 0005 -> 0004 -> 0003 -> 0002
         private static readonly int[] SpinCycle = new int[] { 0, 1, 2, 3, 4, 5, 4, 3, 2, 1 };
-        private readonly float[] displayedFills = new float[SuperMeter.CardCount];
+        // 720p reference coordinates below the native upper-left Soul and Geo.
+        private const float RowY = 128f;
+        private const float HealthX = 48f;
+        private const float WeaponX = 216f;
+        private const float CardsX = 268f;
 
         private int lastHealth = 3;
         private float healthChangeTime = -100f;
@@ -258,7 +262,6 @@ namespace CupheadHallownest
             cardFrames = hpTextures = null;
             hpFlash1 = hpFlash2 = null;
             weaponIcons.Clear();
-            Array.Clear(displayedFills, 0, displayedFills.Length);
         }
 
         private static void DestroyTexture(Texture2D texture)
@@ -303,8 +306,8 @@ namespace CupheadHallownest
                 return;
             }
             EnsureAssets();
-            bool showHealth = CanShowHealth(hero);
-            if (!showHealth || !mod.SuppressNativeHUD.Value) RestoreNativeHud();
+            bool showHealth = mod.SuppressNativeHUD.Value && CanShowHealth(hero);
+            if (!showHealth) RestoreNativeHud();
 
             TrackHealth(hero);
 
@@ -356,17 +359,13 @@ namespace CupheadHallownest
                     cardsLabel = "Super " + cards + "/" + SuperMeter.CardCount;
                     if (progress > 0) cardsLabel += "  +" + progress + "%";
                 }
-                GUI.Label(new Rect(152f, 674f, 175f, 30f), cardsLabel, StatusStyle());
+                GUI.Label(new Rect(CardsX, RowY, 175f, 30f), cardsLabel, StatusStyle());
                 return;
             }
 
             const float cardW = 20f;
             const float cardH = 30f;
             const float spacing = 18f; // LevelHUDPlayerSuper.cs: private const float SPACE = 18f;
-
-            // Positioned at bottom-left next to HP badge in 720p virtual space
-            float startX = 152f;
-            float baseY = 720f - 46f;
 
             bool superReady = meter.Cards >= SuperMeter.CardCount;
             Color savedColor = GUI.color;
@@ -375,33 +374,30 @@ namespace CupheadHallownest
             {
                 for (int i = 0; i < SuperMeter.CardCount; i++)
                 {
-                    float targetFill = meter.CardFill(i);
-                    float dt = Time.deltaTime > 0f ? Time.deltaTime : 0.02f;
-                    displayedFills[i] = Mathf.Lerp(displayedFills[i], targetFill, dt * 10f);
-                    if (Mathf.Abs(displayedFills[i] - targetFill) < 0.005f) displayedFills[i] = targetFill;
-                    float fill = displayedFills[i];
-                    float x = startX + i * spacing;
+                    float fill = meter.CardFill(i);
+                    float x = CardsX + i * spacing;
 
                     // Slot background: dim card back frame (hud_ch_card_flip_0006)
                     if (cardFrames[5] != null)
                     {
                         GUI.color = new Color(0.25f, 0.22f, 0.20f, 0.50f);
-                        GUI.DrawTexture(new Rect(x, baseY, cardW, cardH), cardFrames[5]);
+                        float backWidth = cardFrames[5].width * (cardH / cardFrames[5].height);
+                        GUI.DrawTexture(new Rect(x + (cardW - backWidth) * 0.5f, RowY, backWidth, cardH), cardFrames[5]);
                     }
 
                     if (fill <= 0f) continue;
 
                     if (fill < 1f)
                     {
-                        // Vertical slide-in during charge (LevelHUDPlayerSuperCard Y_DIFF = -30f)
-                        float slideY = baseY + (1f - fill) * 30f;
+                        // Reveal the rising card through the slot's bottom edge.
                         float visibleH = cardH * fill;
+                        float faceWidth = cardFrames[0].width * (cardH / cardFrames[0].height);
 
                         GUI.color = Color.white;
                         GUI.DrawTextureWithTexCoords(
-                            new Rect(x, slideY + (cardH - visibleH), cardW, visibleH),
+                            new Rect(x + (cardW - faceWidth) * 0.5f, RowY + cardH - visibleH, faceWidth, visibleH),
                             cardFrames[0], // hud_ch_card_flip_0001 (Face)
-                            new Rect(0f, 0f, 1f, fill)
+                            new Rect(0f, 1f - fill, 1f, fill)
                         );
                     }
                     else
@@ -426,7 +422,7 @@ namespace CupheadHallownest
                             // Maintain original sprite width centered in the card slot
                             float curW = spinTex.width * (cardH / (float)spinTex.height);
                             float curX = x + (cardW - curW) * 0.5f;
-                            GUI.DrawTexture(new Rect(curX, baseY, curW, cardH), spinTex);
+                            GUI.DrawTexture(new Rect(curX, RowY, curW, cardH), spinTex);
                         }
                     }
                 }
@@ -453,8 +449,8 @@ namespace CupheadHallownest
 
             if (hpTex == null) return;
 
-            float x = 28f;
-            float y = 720f - 48f;
+            float x = HealthX;
+            float y = RowY - 1f;
             float w = hpTex.width;
             float h = hpTex.height;
 
@@ -509,7 +505,7 @@ namespace CupheadHallownest
                 if (soul.ReserveCapacity > 0) soulLabel += "  Reserve " + soul.Reserve + "/" + soul.ReserveCapacity;
                 if (soul.Limited) soulLabel += "  Limited";
             }
-            GUI.Label(new Rect(152f, 642f, 340f, 27f), soulLabel, StatusStyle());
+            GUI.Label(new Rect(HealthX, RowY + 42f, 340f, 27f), soulLabel, StatusStyle());
         }
 
         private GUIStyle StatusStyle() => statusStyle ??
@@ -522,15 +518,16 @@ namespace CupheadHallownest
             string key = MapWeaponKey(mod.Weapons.CurrentWeapon);
             if (!weaponIcons.TryGetValue(key, out Texture2D icon) || icon == null) return;
 
-            float x = 28f;
-            float y = 720f - 90f;
             const float size = 38f;
+            float width = size * icon.width / Mathf.Max(icon.width, icon.height);
+            float height = size * icon.height / Mathf.Max(icon.width, icon.height);
 
             Color savedColor = GUI.color;
             try
             {
                 GUI.color = new Color(1f, 1f, 1f, 0.95f);
-                GUI.DrawTexture(new Rect(x, y, size, size), icon);
+                GUI.DrawTexture(new Rect(WeaponX + (size - width) * 0.5f, RowY + (30f - height) * 0.5f,
+                    width, height), icon);
             }
             finally
             {

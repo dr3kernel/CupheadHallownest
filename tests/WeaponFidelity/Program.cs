@@ -110,11 +110,14 @@ namespace CupheadHallownest
             Run("HUD owns only its renderer flags and respects cache invalidation", HudPersistence);
             Run("missing and corrupt HUD assets keep the native masks and Soul", HudFallback);
             Run("HUD shows fractional meter and reflects EX and Super spending", HudMeter);
+            Run("upper-left HUD keeps native Geo and Soul and clips partial cards inside their slots", UpperLeftHud);
+            Run("visual feet retain the source pivot and recover an initially empty body collider", StableVisualAnchor);
             Run("opt-in Soul status preserves native Orb and HUD releases masks in transitions", HudTransitions);
             Run("HUD returns native masks if a transition begins after the visibility update", HudRepaintTransition);
             Run("HUD invalidates a relative asset cache on root change before repaint", HudAssetRootChange);
             Run("fatal activation is latched across scene and config changes", FatalActivation);
             Run("matching FSM action receives one scoped Nail carrier", NativeAction);
+            Run("Parry contact dispatches breakables and Whetstone respects native enemy immunity", ParryNativeContacts);
             Run("two colliders dispatch independently per projectile without bypassing immunity", Immunity);
             Run("Crackshot turret fires independently and Parry changes its role", Turret);
             Run("P. Turret contact deals twelve once and launch targets an enemy", TurretBody);
@@ -1459,8 +1462,8 @@ namespace CupheadHallownest
         {
             internal readonly ModEntry Mod = Fixture();
             internal readonly GameObject Canvas = new GameObject("Canvas"), Health = new GameObject("Health"),
-                Soul = new GameObject("Soul");
-            internal readonly Renderer HealthMask, SoulOrb;
+                Soul = new GameObject("Soul"), Geo = new GameObject("Geo");
+            internal readonly Renderer HealthMask, SoulOrb, GeoCounter;
             internal readonly MethodInfo Late = typeof(UIManager).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic);
 
             internal HudScene(bool soulAvailable)
@@ -1468,6 +1471,8 @@ namespace CupheadHallownest
                 Health.transform.SetParent(Canvas.transform, false);
                 HealthMask = Health.AddComponent<Renderer>();
                 SoulOrb = Soul.AddComponent<Renderer>();
+                Geo.transform.SetParent(Canvas.transform, false);
+                GeoCounter = Geo.AddComponent<Renderer>();
                 var soulFsm = Soul.AddComponent<PlayMakerFSM>();
                 GameCameras.instance = new GameCameras
                 {
@@ -1570,6 +1575,62 @@ namespace CupheadHallownest
             Check(GUI.Labels.Contains("Super 0/5"), "Super clears all five cards");
         }
 
+        private static void UpperLeftHud()
+        {
+            var directory = Directory.CreateTempSubdirectory("origin-upper-left-hud-");
+            try
+            {
+                var assets = Directory.CreateDirectory(Path.Combine(directory.FullName, "hud"));
+                for (int i = 1; i <= 6; i++)
+                    File.WriteAllBytes(Path.Combine(assets.FullName, $"hud_ch_card_flip_{i:D4}.png"), new byte[] { 1 });
+                File.WriteAllBytes(Path.Combine(assets.FullName, "hud_hp_3.png"), new byte[] { 1 });
+                File.WriteAllBytes(Path.Combine(assets.FullName, "equip_icon_weapon_peashot_0001.png"), new byte[] { 1 });
+                var hud = new HudScene(soulAvailable: true);
+                hud.Mod.AssetRoot = directory.FullName;
+                hud.Mod.Meter.Set(45f);
+                hud.LateUpdate();
+                PaintHud(hud);
+                Check(hud.HealthMask.forceRenderingOff && !hud.SoulOrb.forceRenderingOff && !hud.GeoCounter.forceRenderingOff,
+                    "only ordinary HP is replaced");
+                Check(GUI.TextureRects.Count == 9 && GUI.TextureRects.All(rect => rect.x >= 0f && rect.x < 380f &&
+                    rect.y > 0f && rect.y + rect.height <= 164f), "HP, icon, five slots and two full cards share the upper-left row");
+                var partial = GUI.CroppedTextures.Single();
+                Near(partial.Draw.height, 7.5f, "one quarter of the third card");
+                Near(partial.Draw.y + partial.Draw.height, 158f, "partial card remains inside the slot");
+                Near(partial.UV.y, .75f, "top of the rising card is the visible portion");
+                PaintHud(hud);
+                Near(GUI.CroppedTextures.Single().Draw.height, partial.Draw.height, "repaint count cannot change card fill");
+                hud.Mod.SuppressNativeHUD.Value = false;
+                PaintHud(hud);
+                Check(!hud.HealthMask.forceRenderingOff && !GUI.Labels.Contains("/ 5") && GUI.TextureRects.Count == 8,
+                    "native mask opt-out removes the duplicate badge");
+                hud.Mod.UI.ReleaseAssets();
+            }
+            finally { directory.Delete(recursive: true); }
+        }
+
+        private static void StableVisualAnchor()
+        {
+            var m = Fixture();
+            var layer = m.Hero.GetComponent<MeshRenderer>();
+            layer.sortingLayerID = 4;
+            layer.sortingOrder = -3;
+            layer.bounds = new Bounds { center = new Vector3(0f, 2f, 0f), extents = Vector3.one };
+            m.Visual.Dispose();
+            m.Hero.Body.bounds = default;
+            using (var visual = new CupheadAnimationSystem(m.Hero, m))
+            {
+                Near(visual.VisualFeet.y, 1f, "empty collider falls back to the native renderer");
+                m.Hero.Body.bounds = new Bounds { extents = new Vector3(.5f, .75f, 0f) };
+                visual.Tick();
+                Near(visual.VisualFeet.y, -.75f, "restored collider calibrates the feet");
+                m.Hero.vertical_input = -1f;
+                visual.Tick();
+                Near(visual.VisualFeet.y, -.75f, "crouch uses its own silhouette with the unchanged source pivot");
+                Check(visual.SortingLayerId == 4 && visual.SortingOrder == -3, "native renderer owns the draw order");
+            }
+        }
+
         private static void HudTransitions()
         {
             var directory = Directory.CreateTempSubdirectory("origin-transition-hud-");
@@ -1629,6 +1690,8 @@ namespace CupheadHallownest
         private static void PaintHud(HudScene hud)
         {
             GUI.Labels.Clear();
+            GUI.TextureRects.Clear();
+            GUI.CroppedTextures.Clear();
             typeof(UIManager).GetMethod("OnGUI", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(hud.Mod.UI, null);
         }
 
@@ -1708,6 +1771,47 @@ namespace CupheadHallownest
             Check(Contact(m, target, impacts, AttackTypes.Nail), "matching native receiver");
             Check(!Contact(m, target, impacts, AttackTypes.Nail) && attempts == 1, "same contact identity dispatched once");
             Check(m.SuperContact.Fsm.FsmVariables.FindFsmInt("damageDealt").Value == 0, "scope restored");
+        }
+
+        private static void ParryNativeContacts()
+        {
+            var m = Fixture();
+            var wall = new GameObject("Breakable wall");
+            var collider = wall.AddComponent<Collider2D>();
+            var fsm = wall.AddComponent<PlayMakerFSM>();
+            fsm.FsmName = "Verified Damage Receiver";
+            var state = fsm.Fsm.ActiveState = State();
+            int strikes = 0;
+            state.Actions = new HutongGames.PlayMaker.ActionState[]
+            {
+                new ReceivedDamage
+                {
+                    fsmName = new FsmString { Value = "damages_enemy" },
+                    collideTag = new FsmString { Value = "Nail Attack" },
+                    sendEvent = new object(),
+                    OnContact = carrier =>
+                    {
+                        strikes++;
+                        Check(PlayMakerFSM.FindFsmOnGameObject(carrier.gameObject, "damages_enemy").FsmVariables
+                            .FindFsmInt("damageDealt").Value == 8, "ordinary Parry preserves the native receiver payload");
+                    }
+                }
+            };
+            var history = new ImpactHistory(4);
+            var slap = CupheadCombatSystem.CreateHit(m.Hero, 8, AttackTypes.Nail, Vector2.up);
+            Check(CupheadCombatSystem.HitCupheadContact(m.Hero, collider, Vector2.zero, m.SuperContact, history, slap, false) &&
+                  !CupheadCombatSystem.HitCupheadContact(m.Hero, collider, Vector2.zero, m.SuperContact, history, slap, false) &&
+                  strikes == 1, "a Parry contact dispatches an eligible breakable once");
+
+            var target = Target(1, 2);
+            var axe = CupheadCombatSystem.CreateHit(m.Hero, 16, AttackTypes.Nail, Vector2.up);
+            target.Enemy.IsInvincible = true;
+            CupheadCombatSystem.HitCupheadContact(m.Hero, target, Vector2.zero, m.SuperContact, history, axe, false);
+            Check(target.Enemy.hp == 500, "Whetstone does not bypass immunity");
+            history.Clear();
+            target.Enemy.IsInvincible = false;
+            Check(CupheadCombatSystem.HitCupheadContact(m.Hero, target, Vector2.zero, m.SuperContact, history, axe, false) &&
+                  target.Enemy.hp == 484 && m.Meter.Value == 40f, "accepted enemy contact applies 16 damage without projectile meter");
         }
 
         private static void Immunity()
