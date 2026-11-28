@@ -52,6 +52,7 @@ namespace CupheadHallownest
         private static bool Prefix(HeroController __instance)
         {
             if (!ModEntry.Applies(__instance) || ModEntry.Instance.Parry == null) return true;
+            if (ModEntry.Instance.Visual?.HoldBenchExitInput() == true) return false;
             try
             {
                 var parry = ModEntry.Instance.Parry;
@@ -104,6 +105,18 @@ namespace CupheadHallownest
         }
     }
 
+    [HarmonyPatch(typeof(HeroController), "LookForInput")]
+    internal static class BenchExitMovementInputPatch
+    {
+        private static bool Prefix(HeroController __instance)
+        {
+            if (!ModEntry.Applies(__instance) || ModEntry.Instance.Visual?.HoldBenchExitInput() != true) return true;
+            __instance.move_input = 0f;
+            __instance.vertical_input = 0f;
+            return false;
+        }
+    }
+
     [HarmonyPatch(typeof(HeroController), "CanNailCharge")]
     internal static class ChargePatch
     {
@@ -134,7 +147,7 @@ namespace CupheadHallownest
     {
         private static IEnumerable<MethodBase> TargetMethods()
         {
-            foreach (string name in new[] { "CanCast", "CanFocus", "CanDreamNail", "CanDreamGate", "CanSuperDash" })
+            foreach (string name in new[] { "CanCast", "CanFocus", "CanDreamNail", "CanDreamGate", "CanSuperDash", "CanTalk" })
             {
                 var method = AccessTools.Method(typeof(HeroController), name, Type.EmptyTypes);
                 if (method != null) yield return method;
@@ -143,8 +156,10 @@ namespace CupheadHallownest
 
         private static bool Prefix(HeroController __instance, MethodBase __originalMethod, ref bool __result)
         {
-            if (!ModEntry.Applies(__instance) || ModEntry.Instance.Inputs == null ||
-                !ModEntry.Instance.Inputs.UsesCupheadChord(__originalMethod.Name)) return true;
+            if (!ModEntry.Applies(__instance)) return true;
+            var mod = ModEntry.Instance;
+            if (mod.Visual?.HoldBenchExitInput() != true &&
+                mod.Inputs?.UsesCupheadChord(__originalMethod.Name) != true) return true;
             __result = false;
             return false;
         }

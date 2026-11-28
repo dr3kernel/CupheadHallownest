@@ -70,12 +70,18 @@ namespace UnityEngine
         internal static readonly List<string> Labels = new List<string>();
         internal static readonly List<Rect> TextureRects = new List<Rect>();
         internal static readonly List<(Rect Draw, Rect UV)> CroppedTextures = new List<(Rect, Rect)>();
+        internal static System.Action BeforeLabel;
         public static Color color;
         public static Matrix4x4 matrix;
         public static readonly Skin skin = new Skin();
         public sealed class Skin { public readonly GUIStyle label = new GUIStyle(); }
         public static void DrawTexture(Rect rect, Texture2D texture) { DrawCalls++; TextureRects.Add(rect); }
         public static void DrawTextureWithTexCoords(Rect rect, Texture2D texture, Rect uv) { DrawCalls++; CroppedTextures.Add((rect, uv)); }
-        public static void Label(Rect rect, string label, GUIStyle style) { LastLabel = label; Labels.Add(label); }
+        public static void Label(Rect rect, string label, GUIStyle style)
+        {
+            BeforeLabel?.Invoke();
+            LastLabel = label;
+            Labels.Add(label);
+        }
     }
 }

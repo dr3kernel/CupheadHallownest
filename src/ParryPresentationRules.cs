@@ -29,7 +29,7 @@ namespace CupheadHallownest
     {
         internal const int FramesPerSecond = 24;
         internal const int PoseFrames = 8;
-        internal const int WhetstonePoseFramesPerSecond = 30;
+        internal const int ActionFramesPerSecond = 30;
         internal const int SlapFrames = 9;
         internal const int AxeFrames = 5;
         internal const int AuraFrames = 2;
@@ -45,6 +45,7 @@ namespace CupheadHallownest
             prefix + (index + 1).ToString("0000", CultureInfo.InvariantCulture);
 
         internal static float Duration(int frames) => frames / (float)FramesPerSecond;
+        internal static float ActionDuration(int frames) => frames / (float)ActionFramesPerSecond;
 
         internal static bool CanComposeAura(ParryAuraVariant variant, int layerAFrames, int layerBFrames, int slots) =>
             variant != ParryAuraVariant.Disabled && layerAFrames == AuraFrames && layerBFrames == AuraFrames && slots >= 2;

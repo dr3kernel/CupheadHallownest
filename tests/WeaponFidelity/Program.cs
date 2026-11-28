@@ -60,6 +60,7 @@ namespace CupheadHallownest
             Run("Charge buffers release across cooldown and cancels at suspension", ChargeBuffer);
             Run("source Charge uses the recovered binary threshold and speeds", SourceCharge);
             Run("missing firing art keeps legal volleys available without bypassing native locks", VisualIndependentEmission);
+            Run("all weapons fire without a native Nail permission and honor native control locks", FreeFire);
             Run("held shots keep cadence phase without accumulating missed fire", HeldCadence);
             Run("Spread EX starts centrally, reaches 100 px and stops at nearer terrain", SpreadShape);
             Run("Converge range follows the recovered 2000 pixels", ConvergeRange);
@@ -110,9 +111,10 @@ namespace CupheadHallownest
             Run("HUD owns only its renderer flags and respects cache invalidation", HudPersistence);
             Run("missing and corrupt HUD assets keep the native masks and Soul", HudFallback);
             Run("HUD shows fractional meter and reflects EX and Super spending", HudMeter);
-            Run("upper-left HUD keeps native Geo and Soul and clips partial cards inside their slots", UpperLeftHud);
+            Run("exclusive HUD replaces Geo and Soul and clips partial cards inside their slots", UpperLeftHud);
             Run("visual feet retain the source pivot and recover an initially empty body collider", StableVisualAnchor);
-            Run("opt-in Soul status preserves native Orb and HUD releases masks in transitions", HudTransitions);
+            Run("exclusive HUD renders Soul and restores native counters in transitions", HudTransitions);
+            Run("exclusive HUD restores native counters after a repaint failure", HudRepaintFailure);
             Run("HUD returns native masks if a transition begins after the visibility update", HudRepaintTransition);
             Run("HUD invalidates a relative asset cache on root change before repaint", HudAssetRootChange);
             Run("fatal activation is latched across scene and config changes", FatalActivation);
@@ -133,6 +135,7 @@ namespace CupheadHallownest
             Run("landing from high fall immediately breaks sphere into hard land without delay", LandingFromHighFallBreaksSphereImmediately);
             Run("all nine weapons and EX projectiles render at authentic 1:1 pixel scale matching Cuphead body", AllWeaponsProjectilesRenderAtAuthenticPixelScale);
             Run("spawn intro waits for scene and bench control and plays once", SaveLoadIntroWaitsForNativeControl);
+            Run("bench stays crouched until native exit then holds Idle for the configured time", BenchExitIdle);
             Run("movement, jump, dash and real emission cancel the spawn intro", SpawnIntroInterruptions);
             Run("Whetstone keeps its own body frame through hit-stop and leaves bench poses behind", WhetstonePresentation);
             Run("keyboard routes A to Soul healing, V to EX and B to Super", KeyboardHealExAndSuper);
@@ -1222,7 +1225,7 @@ namespace CupheadHallownest
 
             m = Fixture();
             m.Hero.cState.onGround = false;
-            m.Host.AttackAllowed = false;
+            m.Hero.cState.casting = true;
             m.Weapons.HandleAttackInput(m.Hero, true);
             m.Visual.Tick();
             Console.WriteLine($"rising_with_held_shot_without_emission_pose={PoseState.GetValue(m.Visual)}");
@@ -1395,14 +1398,14 @@ namespace CupheadHallownest
         {
             var m = Fixture();
             m.Hero.cState.onGround = false;
-            m.Host.AttackAllowed = false;
+            m.Hero.cState.casting = true;
             m.Weapons.HandleAttackInput(m.Hero, true);
             m.Visual.Tick();
             Check(StateIs(m, "jump"), "held without an emission retains rising pose");
             m.Hero.cState.falling = true;
             m.Visual.Tick();
             Check(StateIs(m, "jump_descend"), "free fall retains descending pose");
-            m.Host.AttackAllowed = true;
+            m.Hero.cState.casting = false;
             m.Weapons.HandleAttackInput(m.Hero, true);
             m.Visual.Tick();
             Check(StateIs(m, "jump_descend"), "actual emission maintains somersault ball descent pose during ordinary fall");
@@ -1430,7 +1433,7 @@ namespace CupheadHallownest
             m.Hero.cState.falling = false;
             m.Visual.Tick();
             Check(StateIs(m, "jump"), "mid-air rising without shot plays jump");
-            m.Host.AttackAllowed = true;
+            m.Hero.cState.casting = false;
             Time.frameCount++;
             m.Weapons.HandleAttackInput(m.Hero, true);
             m.Visual.Tick();
@@ -1462,7 +1465,7 @@ namespace CupheadHallownest
         {
             internal readonly ModEntry Mod = Fixture();
             internal readonly GameObject Canvas = new GameObject("Canvas"), Health = new GameObject("Health"),
-                Soul = new GameObject("Soul"), Geo = new GameObject("Geo");
+                Soul = new GameObject("Soul Orb"), Geo = new GameObject("Geo Counter");
             internal readonly Renderer HealthMask, SoulOrb, GeoCounter;
             internal readonly MethodInfo Late = typeof(UIManager).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic);
 
@@ -1470,6 +1473,7 @@ namespace CupheadHallownest
             {
                 Health.transform.SetParent(Canvas.transform, false);
                 HealthMask = Health.AddComponent<Renderer>();
+                Soul.transform.SetParent(Canvas.transform, false);
                 SoulOrb = Soul.AddComponent<Renderer>();
                 Geo.transform.SetParent(Canvas.transform, false);
                 GeoCounter = Geo.AddComponent<Renderer>();
@@ -1500,7 +1504,7 @@ namespace CupheadHallownest
                 hud.LateUpdate();
                 var loaded = ImageConversion.LastDecoded;
                 Check(hud.HealthMask.forceRenderingOff && hud.HealthMask.enabled, "hide via independent flag");
-                Check(hud.SoulOrb.enabled && !hud.SoulOrb.forceRenderingOff, "Soul belongs to the host");
+                Check(hud.SoulOrb.enabled && hud.SoulOrb.forceRenderingOff, "Soul rendering is replaced without disabling the host");
                 hud.HealthMask.enabled = false;
                 Time.unscaledTime = .02f;
                 hud.LateUpdate();
@@ -1544,11 +1548,11 @@ namespace CupheadHallownest
                 hud.Mod.AssetRoot = directory.FullName;
                 hud.LateUpdate();
                 hud.LateUpdate();
-                Check(!hud.HealthMask.forceRenderingOff && !hud.SoulOrb.forceRenderingOff &&
-                      hud.Health.transform.RendererScans == 0, "missing assets leave the host HUD alone");
+                Check(!hud.HealthMask.forceRenderingOff && hud.SoulOrb.forceRenderingOff &&
+                      hud.Health.transform.RendererScans == 0, "missing HP art preserves native masks while Soul has a textual replacement");
                 GUI.LastLabel = null;
                 typeof(UIManager).GetMethod("OnGUI", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(hud.Mod.UI, null);
-                Check(GUI.LastLabel == "Super 2/5", "card count remains readable");
+                Check(GUI.Labels.Contains("Super 2/5"), "card count remains readable");
                 var assets = Directory.CreateDirectory(Path.Combine(directory.FullName, "bad"));
                 File.WriteAllBytes(Path.Combine(assets.FullName, "hud_hp_3.png"), new byte[] { 0 });
                 hud.Mod.HudAssetDirectory.Value = assets.FullName;
@@ -1590,13 +1594,13 @@ namespace CupheadHallownest
                 hud.Mod.Meter.Set(45f);
                 hud.LateUpdate();
                 PaintHud(hud);
-                Check(hud.HealthMask.forceRenderingOff && !hud.SoulOrb.forceRenderingOff && !hud.GeoCounter.forceRenderingOff,
-                    "only ordinary HP is replaced");
+                Check(hud.HealthMask.forceRenderingOff && hud.SoulOrb.forceRenderingOff && hud.GeoCounter.forceRenderingOff,
+                    "all three represented native counters are suppressed");
                 Check(GUI.TextureRects.Count == 9 && GUI.TextureRects.All(rect => rect.x >= 0f && rect.x < 380f &&
-                    rect.y > 0f && rect.y + rect.height <= 164f), "HP, icon, five slots and two full cards share the upper-left row");
+                    rect.y > 0f && rect.y + rect.height <= 90f), "HP, icon, five slots and two full cards share the upper-left row");
                 var partial = GUI.CroppedTextures.Single();
                 Near(partial.Draw.height, 7.5f, "one quarter of the third card");
-                Near(partial.Draw.y + partial.Draw.height, 158f, "partial card remains inside the slot");
+                Near(partial.Draw.y + partial.Draw.height, 82f, "partial card remains inside the slot");
                 Near(partial.UV.y, .75f, "top of the rising card is the visible portion");
                 PaintHud(hud);
                 Near(GUI.CroppedTextures.Single().Draw.height, partial.Draw.height, "repaint count cannot change card fill");
@@ -1645,9 +1649,9 @@ namespace CupheadHallownest
                 hero.playerData.MPReserve = 8;
                 hero.playerData.MPReserveMax = 33;
                 hud.LateUpdate();
-                Check(hud.HealthMask.forceRenderingOff && !hud.SoulOrb.forceRenderingOff, "only replaceable health hidden");
+                Check(hud.HealthMask.forceRenderingOff && hud.SoulOrb.forceRenderingOff, "replacement owns ordinary HP and Soul");
                 PaintHud(hud);
-                Check(!GUI.Labels.Any(text => text.StartsWith("SOUL")), "additional readout is opt-in");
+                Check(GUI.Labels.Contains("Geo 0") && GUI.Labels.Any(text => text.StartsWith("SOUL")), "exclusive HUD preserves both native values");
                 hud.Mod.ShowSoulStatus.Value = true;
                 hero.controlReqlinquished = true;
                 hero.acceptingInput = false;
@@ -1656,7 +1660,7 @@ namespace CupheadHallownest
                     "input locks do not erase HP, cards or Soul");
                 hero.playerData.soulLimited = true;
                 PaintHud(hud);
-                Check(GUI.Labels.Any(text => text.EndsWith("Limited")) && !hud.SoulOrb.forceRenderingOff, "limit is visible");
+                Check(GUI.Labels.Any(text => text.EndsWith("Limited")) && hud.SoulOrb.forceRenderingOff, "limit is visible");
                 hero.cState.transitioning = true;
                 hud.LateUpdate();
                 PaintHud(hud);
@@ -1665,6 +1669,19 @@ namespace CupheadHallownest
                 hud.Mod.UI.ReleaseAssets();
             }
             finally { directory.Delete(recursive: true); }
+        }
+
+        private static void HudRepaintFailure()
+        {
+            var hud = new HudScene(soulAvailable: true);
+            hud.LateUpdate();
+            Check(hud.SoulOrb.forceRenderingOff && hud.GeoCounter.forceRenderingOff, "replacement owns native counters");
+            GUI.BeforeLabel = () => throw new InvalidOperationException("fixture repaint failure");
+            try { PaintHud(hud); }
+            finally { GUI.BeforeLabel = null; }
+            Check(!hud.SoulOrb.forceRenderingOff && !hud.GeoCounter.forceRenderingOff, "failed repaint releases rendering vetoes");
+            hud.LateUpdate();
+            Check(!hud.SoulOrb.forceRenderingOff && !hud.GeoCounter.forceRenderingOff, "failed HUD stays available natively");
         }
 
         private static void HudRepaintTransition()
@@ -1710,8 +1727,8 @@ namespace CupheadHallownest
                 Check(hud.HealthMask.forceRenderingOff, "replacement owns ordinary health");
                 hud.Mod.AssetRoot = Path.Combine(directory.FullName, "empty");
                 PaintHud(hud);
-                Check(old.Destroyed && !hud.HealthMask.forceRenderingOff && !hud.SoulOrb.forceRenderingOff,
-                    "a root change drops stale textures and releases native health");
+                Check(old.Destroyed && !hud.HealthMask.forceRenderingOff && hud.SoulOrb.forceRenderingOff,
+                    "a root change releases native health and preserves the textual Soul replacement");
                 Check(GUI.Labels.Contains("Super 2/5") && !GUI.Labels.Contains("/ 5"), "meter fallback still renders");
                 hud.Mod.UI.ReleaseAssets();
             }
@@ -2061,7 +2078,7 @@ namespace CupheadHallownest
         {
             var m = Fixture();
             m.Hero.cState.onGround = false;
-            m.Host.AttackAllowed = true;
+            m.Hero.cState.casting = false;
             m.Weapons.HandleAttackInput(m.Hero, true);
 
             Vector2[] angles = new[]
@@ -2273,6 +2290,7 @@ namespace CupheadHallownest
         private static void SaveLoadIntroWaitsForNativeControl()
         {
             var m = Fixture("Peashooter");
+            m.BenchExitIdleSeconds.Value = 0f;
             for (int i = 0; i < 20; i++)
             {
                 m.Visual.ResetScene();
@@ -2315,6 +2333,53 @@ namespace CupheadHallownest
             Check(StateIs(m, "idle"), "scene reset discards a stale intro");
         }
 
+        private static void BenchExitIdle()
+        {
+            var m = Fixture();
+            m.Hero.playerData.atBench = true;
+            m.Hero.cState.onGround = false;
+            m.Hero.controlReqlinquished = true;
+            m.Visual.Tick();
+            Check(StateIs(m, "bench_rest") && !m.Inputs.IsInputAllowed(), "bench uses crouch art even with the collider off");
+            m.Hero.playerData.atBench = false;
+            Time.time = 8;
+            Check(!m.Visual.HoldBenchExitInput(), "native handoff still owns departure");
+            m.Hero.controlReqlinquished = false;
+            m.Hero.cState.onGround = true;
+            m.Visual.Tick();
+            Time.time = 12.99f;
+            m.Weapons.TryShoot(m.Hero);
+            Check(StateIs(m, "idle") && !m.Inputs.IsInputAllowed() && m.Trace.Count == 0, "five gameplay seconds of Idle");
+            Time.time = 13;
+            Check(m.Inputs.IsInputAllowed() && m.Hero.acceptingInput && !m.Hero.controlReqlinquished,
+                "expiration releases the local gate and leaves native control intact");
+            m.Weapons.TryShoot(m.Hero);
+            Check(m.Trace.Count == 1, "controls resume after the configured hold");
+        }
+
+        private static void FreeFire()
+        {
+            foreach (var weapon in Enum.GetNames(typeof(ModEntry.Weapon)))
+            {
+                var m = Fixture(weapon);
+                m.Hero.cState.inWalkZone = true;
+                m.Hero.controlReqlinquished = true;
+                m.Weapons.HandleAttackInput(m.Hero, true);
+                m.Weapons.TriggerEXShot(m.Hero);
+                Check(m.Trace.Count == 0 && m.Meter.Value == 40, "dialogue lock protects " + weapon);
+                m.Hero.controlReqlinquished = false;
+                m.Hero.hero_state = GlobalEnums.ActorStates.no_input;
+                m.Weapons.TriggerEXShot(m.Hero);
+                Check(m.Trace.Count == 0, "native no_input blocks EX for " + weapon);
+                m.Hero.hero_state = GlobalEnums.ActorStates.idle;
+                m.Weapons.HandleAttackInput(m.Hero, true);
+                m.Weapons.HandleAttackInput(m.Hero, false);
+                Check(m.Trace.Any(p => !p.EX), "basic shot in a native walk zone: " + weapon);
+                m.Weapons.TriggerEXShot(m.Hero);
+                Check(m.Trace.Any(p => p.EX) && m.Meter.Value == 20, "EX in a native walk zone: " + weapon);
+            }
+        }
+
         private static void SpawnIntroInterruptions()
         {
             var cases = new (Action<ModEntry> Start, string Pose)[]
@@ -2345,6 +2410,7 @@ namespace CupheadHallownest
         private static void WhetstonePresentation()
         {
             var m = Fixture();
+            m.BenchExitIdleSeconds.Value = 0f;
             m.Hero.playerData.atBench = true;
             m.Hero.animCtrl.animator.CurrentClip.name = "Bench Sit";
             m.Visual.Tick();
@@ -2354,6 +2420,9 @@ namespace CupheadHallownest
             m.Parry.PoseActive = true;
             m.Visual.RestartParryPose("parry_axe");
             Time.deltaTime = .071f;
+            m.Visual.Tick();
+            Check(CurrentSprite(m).name == "parry_axe:0", "the first render keeps the attack's initial frame");
+            Time.frameCount++;
             m.Visual.Tick();
             var strikeFrame = CurrentSprite(m);
             Check(strikeFrame.name == "parry_axe:2", "Whetstone body advances at 30 FPS");

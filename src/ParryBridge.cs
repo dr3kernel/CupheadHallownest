@@ -99,8 +99,7 @@ namespace CupheadHallownest
 
         private bool Eligible()
         {
-            if (body == null || !ModEntry.Applies(hero) || !hero.acceptingInput ||
-                hero.controlReqlinquished || GameManager.instance == null || GameManager.instance.isPaused || hero.cState == null)
+            if (body == null || !ModEntry.Applies(hero) || mod.Inputs?.IsInputAllowed() != true)
                 return false;
 
             var s = hero.cState;

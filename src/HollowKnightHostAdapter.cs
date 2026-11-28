@@ -19,9 +19,6 @@ namespace CupheadHallownest
 
         private static readonly AccessTools.FieldRef<HeroController, bool> AttackQueued =
             AccessTools.FieldRefAccess<HeroController, bool>("attackQueuing");
-        private static readonly Func<HeroController, bool> NativeCanAttack =
-            (Func<HeroController, bool>)Delegate.CreateDelegate(typeof(Func<HeroController, bool>),
-                AccessTools.Method(typeof(HeroController), "CanAttack", Type.EmptyTypes));
 
         internal static readonly FieldInfo InputHandlerField = AccessTools.Field(typeof(HeroController), "inputHandler");
         internal Collider2D BodyCollider { get; }
@@ -36,7 +33,6 @@ namespace CupheadHallownest
             BodyCollider = hero.GetComponent<Collider2D>();
         }
 
-        internal bool CanAttack(HeroController owner) => owner == hero && NativeCanAttack(owner);
         internal void ClearAttackQueue(HeroController owner)
         {
             if (owner == hero) AttackQueued(owner) = false;

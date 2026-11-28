@@ -30,10 +30,13 @@ static partial class AthenaRules
             ("parry_target_spark", ParryArt.SlapFrames), ("whetstone_contact_spark", ParryArt.AxeFrames)})
         {
             var clip = clips.GetProperty(entry.Item1);
+            bool action = entry.Item1 == "player_parry_action";
             Require(clip.GetProperty("frame_count").GetInt32() == entry.Item2 &&
-                    clip.GetProperty("native_sample_rate").GetDouble() == ParryArt.FramesPerSecond &&
-                    Near(clip.GetProperty("total_duration_seconds").GetSingle(), ParryArt.Duration(entry.Item2)),
-                    "documented 24 FPS duration for " + entry.Item1);
+                    clip.GetProperty("native_sample_rate").GetDouble() ==
+                        (action ? ParryArt.ActionFramesPerSecond : ParryArt.FramesPerSecond) &&
+                    Near(clip.GetProperty("total_duration_seconds").GetSingle(),
+                        action ? ParryArt.ActionDuration(entry.Item2) : ParryArt.Duration(entry.Item2)),
+                    "source duration for " + entry.Item1);
         }
 
         using var effects = Reference("PARRY_EFFECTS_REFERENCE.json");

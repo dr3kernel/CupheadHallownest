@@ -10,7 +10,7 @@ namespace GlobalEnums
     public enum HeroSounds { JUMP, WALLJUMP, DASH, TAKE_HIT }
     public enum HeroTransitionState { WAITING_TO_TRANSITION, EXITING_SCENE, WAITING_TO_ENTER_LEVEL, ENTERING_SCENE, DROPPING_DOWN, WAITING }
     public enum GatePosition { other, top }
-    public enum ActorStates { idle, hard_landing }
+    public enum ActorStates { idle, hard_landing, no_input }
 }
 
 public enum AttackTypes { Nail, Spell }
@@ -114,6 +114,7 @@ public static class BossSequenceController { public static bool BoundShell, Boun
 
 public sealed class PlayerState
 {
+    public int geo;
     public bool atBench;
     public int CurrentMaxHealth => maxHealth;
     public int GetInt(string name) => name == "focusMP_amount" ? 33 : 0;
@@ -134,6 +135,7 @@ public sealed class Actions
 
 namespace CupheadHallownest
 {
+    public enum CupheadCharm { None, SmokeBomb, Coffee, Heart, TwinHeart, PSugar, Whetstone, HeartRing }
     internal sealed class Setting<T> { internal T Value { get; set; } }
 
     internal sealed class ModEntry
@@ -152,6 +154,7 @@ namespace CupheadHallownest
         internal readonly CupheadAnimationSystem Visual;
         internal readonly AnimationBank Animations = new AnimationBank();
         internal readonly Setting<float> VisualY = new Setting<float>();
+        internal readonly Setting<float> BenchExitIdleSeconds = new Setting<float> { Value = 5f };
         internal readonly Setting<float> VisualSize = new Setting<float> { Value = 1f };
         internal bool Shooting => Weapons.Shooting;
         internal readonly OriginalAtlas Atlas = new OriginalAtlas();
@@ -232,10 +235,8 @@ namespace CupheadHallownest
         internal static readonly FieldInfo InputHandlerField = typeof(HeroController).GetField("inputHandler");
         internal Collider2D BodyCollider { get; }
         internal Vector3 Feet => default;
-        internal bool AttackAllowed = true;
         internal int AttackClears;
         internal HollowKnightHostAdapter(HeroController owner) { BodyCollider = owner.Body; }
-        internal bool CanAttack(HeroController owner) => AttackAllowed;
         internal void ClearAttackQueue(HeroController owner) { AttackClears++; }
     }
 
@@ -250,7 +251,7 @@ namespace CupheadHallownest
             internal Clip(string name, float duration)
             {
                 Duration = duration;
-                framesPerSecond = name == "parry_axe" ? ParryArt.WhetstonePoseFramesPerSecond : 24f;
+                framesPerSecond = name == "parry_axe" || name == "parry" ? ParryArt.ActionFramesPerSecond : 24f;
                 Frames = new Sprite[8];
                 for (int i = 0; i < Frames.Length; i++)
                     Frames[i] = new Sprite { name = name + ":" + i };
@@ -265,7 +266,7 @@ namespace CupheadHallownest
         {
             if (!clips.TryGetValue(key, out Clip result))
             {
-                float duration = key == "parry_axe" ? ParryArt.PoseFrames / (float)ParryArt.WhetstonePoseFramesPerSecond :
+                float duration = key == "parry_axe" || key == "parry" ? ParryArt.ActionDuration(ParryArt.PoseFrames) :
                     key.StartsWith("shoot_", StringComparison.Ordinal) ? .125f : .3333f;
                 result = new Clip(key, duration);
                 clips.Add(key, result);
@@ -276,6 +277,7 @@ namespace CupheadHallownest
 
     internal sealed class OriginalAtlas
     {
+        internal Sprite TryExact(string name) => null;
         private static readonly Sprite[] Frames = { new Sprite() };
         internal bool HasWeapon(string name) => true;
         internal Sprite[] MuzzleFlash(string name) => Frames;
@@ -322,6 +324,8 @@ namespace CupheadHallownest
 
     internal sealed class CupheadCharmSystem
     {
+        internal CupheadCharm ActiveCharm => CupheadCharm.SmokeBomb;
+        internal string GetDisplayName() => "Smoke Bomb";
         internal bool ProtectsDash(HeroController hero) => false;
         internal void CycleCharm() { }
         internal bool HasWeaponPenalty => false;

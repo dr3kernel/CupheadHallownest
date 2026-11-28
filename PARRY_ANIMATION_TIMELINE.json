@@ -13,11 +13,12 @@
   },
   "animation_clips": {
     "player_parry_action": {
-      "clip_name": "cuphead_parry",
+      "clip_name": "anim_player_parry",
+      "path_id": 190,
       "frame_count": 8,
-      "native_sample_rate": 24.0,
-      "frame_interval_seconds": 0.041666667,
-      "total_duration_seconds": 0.333333333,
+      "native_sample_rate": 30.0,
+      "frame_interval_seconds": 0.033333333,
+      "total_duration_seconds": 0.266666667,
       "loop": false,
       "interruptible_by_ground": true,
       "active_parry_collider_window_seconds": 0.20

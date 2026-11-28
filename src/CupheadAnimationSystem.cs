@@ -29,6 +29,7 @@ namespace CupheadHallownest
         private readonly ParryFrameLatch parryFrame = new ParryFrameLatch();
         private readonly AnimationBank.Clip parryClip;
         private string parryPose = "parry";
+        private int parryStartedFrame = -1;
 
         private string state;
         private AnimationBank.Clip clip;
@@ -39,6 +40,8 @@ namespace CupheadHallownest
         private float fireUntil = -100f;
         private Vector2 fireDirection;
         private bool pendingSaveLoadIntro, playingSaveLoadIntro;
+        private bool observedBench;
+        private float benchExitUntil = -1f;
         private bool lastVisible = true;
         private int stateChanges;
 
@@ -171,6 +174,7 @@ namespace CupheadHallownest
         internal void RestartParryPose(string pose)
         {
             parryPose = pose;
+            parryStartedFrame = Time.frameCount;
             playingSaveLoadIntro = false;
             if (!customStateActive) SetState(pose, false, true);
         }
@@ -258,10 +262,45 @@ namespace CupheadHallownest
 
         internal void QueueSaveLoadIntro() => pendingSaveLoadIntro = true;
 
+        internal bool HoldBenchExitInput()
+        {
+            var game = GameManager.instance;
+            var s = hero.cState;
+            if (game == null || s == null || game.IsInSceneTransition || game.IsLoadingSceneTransition ||
+                s.transitioning || s.dead || s.hazardDeath || s.hazardRespawning)
+            {
+                observedBench = false;
+                benchExitUntil = -1f;
+                return false;
+            }
+            if (hero.playerData?.atBench == true)
+            {
+                observedBench = true;
+                benchExitUntil = -1f;
+                return false;
+            }
+            if (observedBench && !game.isPaused && hero.acceptingInput && !hero.controlReqlinquished &&
+                hero.hero_state != GlobalEnums.ActorStates.no_input)
+            {
+                observedBench = false;
+                float delay = mod.BenchExitIdleSeconds.Value;
+                if (delay > 0f && !float.IsInfinity(delay))
+                {
+                    benchExitUntil = Time.time + delay;
+                    pendingSaveLoadIntro = playingSaveLoadIntro = false;
+                    ResetEmission();
+                }
+            }
+            return Time.time < benchExitUntil;
+        }
+
         internal void ResetScene()
         {
             pendingSaveLoadIntro = playingSaveLoadIntro = false;
+            observedBench = false;
+            benchExitUntil = -1f;
             parryPose = "parry";
+            parryStartedFrame = -1;
             cinematicDropSeen = false;
             hardLandingPlayed = false;
             powerupPlayed = false;
@@ -290,6 +329,8 @@ namespace CupheadHallownest
             if (hero == null || original == null || child == null || replacement == null) return;
             var s = hero.cState;
             if (s == null) return;
+            bool benchExitHold = HoldBenchExitInput();
+            bool atBench = hero.playerData?.atBench == true;
 
             if (parryFrame.Frozen)
             {
@@ -307,7 +348,9 @@ namespace CupheadHallownest
 
             bool paused = GameManager.instance == null || GameManager.instance.isPaused;
 
-            if (!paused && clip != null && (state == "idle" || emissionFrame != Time.frameCount || state == parryPose || !s.onGround))
+            bool newParryPose = state == parryPose && parryStartedFrame == Time.frameCount;
+            if (!paused && !newParryPose && clip != null &&
+                (state == "idle" || emissionFrame != Time.frameCount || state == parryPose || !s.onGround))
             {
                 float animSpeed = 1f;
                 if (state != null && state.EndsWith("_fire", StringComparison.Ordinal) && clip.Duration > 0f)
@@ -382,7 +425,6 @@ namespace CupheadHallownest
                 s.dashing || s.shadowDashing, isPhysicallyGrounded, s.wallSliding, falling);
 
             var game = GameManager.instance;
-            bool atBench = hero.playerData?.atBench == true;
             bool introInterrupted = moving || (!mod.IsAimLocked && Mathf.Abs(hero.move_input) > 0.05f) ||
                 shooting || s.jumping || s.dashing || s.shadowDashing || s.superDashing || parry ||
                 s.focusing || s.casting || s.recoiling || s.recoilFrozen;
@@ -411,6 +453,14 @@ namespace CupheadHallownest
             {
                 if (state != "hard_land") SetState("hard_land", false, true);
                 else if (elapsed >= clip.Duration) SetState("idle", true);
+            }
+            else if (atBench)
+            {
+                SetState("bench_rest", true);
+            }
+            else if (benchExitHold)
+            {
+                SetState("idle", true);
             }
             else if (playingSaveLoadIntro && (canPresentIntro || paused))
             {
@@ -458,10 +508,6 @@ namespace CupheadHallownest
                     hardLandingPlayed = true;
                     SetState("idle", true);
                 }
-            }
-            else if (atBench && isPhysicallyGrounded && !introInterrupted && MuzzleRules.IsBenchPose(hkAnim))
-            {
-                SetState("bench_rest", true);
             }
             else if (isNativePowerup)
             {

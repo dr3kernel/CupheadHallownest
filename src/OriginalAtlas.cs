@@ -32,6 +32,8 @@ namespace CupheadHallownest
                 catch (Exception e) { DlcError = e.Message; }
                 try { Load(root, "atlas_playerfx"); }
                 catch { }
+                try { Load(root, "atlas_equip_icons"); }
+                catch { }
 
                 // Pre-cache key sequences
                 foreach (string prefix in new[] {

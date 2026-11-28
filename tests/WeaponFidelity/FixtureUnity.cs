@@ -193,10 +193,14 @@ namespace UnityEngine
     public sealed class Sprite
     {
         public string name = "fixture sprite";
+        public Texture2D texture;
+        public Vector2[] uv;
+        public SpritePackingRotation packingRotation;
         public Vector2[] vertices;
         public float pixelsPerUnit = 1f;
         public Bounds bounds = new Bounds { extents = new Vector3(40, 64, 0) };
     }
+    public enum SpritePackingRotation { None }
     public sealed class Rigidbody2D : MonoBehaviour { public Vector2 velocity; }
     public sealed class MissingComponentException : Exception
     {

@@ -258,17 +258,13 @@ namespace CupheadHallownest
                                                 variant.pivot.x, variant.pivot.y, variant.pixelsPerUnit))
                     pink[index] = variant;
                 else issues.Add(pinkName + " incompatible rect, pivot or PPU");
-                times[index] = ParryArt.Duration(index);
+                times[index] = ParryArt.ActionDuration(index);
             }
-            clips.Add("parry", new Clip(frames, times, ParryArt.Duration(frames.Length), false));
+            clips.Add("parry", new Clip(frames, times, ParryArt.ActionDuration(frames.Length), false));
             var axeFrames = atlas.ReadParryFrames(ParryArt.WhetstonePosePrefix, ParryArt.PoseFrames, issues);
             if (axeFrames != null)
             {
-                var axeTimes = new float[axeFrames.Length];
-                for (int i = 0; i < axeTimes.Length; i++)
-                    axeTimes[i] = i / (float)ParryArt.WhetstonePoseFramesPerSecond;
-                clips.Add("parry_axe", new Clip(axeFrames, axeTimes,
-                    axeFrames.Length / (float)ParryArt.WhetstonePoseFramesPerSecond, false));
+                clips.Add("parry_axe", new Clip(axeFrames, times, ParryArt.ActionDuration(axeFrames.Length), false));
             }
             PinkParryFrames = pink;
             ParrySpriteDiagnostic = string.Join(", ", issues);

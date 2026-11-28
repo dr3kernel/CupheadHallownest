@@ -47,8 +47,12 @@ namespace CupheadHallownest
             if (game == null || game.isPaused || game.IsInSceneTransition || game.IsLoadingSceneTransition) return false;
 
             var s = hero.cState;
-            if (s.dead || s.hazardDeath || s.hazardRespawning || s.transitioning) return false;
-            if (!hero.acceptingInput || hero.controlReqlinquished) return false;
+            if (s.dead || s.hazardDeath || s.hazardRespawning || s.transitioning ||
+                hero.transitionState == GlobalEnums.HeroTransitionState.ENTERING_SCENE ||
+                hero.transitionState == GlobalEnums.HeroTransitionState.DROPPING_DOWN ||
+                hero.playerData?.atBench == true || mod.Visual?.HoldBenchExitInput() == true) return false;
+            if (!hero.acceptingInput || hero.controlReqlinquished ||
+                hero.hero_state == GlobalEnums.ActorStates.no_input) return false;
 
             return true;
         }

@@ -30,8 +30,7 @@ namespace CupheadHallownest
         // Spin animation cycle (anim_hud_card_cuphead_spin_a at 24 FPS)
         // Order: 0001 -> 0002 -> 0003 -> 0004 -> 0005 -> 0006 -> 0005 -> 0004 -> 0003 -> 0002
         private static readonly int[] SpinCycle = new int[] { 0, 1, 2, 3, 4, 5, 4, 3, 2, 1 };
-        // 720p reference coordinates below the native upper-left Soul and Geo.
-        private const float RowY = 128f;
+        private const float RowY = 52f;
         private const float HealthX = 48f;
         private const float WeaponX = 216f;
         private const float CardsX = 268f;
@@ -48,13 +47,21 @@ namespace CupheadHallownest
         private int lastCards = -1;
         private int lastCardProgress = -1;
         private string soulLabel;
+        private int lastGeo = -1;
+        private string geoLabel;
+        private CupheadCharm? lastCharm;
+        private Texture2D charmIcon;
+        private Rect charmUV, charmRect;
+        private string charmLabel;
+        private bool renderingFailed;
         private (int Charge, int Capacity, int Reserve, int ReserveCapacity, bool Limited) lastSoul;
         private bool hasCardFrames;
 
         // Unity keeps the native enabled flags. This component owns only the additional rendering veto.
         private GameCameras cachedCameras;
-        private Transform cachedHealthRoot;
-        private readonly List<Renderer> healthRenderers = new List<Renderer>(24);
+        private Transform cachedCanvas;
+        private bool replacingHealth;
+        private readonly List<Renderer> ownedRenderers = new List<Renderer>(48);
         private readonly List<Renderer> discoveredRenderers = new List<Renderer>(24);
         private float nextHudCheck;
 
@@ -85,18 +92,19 @@ namespace CupheadHallownest
                 return;
             }
 
-            EnsureAssets();
-            if (!mod.SuppressNativeHUD.Value || !CanShowHealth(hero))
+            try
             {
-                RestoreNativeHud();
-                return;
+                EnsureAssets();
+                if (mod.SuppressNativeHUD.Value && hero.playerData != null)
+                    RefreshNativeHud(CanShowHealth(hero));
+                else RestoreNativeHud();
             }
-            RefreshNativeHud();
+            catch (Exception error) { FailRendering(error); }
         }
 
         private bool CanDraw(HeroController hero)
         {
-            if (mod == null || !mod.Active || !mod.EnableHUD.Value || !mod.Meter.IsBound ||
+            if (renderingFailed || mod == null || !mod.Active || !mod.EnableHUD.Value || !mod.Meter.IsBound ||
                 GameManager.instance == null || GameManager.instance.isPaused ||
                 GameManager.instance.IsInSceneTransition || GameManager.instance.IsLoadingSceneTransition ||
                 !ModEntry.Applies(hero)) return false;
@@ -115,59 +123,77 @@ namespace CupheadHallownest
                    hpTextures != null && hpTextures[data.health] != null;
         }
 
-        private void RefreshNativeHud()
+        private void RefreshNativeHud(bool showHealth)
         {
             var cameras = GameCameras.instance;
-            if (cameras != cachedCameras)
+            var canvas = cameras != null && cameras.hudCanvas != null ? cameras.hudCanvas.transform : null;
+            if (cameras != cachedCameras || canvas != cachedCanvas || replacingHealth != showHealth)
             {
                 ResetNativeHud();
                 cachedCameras = cameras;
+                cachedCanvas = canvas;
+                replacingHealth = showHealth;
             }
             if (cameras == null || Time.unscaledTime < nextHudCheck) return;
             nextHudCheck = Time.unscaledTime + 0.5f;
 
-            var root = cameras.hudCanvas != null ? cameras.hudCanvas.transform.Find("Health") : null;
-            if (root == null && cameras.soulOrbFSM != null)
-                root = cameras.soulOrbFSM.transform.parent?.Find("Health");
-            if (root != cachedHealthRoot)
+            var health = showHealth ? canvas?.Find("Health") ?? cameras.soulOrbFSM?.transform.parent?.Find("Health") : null;
+            var soul = canvas?.Find("Soul Orb") ?? cameras.soulOrbFSM?.transform;
+            var geo = canvas?.Find("Geo Counter");
+            for (int i = ownedRenderers.Count - 1; i >= 0; i--)
             {
-                RestoreNativeHud();
-                cachedHealthRoot = root;
+                var renderer = ownedRenderers[i];
+                if (renderer != null)
+                {
+                    var t = renderer.transform;
+                    if (InSubtree(t, health) || InSubtree(t, soul) || InSubtree(t, geo)) continue;
+                    renderer.forceRenderingOff = false;
+                }
+                ownedRenderers.RemoveAt(i);
             }
-            if (root == null) return;
+            // Keep discovery limited to the three counters the mod actually displays.
+            SuppressSubtree(health);
+            SuppressSubtree(soul);
+            SuppressSubtree(geo);
+        }
 
+        private static bool InSubtree(Transform t, Transform root) => root != null && (t == root || t.IsChildOf(root));
+
+        private void SuppressSubtree(Transform root)
+        {
+            if (root == null) return;
             root.GetComponentsInChildren(true, discoveredRenderers);
-            for (int i = healthRenderers.Count - 1; i >= 0; i--)
-            {
-                var renderer = healthRenderers[i];
-                if (renderer != null && discoveredRenderers.Contains(renderer)) continue;
-                if (renderer != null) renderer.forceRenderingOff = false;
-                healthRenderers.RemoveAt(i);
-            }
             foreach (var renderer in discoveredRenderers)
             {
                 if (renderer == null || renderer.forceRenderingOff) continue;
                 renderer.forceRenderingOff = true;
-                if (!healthRenderers.Contains(renderer)) healthRenderers.Add(renderer);
+                if (!ownedRenderers.Contains(renderer)) ownedRenderers.Add(renderer);
             }
             discoveredRenderers.Clear();
         }
 
         private void RestoreNativeHud()
         {
-            if (healthRenderers.Count > 0) nextHudCheck = 0f;
-            foreach (var renderer in healthRenderers)
+            if (ownedRenderers.Count > 0) nextHudCheck = 0f;
+            foreach (var renderer in ownedRenderers)
                 if (renderer != null) renderer.forceRenderingOff = false;
-            healthRenderers.Clear();
+            ownedRenderers.Clear();
         }
 
         internal void ResetNativeHud()
         {
             RestoreNativeHud();
             cachedCameras = null;
-            cachedHealthRoot = null;
+            cachedCanvas = null;
             nextHudCheck = 0f;
             discoveredRenderers.Clear();
+        }
+
+        private void FailRendering(Exception error)
+        {
+            renderingFailed = true;
+            ResetNativeHud();
+            mod.Log("CH_HUD_FALLBACK " + error);
         }
 
         internal void Init(ModEntry m) { mod = m; }
@@ -298,6 +324,12 @@ namespace CupheadHallownest
 
         private void OnGUI()
         {
+            try { Paint(); }
+            catch (Exception error) { FailRendering(error); }
+        }
+
+        private void Paint()
+        {
             if (Event.current.type != EventType.Repaint) return;
             var hero = HeroController.SilentInstance;
             if (!CanDraw(hero))
@@ -306,8 +338,10 @@ namespace CupheadHallownest
                 return;
             }
             EnsureAssets();
-            bool showHealth = mod.SuppressNativeHUD.Value && CanShowHealth(hero);
-            if (!showHealth) RestoreNativeHud();
+            bool exclusive = mod.SuppressNativeHUD.Value && hero.playerData != null;
+            bool showHealth = exclusive && CanShowHealth(hero);
+            if (!exclusive) RestoreNativeHud();
+            else RefreshNativeHud(showHealth);
 
             TrackHealth(hero);
 
@@ -323,7 +357,14 @@ namespace CupheadHallownest
                 if (showHealth) DrawOriginalHP(hero);
                 DrawOriginalCards(mod.Meter);
                 DrawOriginalWeaponIcon();
-                if (mod.ShowSoulStatus?.Value == true) DrawSoulStatus(hero);
+                DrawCharm();
+                if (exclusive)
+                {
+                    int geo = hero.playerData.geo;
+                    if (geoLabel == null || lastGeo != geo) geoLabel = "Geo " + (lastGeo = geo);
+                    GUI.Label(new Rect(HealthX, RowY + 42f, 120f, 27f), geoLabel, StatusStyle());
+                }
+                if (exclusive || mod.ShowSoulStatus?.Value == true) DrawSoulStatus(hero, exclusive);
 
                 if (Time.time < notificationExpiry && !string.IsNullOrEmpty(notificationText))
                     DrawNotification(uiScale);
@@ -492,10 +533,10 @@ namespace CupheadHallownest
             GUI.Label(new Rect(x + w + 2f, y, 48f, h), capacityLabel, StatusStyle());
         }
 
-        private void DrawSoulStatus(HeroController hero)
+        private void DrawSoulStatus(HeroController hero, bool exclusive)
         {
             var data = hero.playerData;
-            if (data == null || data.maxMP < 1) return;
+            if (data == null) return;
             var soul = (Charge: data.MPCharge, Capacity: data.maxMP, Reserve: data.MPReserve,
                 ReserveCapacity: data.MPReserveMax, Limited: data.soulLimited || BossSequenceController.BoundSoul);
             if (soulLabel == null || !lastSoul.Equals(soul))
@@ -505,7 +546,53 @@ namespace CupheadHallownest
                 if (soul.ReserveCapacity > 0) soulLabel += "  Reserve " + soul.Reserve + "/" + soul.ReserveCapacity;
                 if (soul.Limited) soulLabel += "  Limited";
             }
-            GUI.Label(new Rect(HealthX, RowY + 42f, 340f, 27f), soulLabel, StatusStyle());
+            GUI.Label(new Rect(exclusive ? HealthX + 120f : HealthX, RowY + 42f, 340f, 27f), soulLabel, StatusStyle());
+        }
+
+        private void DrawCharm()
+        {
+            var charm = mod.Charms;
+            if (charm == null) return;
+            if (lastCharm != charm.ActiveCharm)
+            {
+                lastCharm = charm.ActiveCharm;
+                charmIcon = null;
+                charmLabel = charm.GetDisplayName();
+                string key;
+                switch (charm.ActiveCharm)
+                {
+                    case CupheadCharm.SmokeBomb: key = "smoke-dash"; break;
+                    case CupheadCharm.Coffee: key = "coffee"; break;
+                    case CupheadCharm.Heart: key = "hp1"; break;
+                    case CupheadCharm.TwinHeart: key = "hp2"; break;
+                    case CupheadCharm.PSugar: key = "parry_slapper"; break;
+                    case CupheadCharm.Whetstone: key = "parry_attack"; break;
+                    case CupheadCharm.HeartRing: key = "healer"; break;
+                    default: key = null; break;
+                }
+                var sprite = key == null ? null : mod.Atlas?.TryExact("equip_icon_charm_" + key + "_0001");
+                if (sprite != null && sprite.texture != null && sprite.packingRotation == SpritePackingRotation.None)
+                {
+                    var uv = sprite.uv;
+                    if (uv.Length > 0)
+                    {
+                        Vector2 min = uv[0], max = uv[0];
+                        foreach (var point in uv) { min = Vector2.Min(min, point); max = Vector2.Max(max, point); }
+                        float width = (max.x - min.x) * sprite.texture.width;
+                        float height = (max.y - min.y) * sprite.texture.height;
+                        if (width > 0f && height > 0f)
+                        {
+                            charmIcon = sprite.texture;
+                            charmUV = new Rect(min.x, min.y, max.x - min.x, max.y - min.y);
+                            float scale = 38f / Mathf.Max(width, height);
+                            charmRect = new Rect(CardsX + 104f, RowY + (30f - height * scale) / 2f,
+                                width * scale, height * scale);
+                        }
+                    }
+                }
+            }
+            if (charmIcon != null) GUI.DrawTextureWithTexCoords(charmRect, charmIcon, charmUV);
+            else GUI.Label(new Rect(CardsX + 104f, RowY, 160f, 30f), charmLabel, StatusStyle());
         }
 
         private GUIStyle StatusStyle() => statusStyle ??

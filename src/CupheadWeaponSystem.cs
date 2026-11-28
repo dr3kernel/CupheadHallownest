@@ -148,26 +148,20 @@ namespace CupheadHallownest
                 mod.Log("CH_SHOT count=" + shots + " weapon=" + name + " dir=" + dir);
         }
 
-        private bool CanShoot(HeroController h, bool requireNativeAttack = true)
+        private bool CanShoot(HeroController h)
         {
-            if (!ModEntry.Applies(h) || !h.acceptingInput || h.controlReqlinquished ||
-                GameManager.instance == null || GameManager.instance.isPaused || mod.Host.BodyCollider == null ||
+            if (!ModEntry.Applies(h) || mod.Inputs?.IsInputAllowed() != true || mod.Host.BodyCollider == null ||
                 mod.Parry?.IsFrozen == true || mod.Super?.BlocksWeaponEmission == true)
                 return false;
             var s = h.cState;
-            return s != null && !s.transitioning && !s.dead && !s.hazardDeath && !s.hazardRespawning &&
-                   !s.casting && !s.focusing && !s.recoiling && !s.recoilFrozen &&
+            return !s.casting && !s.focusing && !s.recoiling && !s.recoilFrozen &&
                    !s.dashing && !s.shadowDashing && !s.superDashing && !s.wallSliding &&
-                   !s.swimming && !s.inAcid && h.hero_state != GlobalEnums.ActorStates.hard_landing &&
-                   h.transitionState != GlobalEnums.HeroTransitionState.DROPPING_DOWN &&
-                   (h.transitionState != GlobalEnums.HeroTransitionState.ENTERING_SCENE ||
-                    h.gatePosition != GlobalEnums.GatePosition.top) && (!requireNativeAttack || mod.Host.CanAttack(h));
+                   !s.swimming && !s.inAcid && h.hero_state != GlobalEnums.ActorStates.hard_landing;
         }
 
         internal void TriggerEXShot(HeroController h)
         {
-            if (launchingVolley || !CanShoot(h, requireNativeAttack: false) || mod.Inputs == null ||
-                !mod.Inputs.IsInputAllowed() || mod.Super == null) return;
+            if (launchingVolley || !CanShoot(h) || mod.Super == null) return;
 
             var collider = mod.Host.BodyCollider;
             var shot = Profile.EX;

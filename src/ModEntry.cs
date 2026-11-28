@@ -42,6 +42,7 @@ namespace CupheadHallownest
         internal ConfigEntry<bool> EnableHUD;
         internal ConfigEntry<bool> SuppressNativeHUD;
         internal ConfigEntry<bool> ShowSoulStatus;
+        internal ConfigEntry<float> BenchExitIdleSeconds;
         internal ConfigEntry<string> HudAssetDirectory;
         internal string AssetRoot { get; private set; }
         internal ConfigEntry<KeyCode> CupheadGamepadModifier;
@@ -101,9 +102,11 @@ namespace CupheadHallownest
                 VisualY = Config.Bind("OriginalVisual", "VerticalOffset", 0f, "Vertical offset in world units.");
                 EnableHUD = Config.Bind("UI", "EnableHUD", true, "Show on-screen Cuphead weapon and card status.");
                 SuppressNativeHUD = Config.Bind("UI", "SuppressNativeHUD", true,
-                    "Suppress ordinary Hollow Knight health masks only when the Cuphead HUD can display their information. The Soul orb remains native.");
+                    "Replace native HP, Soul and Geo renderers when the Cuphead HUD can present their information.");
                 ShowSoulStatus = Config.Bind("UI", "ShowSoulStatus", false,
                     "Show an optional Soul and reserve readout near the Cuphead cards. The native Orb remains visible.");
+                BenchExitIdleSeconds = Config.Bind("Movement", "BenchExitIdleSeconds", 5f,
+                    "Idle time after native bench exit, in gameplay seconds. Zero disables the input delay.");
                 HudAssetDirectory = Config.Bind("UI", "HudAssetDirectory", "",
                     "Local directory of extracted HUD sprites. Empty uses the hud subdirectory of asset-root.txt. Relative paths use the same asset root.");
                 traceManualCombat = Config.Bind("Debug", "TraceManualCombat", false,
