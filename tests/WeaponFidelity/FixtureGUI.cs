@@ -11,11 +11,15 @@ public sealed class GameCameras
 namespace UnityEngine
 {
     public static class Application { public static string dataPath => "fixture-no-game"; }
-    public static class Screen { public static int width => 1280; public static int height => 720; }
+    public static class Screen
+    {
+        public static int width { get; internal set; } = 1280;
+        public static int height { get; internal set; } = 720;
+    }
     public enum TextureFormat { RGBA32 }
     public enum FilterMode { Bilinear }
     public enum FontStyle { Bold }
-    public enum TextAnchor { MiddleCenter }
+    public enum TextAnchor { MiddleCenter, MiddleLeft }
     public enum EventType { Repaint }
     public sealed class Event
     {
@@ -51,7 +55,11 @@ namespace UnityEngine
             this.x = x; this.y = y; this.width = width; this.height = height;
         }
     }
-    public struct Matrix4x4 { public static Matrix4x4 TRS(Vector3 p, Quaternion q, Vector3 s) => default; }
+    public struct Matrix4x4
+    {
+        internal Vector3 Scale;
+        public static Matrix4x4 TRS(Vector3 p, Quaternion q, Vector3 s) => new Matrix4x4 { Scale = s };
+    }
     public sealed class GUIStyle
     {
         public GUIStyle() { }
@@ -68,6 +76,8 @@ namespace UnityEngine
         internal static int DrawCalls;
         internal static string LastLabel;
         internal static readonly List<string> Labels = new List<string>();
+        internal static readonly List<(string Text, Rect Bounds, Vector3 Scale)> LabelLayouts =
+            new List<(string Text, Rect Bounds, Vector3 Scale)>();
         internal static readonly List<Rect> TextureRects = new List<Rect>();
         internal static readonly List<(Rect Draw, Rect UV)> CroppedTextures = new List<(Rect, Rect)>();
         internal static System.Action BeforeLabel { get; set; }
@@ -82,6 +92,7 @@ namespace UnityEngine
             BeforeLabel?.Invoke();
             LastLabel = label;
             Labels.Add(label);
+            LabelLayouts.Add((label, rect, matrix.Scale));
         }
     }
 }

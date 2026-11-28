@@ -31,10 +31,14 @@ namespace CupheadHallownest
         // Order: 0001 -> 0002 -> 0003 -> 0004 -> 0005 -> 0006 -> 0005 -> 0004 -> 0003 -> 0002
         private static readonly int[] SpinCycle = new int[] { 0, 1, 2, 3, 4, 5, 4, 3, 2, 1 };
         private const float RowY = 52f;
+        private const float RowHeight = 32f;
+        private const float StatusY = 94f;
         private const float HealthX = 48f;
-        private const float WeaponX = 216f;
-        private const float CardsX = 268f;
-        private const float CharmX = 452f;
+        private const float WeaponX = 218f;
+        private const float CardsX = 360f;
+        private const float CharmX = 514f;
+        private const float CharmLabelWidth = 176f;
+        private const float MinimumLayoutWidth = CharmX + RowHeight + 6f + CharmLabelWidth + 24f;
 
         private int lastHealth = 3;
         private float healthChangeTime = -100f;
@@ -51,6 +55,8 @@ namespace CupheadHallownest
         private string reserveLabel;
         private int lastGeo = -1;
         private string geoLabel;
+        private ModEntry.Weapon? lastWeapon;
+        private string weaponLabel;
         private CupheadCharm? lastCharm;
         private Texture2D charmIcon;
         private Rect charmUV, charmRect;
@@ -370,21 +376,22 @@ namespace CupheadHallownest
 
             try
             {
-                // Set reference virtual resolution to 1280x720 (Cuphead native canvas reference resolution)
-                float uiScale = ScaleSystem.HudScale(Screen.width, Screen.height);
+                // Keep the 720-high reference scale while reserving room for the entire row.
+                float uiScale = Mathf.Min(ScaleSystem.HudScale(Screen.width, Screen.height),
+                    Screen.width / MinimumLayoutWidth);
                 GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1f));
 
                 if (showHealth) DrawOriginalHP(hero);
                 else if (exclusive) DrawNumericHealth(hero);
                 DrawOriginalCards(mod.Meter);
-                DrawOriginalWeaponIcon();
+                DrawWeapon();
                 DrawCharm();
                 if (exclusive)
                 {
                     DrawSpecialHealth(hero);
                     int geo = hero.playerData.geo;
                     if (geoLabel == null || lastGeo != geo) geoLabel = "Geo " + (lastGeo = geo);
-                    GUI.Label(new Rect(HealthX, RowY + 42f, 120f, 27f), geoLabel, StatusStyle());
+                    GUI.Label(new Rect(HealthX, StatusY, 120f, 22f), geoLabel, StatusStyle());
                 }
                 if (exclusive || mod.ShowSoulStatus?.Value == true) DrawSoulStatus(hero, exclusive);
 
@@ -411,7 +418,7 @@ namespace CupheadHallownest
                 lastNumericHealth = health;
                 numericHealthLabel = "HP " + health.health + " / " + health.CurrentMaxHealth;
             }
-            GUI.Label(new Rect(HealthX, RowY, 158f, 30f), numericHealthLabel, StatusStyle());
+            GUI.Label(new Rect(HealthX, RowY, 158f, RowHeight), numericHealthLabel, StatusStyle());
         }
 
         private void DrawSpecialHealth(HeroController hero)
@@ -426,7 +433,7 @@ namespace CupheadHallownest
                     (status.BoundShell ? "  Shell bound" : "");
             }
             if (!string.IsNullOrEmpty(specialHealthLabel))
-                GUI.Label(new Rect(HealthX, RowY + 88f, 560f, 24f), specialHealthLabel, StatusStyle());
+                GUI.Label(new Rect(HealthX, StatusY + 54f, 560f, 24f), specialHealthLabel, StatusStyle());
         }
 
         private void TrackHealth(HeroController hero)
@@ -453,13 +460,14 @@ namespace CupheadHallownest
                     cardsLabel = "Super " + cards + "/" + SuperMeter.CardCount;
                     if (progress > 0) cardsLabel += "  +" + progress + "%";
                 }
-                GUI.Label(new Rect(CardsX, RowY, 175f, 30f), cardsLabel, StatusStyle());
+                GUI.Label(new Rect(CardsX, RowY, CharmX - CardsX - 6f, RowHeight), cardsLabel, StatusStyle());
                 return;
             }
 
             const float cardW = 20f;
             const float cardH = 30f;
             const float spacing = 18f; // LevelHUDPlayerSuper.cs: private const float SPACE = 18f;
+            const float cardY = RowY + (RowHeight - cardH) / 2f;
 
             bool superReady = meter.Cards >= SuperMeter.CardCount;
             Color savedColor = GUI.color;
@@ -476,7 +484,7 @@ namespace CupheadHallownest
                     {
                         GUI.color = new Color(0.25f, 0.22f, 0.20f, 0.50f);
                         float backWidth = cardFrames[5].width * (cardH / cardFrames[5].height);
-                        GUI.DrawTexture(new Rect(x + (cardW - backWidth) * 0.5f, RowY, backWidth, cardH), cardFrames[5]);
+                        GUI.DrawTexture(new Rect(x + (cardW - backWidth) * 0.5f, cardY, backWidth, cardH), cardFrames[5]);
                     }
 
                     if (fill <= 0f) continue;
@@ -489,7 +497,7 @@ namespace CupheadHallownest
 
                         GUI.color = Color.white;
                         GUI.DrawTextureWithTexCoords(
-                            new Rect(x + (cardW - faceWidth) * 0.5f, RowY + cardH - visibleH, faceWidth, visibleH),
+                            new Rect(x + (cardW - faceWidth) * 0.5f, cardY + cardH - visibleH, faceWidth, visibleH),
                             cardFrames[0], // hud_ch_card_flip_0001 (Face)
                             new Rect(0f, 1f - fill, 1f, fill)
                         );
@@ -516,7 +524,7 @@ namespace CupheadHallownest
                             // Maintain original sprite width centered in the card slot
                             float curW = spinTex.width * (cardH / (float)spinTex.height);
                             float curX = x + (cardW - curW) * 0.5f;
-                            GUI.DrawTexture(new Rect(curX, RowY, curW, cardH), spinTex);
+                            GUI.DrawTexture(new Rect(curX, cardY, curW, cardH), spinTex);
                         }
                     }
                 }
@@ -544,9 +552,10 @@ namespace CupheadHallownest
             if (hpTex == null) return;
 
             float x = HealthX;
-            float y = RowY - 1f;
-            float w = hpTex.width;
-            float h = hpTex.height;
+            float fit = Mathf.Min(78f / hpTex.width, RowHeight / hpTex.height);
+            float w = hpTex.width * fit;
+            float h = hpTex.height * fit;
+            float y = RowY + (RowHeight - h) * .5f;
 
             Matrix4x4 savedHpMatrix = GUI.matrix;
             Color savedHpColor = GUI.color;
@@ -578,12 +587,13 @@ namespace CupheadHallownest
                 GUI.matrix = savedHpMatrix;
             }
 
-            if (lastCapacity != hero.playerData.maxHealth)
+            if (capacityLabel == null || lastCapacity != hero.playerData.CurrentMaxHealth)
             {
-                lastCapacity = hero.playerData.maxHealth;
+                lastCapacity = hero.playerData.CurrentMaxHealth;
                 capacityLabel = "/ " + lastCapacity;
             }
-            GUI.Label(new Rect(x + w + 2f, y, 48f, h), capacityLabel, StatusStyle());
+            // Leave space for the source badge's full bounce.
+            GUI.Label(new Rect(HealthX + 122f, RowY, 42f, RowHeight), capacityLabel, StatusStyle());
         }
 
         private void DrawSoulStatus(HeroController hero, bool exclusive)
@@ -599,10 +609,10 @@ namespace CupheadHallownest
                 reserveLabel = soul.ReserveCapacity > 0 ? "Reserve   " + soul.Reserve + " / " + soul.ReserveCapacity : null;
             }
             float x = exclusive ? HealthX + 120f : HealthX;
-            float y = RowY + 38f;
+            const float y = StatusY;
             const float width = 216f;
-            GUI.Label(new Rect(x, y, width + 32f, 21f), soulLabel, StatusStyle());
-            DrawGauge(x, y + 21f, width, 10f, soul.Charge, soul.Capacity, soul.Limited);
+            GUI.Label(new Rect(x, y, width + 32f, 22f), soulLabel, StatusStyle());
+            DrawGauge(x, y + 22f, width, 10f, soul.Charge, soul.Capacity, soul.Limited);
             if (reserveLabel != null)
             {
                 DrawGauge(x, y + 35f, width, 6f, soul.Reserve, soul.ReserveCapacity, soul.Limited);
@@ -662,42 +672,49 @@ namespace CupheadHallownest
                         {
                             charmIcon = sprite.texture;
                             charmUV = new Rect(min.x, min.y, max.x - min.x, max.y - min.y);
-                            float scale = 38f / Mathf.Max(width, height);
-                            charmRect = new Rect(CharmX, RowY + (30f - height * scale) / 2f,
-                                width * scale, height * scale);
+                            charmRect = FitIcon(CharmX, width, height);
                         }
                     }
                 }
             }
             if (charmIcon != null) GUI.DrawTextureWithTexCoords(charmRect, charmIcon, charmUV);
-            else GUI.Label(new Rect(CharmX, RowY, 160f, 30f), charmLabel, StatusStyle());
+            GUI.Label(new Rect(CharmX + (charmIcon != null ? RowHeight + 6f : 0f), RowY, CharmLabelWidth, RowHeight),
+                charmLabel, StatusStyle());
         }
 
-        private GUIStyle StatusStyle() => statusStyle ??
-            (statusStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, fontSize = 16 });
+        private GUIStyle StatusStyle()
+        {
+            if (statusStyle == null)
+            {
+                statusStyle = new GUIStyle(GUI.skin.label)
+                {
+                    fontStyle = FontStyle.Bold, fontSize = 16, alignment = TextAnchor.MiddleLeft
+                };
+                statusStyle.normal.textColor = new Color(1f, .96f, .86f, 1f);
+            }
+            return statusStyle;
+        }
 
-        private void DrawOriginalWeaponIcon()
+        private static Rect FitIcon(float x, float width, float height)
+        {
+            float fit = RowHeight / Mathf.Max(width, height);
+            float w = width * fit, h = height * fit;
+            return new Rect(x + (RowHeight - w) * .5f, RowY + (RowHeight - h) * .5f, w, h);
+        }
+
+        private void DrawWeapon()
         {
             if (mod.Weapons == null) return;
-
-            Texture2D icon = GetWeaponIcon(mod.Weapons.CurrentWeapon);
-            if (icon == null) return;
-
-            const float size = 38f;
-            float width = size * icon.width / Mathf.Max(icon.width, icon.height);
-            float height = size * icon.height / Mathf.Max(icon.width, icon.height);
-
-            Color savedColor = GUI.color;
-            try
+            var weapon = mod.Weapons.CurrentWeapon;
+            if (lastWeapon != weapon)
             {
-                GUI.color = new Color(1f, 1f, 1f, 0.95f);
-                GUI.DrawTexture(new Rect(WeaponX + (size - width) * 0.5f, RowY + (30f - height) * 0.5f,
-                    width, height), icon);
+                lastWeapon = weapon;
+                weaponLabel = weapon == ModEntry.Weapon.TwistUp ? "Twist-Up" : weapon.ToString();
             }
-            finally
-            {
-                GUI.color = savedColor;
-            }
+            var icon = GetWeaponIcon(weapon);
+            if (icon != null) GUI.DrawTexture(FitIcon(WeaponX, icon.width, icon.height), icon);
+            float x = WeaponX + (icon != null ? RowHeight + 6f : 0f);
+            GUI.Label(new Rect(x, RowY, CardsX - x - 6f, RowHeight), weaponLabel, StatusStyle());
         }
 
         internal Texture2D GetWeaponIcon(ModEntry.Weapon weapon) =>
@@ -739,7 +756,8 @@ namespace CupheadHallownest
             try
             {
                 GUI.color = new Color(1f, 1f, 1f, alpha);
-                GUI.Label(new Rect((virtualWidth - 400f) / 2f, 720f - 110f, 400f, 30f), notificationText, notificationStyle);
+                GUI.Label(new Rect((virtualWidth - 400f) / 2f, Screen.height / uiScale - 110f, 400f, 30f),
+                    notificationText, notificationStyle);
             }
             finally
             {

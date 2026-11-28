@@ -125,6 +125,7 @@ namespace CupheadHallownest
             Run("HUD shows fractional meter and reflects EX and Super spending", HudMeter);
             Run("exclusive HUD replaces Geo and Soul and clips partial cards inside their slots", UpperLeftHud);
             Run("Soul and reserves fill proportionally and stay separate from the cards", SoulGauge);
+            Run("HUD labels align and remain on-screen in multiple aspect ratios", HudAlignment);
             Run("Invincibility body presentation ends independently of native protection", InvincibilityBodyPresentation);
             Run("visual feet retain the source pivot and recover an initially empty body collider", StableVisualAnchor);
             Run("exclusive HUD keeps native counters suppressed through transitions", HudTransitions);
@@ -1783,11 +1784,11 @@ namespace CupheadHallownest
                 PaintHud(hud);
                 Check(hud.HealthMask.forceRenderingOff && hud.SoulOrb.forceRenderingOff && hud.GeoCounter.forceRenderingOff,
                     "all three represented native counters are suppressed");
-                Check(GUI.TextureRects.Count(rect => rect.y < 90f && rect.x >= 0f && rect.x < 380f &&
+                Check(GUI.TextureRects.Count(rect => rect.y < 90f && rect.x >= 0f && rect.x < 460f &&
                     rect.y > 0f && rect.y + rect.height <= 90f) == 9, "HP, icon, five slots and two full cards share the upper-left row");
                 var partial = GUI.CroppedTextures.Single();
                 Near(partial.Draw.height, 7.5f, "one quarter of the third card");
-                Near(partial.Draw.y + partial.Draw.height, 82f, "partial card remains inside the slot");
+                Near(partial.Draw.y + partial.Draw.height, 83f, "partial card remains inside the slot");
                 Near(partial.UV.y, .75f, "top of the rising card is the visible portion");
                 PaintHud(hud);
                 Near(GUI.CroppedTextures.Single().Draw.height, partial.Draw.height, "repaint count cannot change card fill");
@@ -1808,17 +1809,63 @@ namespace CupheadHallownest
             data.MPReserve = 11;
             data.MPReserveMax = 33;
             PaintHud(hud);
-            Near(GUI.TextureRects.Single(r => r.y == 112f && r.width < 214f).width, 214f * 49f / 99f,
+            Near(GUI.TextureRects.Single(r => r.y == 117f && r.width < 214f).width, 214f * 49f / 99f,
                 "primary fill matches current Soul");
-            Near(GUI.TextureRects.Single(r => r.y == 126f && r.width < 214f).width, 214f / 3f,
+            Near(GUI.TextureRects.Single(r => r.y == 130f && r.width < 214f).width, 214f / 3f,
                 "reserve fill uses its own capacity");
             string before = GUI.Labels.Single(label => label.StartsWith("Super "));
             data.MPCharge = 0;
             data.soulLimited = true;
             PaintHud(hud);
-            Check(GUI.TextureRects.All(r => r.y != 112f || r.width == 214f), "empty Soul leaves only the track");
+            Check(GUI.TextureRects.All(r => r.y != 117f || r.width == 214f), "empty Soul leaves only the track");
             Check(GUI.Labels.Contains(before) && GUI.Labels.Contains("SOUL   0 / 99  ·  Limited"),
                 "restrictions and charge do not change Super progress");
+        }
+
+        private static void HudAlignment()
+        {
+            var hud = new HudScene(soulAvailable: true);
+            var data = hud.Mod.Hero.playerData;
+            data.geo = 12345;
+            data.MPReserveMax = 33;
+            data.healthBlue = 2;
+            hud.Mod.Meter.Set(45f);
+            hud.Mod.UI.ShowNotification("Equipment changed");
+            try
+            {
+                foreach (var (width, height) in new[] { (800, 600), (1280, 720), (2560, 1080), (640, 960) })
+                {
+                    Screen.width = width;
+                    Screen.height = height;
+                    PaintHud(hud);
+                    var hp = GUI.LabelLayouts.Single(item => item.Text.StartsWith("HP ")).Bounds;
+                    var weapon = GUI.LabelLayouts.Single(item => item.Text == "Peashooter").Bounds;
+                    var cards = GUI.LabelLayouts.Single(item => item.Text == "Super 2/5  +25%").Bounds;
+                    var charm = GUI.LabelLayouts.Single(item => item.Text == "Smoke Bomb").Bounds;
+                    Check(hp.y == weapon.y && weapon.y == cards.y && cards.y == charm.y &&
+                        hp.x + hp.width < weapon.x && weapon.x + weapon.width < cards.x &&
+                        cards.x + cards.width < charm.x, "top-row labels share a baseline and have distinct slots");
+                    var geo = GUI.LabelLayouts.Single(item => item.Text == "Geo 12345").Bounds;
+                    var soul = GUI.LabelLayouts.Single(item => item.Text.StartsWith("SOUL")).Bounds;
+                    var reserve = GUI.LabelLayouts.Single(item => item.Text.StartsWith("Reserve")).Bounds;
+                    var special = GUI.LabelLayouts.Single(item => item.Text.StartsWith("Lifeblood")).Bounds;
+                    Check(geo.y == soul.y && geo.x + geo.width <= soul.x &&
+                        special.y >= reserve.y + reserve.height, "counters and special status do not overlap");
+                    foreach (var item in GUI.LabelLayouts)
+                        Check(item.Bounds.x >= 0f && item.Bounds.y >= 0f &&
+                            (item.Bounds.x + item.Bounds.width) * item.Scale.x <= width + .01f &&
+                            (item.Bounds.y + item.Bounds.height) * item.Scale.y <= height + .01f,
+                            item.Text + " stays inside the viewport at " + width + "×" + height);
+                    var notification = GUI.LabelLayouts.Single(item => item.Text == "Equipment changed");
+                    Near(height / notification.Scale.y - notification.Bounds.y, 110f,
+                        "notification keeps its bottom margin");
+                }
+            }
+            finally
+            {
+                Screen.width = 1280;
+                Screen.height = 720;
+            }
         }
 
         private static void InvincibilityBodyPresentation()
@@ -1973,6 +2020,7 @@ namespace CupheadHallownest
         private static void PaintHud(HudScene hud)
         {
             GUI.Labels.Clear();
+            GUI.LabelLayouts.Clear();
             GUI.TextureRects.Clear();
             GUI.CroppedTextures.Clear();
             typeof(UIManager).GetMethod("OnGUI", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(hud.Mod.UI, null);
