@@ -188,15 +188,17 @@ namespace CupheadHallownest
             }
             catch { }
 
-            // SUPER II: INVINCIBLE BODY
-            try
+            // Cuphead track of anim_super_invincible_start (335), through EndPlayerAnimation at frame 32.
+            var invincibleNames = new[] { "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008",
+                "0009", "0010", "0011", "0012_flash", "0013", "0014_flash", "0015a", "0015b", "0015c",
+                "0015d", "0015e", "0016", "0017", "0018" };
+            var invincibleFrames = Array.ConvertAll(invincibleNames, name => atlas.TryExact("ch_superIII_" + name));
+            if (Array.TrueForAll(invincibleFrames, sprite => sprite != null))
             {
-                var invSeq = atlas.Sequence("player_ch_superII_bodyfloat");
-                var invTimes = new float[invSeq.Length];
-                for (int i = 0; i < invTimes.Length; i++) invTimes[i] = i / 24f;
-                clips.Add("super_invincible", new Clip(invSeq, invTimes, invSeq.Length / 24f, true));
+                var times = new float[invincibleFrames.Length];
+                for (int i = 0; i < times.Length; i++) times[i] = (i < 19 ? i : i + 10) / 24f;
+                clips.Add("super_invincible", new Clip(invincibleFrames, times, 32f / 24f, false));
             }
-            catch { }
 
             // SUPER III: GHOST
             try

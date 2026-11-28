@@ -80,10 +80,17 @@ namespace CupheadHallownest
                     var sprite = list[i];
                     if (sprite == null || sprite.texture == null) continue;
                     string name = sprite.name.Replace("(Clone)", "");
-                    if (!sprites.ContainsKey(name)) sprites.Add(name, sprite);
+                    if (!sprites.TryGetValue(name, out Sprite previous))
+                        sprites.Add(name, sprite);
+                    else if (name.StartsWith("cuphead_super_beam_", StringComparison.Ordinal) &&
+                             IsBeamBodyPpu(sprite.pixelsPerUnit) && !IsBeamBodyPpu(previous.pixelsPerUnit))
+                        sprites[name] = sprite;
                 }
             }
         }
+
+        // The atlas contains a second, wider sprite track with the same beam frame names.
+        private static bool IsBeamBodyPpu(float ppu) => Math.Abs(ppu - 0.9142857f) < .00001f;
 
         internal Sprite TryExact(string name) => sprites.TryGetValue(name, out Sprite frame) ? frame : null;
 

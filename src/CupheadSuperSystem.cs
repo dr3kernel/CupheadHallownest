@@ -113,14 +113,15 @@ namespace CupheadHallownest
                         break;
                     case SuperType.SuperII_Invincibility:
                         CupheadAudioSystem.PlaySuper(0, "sfx_player_super_invincibility");
-                        superVisual?.PlayCustomState("super_invincible", true);
+                        if (mod.Animations.HasClip("super_invincible"))
+                            superVisual?.PlayCustomState("super_invincible", false);
                         break;
                     case SuperType.SuperIII_GiantGhost:
                         CupheadAudioSystem.PlaySuper(0, "sfx_player_super_ghost_base");
                         CupheadAudioSystem.PlaySuper(1, "sfx_player_super_ghost_voice_01");
                         ghostPosition = hero.transform.position;
                         superVisual = null;
-                        mod.Effects.BeginGhost(ghostPosition);
+                        mod.Effects.BeginGhost(ghostPosition, mod.Visual?.PixelScale ?? mod.VisualScale);
                         break;
                 }
 #if ATHENA_VERIFICATION
@@ -189,7 +190,7 @@ namespace CupheadHallownest
                         if (elapsed >= BallisticRules.InvincibilityDuration) CancelSuper("completed");
                         else if (elapsed >= BallisticRules.InvincibilityFxDuration && superVisual != null)
                         {
-                            superVisual.RestoreDefaultState();
+                            if (superVisual.HasCustomState) superVisual.RestoreDefaultState();
                             superVisual = null;
                         }
                         break;
@@ -307,7 +308,7 @@ namespace CupheadHallownest
             isExecutingSuper = false;
             CupheadAudioSystem.StopSuper();
             mod?.Effects?.EndGhost();
-            superVisual?.RestoreDefaultState();
+            if (superVisual?.HasCustomState == true) superVisual.RestoreDefaultState();
             superVisual = null;
             pulseHits.Clear();
 #if ATHENA_VERIFICATION

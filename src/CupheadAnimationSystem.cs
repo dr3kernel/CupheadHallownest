@@ -53,8 +53,8 @@ namespace CupheadHallownest
 #if ATHENA_VERIFICATION
         internal bool IsCupheadDisplayed => replacement != null && replacement.enabled && replacement.sprite != null &&
                                             replacement.gameObject.activeInHierarchy && original != null && original.forceRenderingOff;
-        internal bool HasCustomState => customStateActive;
 #endif
+        internal bool HasCustomState => customStateActive;
 
         internal CupheadAnimationSystem(HeroController h, ModEntry m)
         {
@@ -372,6 +372,9 @@ namespace CupheadHallownest
                 if (loop) elapsed = Mathf.Repeat(elapsed, clip.Duration);
                 else elapsed = Mathf.Min(elapsed, clip.Duration);
             }
+
+            if (customStateActive && customStateName == "super_invincible" && elapsed >= clip.Duration)
+                RestoreDefaultState();
 
             if (customStateActive)
             {

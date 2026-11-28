@@ -34,6 +34,7 @@ namespace CupheadHallownest
         private const float HealthX = 48f;
         private const float WeaponX = 216f;
         private const float CardsX = 268f;
+        private const float CharmX = 452f;
 
         private int lastHealth = 3;
         private float healthChangeTime = -100f;
@@ -47,6 +48,7 @@ namespace CupheadHallownest
         private int lastCards = -1;
         private int lastCardProgress = -1;
         private string soulLabel;
+        private string reserveLabel;
         private int lastGeo = -1;
         private string geoLabel;
         private CupheadCharm? lastCharm;
@@ -422,7 +424,7 @@ namespace CupheadHallownest
                     (status.BoundShell ? "  Shell bound" : "");
             }
             if (!string.IsNullOrEmpty(specialHealthLabel))
-                GUI.Label(new Rect(HealthX, RowY + 68f, 360f, 27f), specialHealthLabel, StatusStyle());
+                GUI.Label(new Rect(HealthX, RowY + 88f, 560f, 24f), specialHealthLabel, StatusStyle());
         }
 
         private void TrackHealth(HeroController hero)
@@ -591,11 +593,36 @@ namespace CupheadHallownest
             if (soulLabel == null || !lastSoul.Equals(soul))
             {
                 lastSoul = soul;
-                soulLabel = "SOUL " + soul.Charge + "/" + soul.Capacity;
-                if (soul.ReserveCapacity > 0) soulLabel += "  Reserve " + soul.Reserve + "/" + soul.ReserveCapacity;
-                if (soul.Limited) soulLabel += "  Limited";
+                soulLabel = "SOUL   " + soul.Charge + " / " + soul.Capacity + (soul.Limited ? "  ·  Limited" : "");
+                reserveLabel = soul.ReserveCapacity > 0 ? "Reserve   " + soul.Reserve + " / " + soul.ReserveCapacity : null;
             }
-            GUI.Label(new Rect(exclusive ? HealthX + 120f : HealthX, RowY + 42f, 340f, 27f), soulLabel, StatusStyle());
+            float x = exclusive ? HealthX + 120f : HealthX;
+            float y = RowY + 38f;
+            const float width = 216f;
+            GUI.Label(new Rect(x, y, width + 32f, 21f), soulLabel, StatusStyle());
+            DrawGauge(x, y + 21f, width, 10f, soul.Charge, soul.Capacity, soul.Limited);
+            if (reserveLabel != null)
+            {
+                DrawGauge(x, y + 35f, width, 6f, soul.Reserve, soul.ReserveCapacity, soul.Limited);
+                GUI.Label(new Rect(x + width + 12f, y + 28f, 170f, 20f), reserveLabel, StatusStyle());
+            }
+        }
+
+        private static void DrawGauge(float x, float y, float width, float height, int value, int capacity, bool limited)
+        {
+            Color previous = GUI.color;
+            try
+            {
+                GUI.color = new Color(.94f, .85f, .66f, 1f);
+                GUI.DrawTexture(new Rect(x, y, width, height), Texture2D.whiteTexture);
+                GUI.color = new Color(.15f, .13f, .14f, 1f);
+                GUI.DrawTexture(new Rect(x + 1f, y + 1f, width - 2f, height - 2f), Texture2D.whiteTexture);
+                float fill = capacity > 0 ? Mathf.Clamp01((float)value / capacity) : 0f;
+                if (fill <= 0f) return;
+                GUI.color = limited ? new Color(.80f, .46f, .31f, 1f) : new Color(.39f, .76f, .72f, 1f);
+                GUI.DrawTexture(new Rect(x + 1f, y + 1f, (width - 2f) * fill, height - 2f), Texture2D.whiteTexture);
+            }
+            finally { GUI.color = previous; }
         }
 
         private void DrawCharm()
@@ -634,14 +661,14 @@ namespace CupheadHallownest
                             charmIcon = sprite.texture;
                             charmUV = new Rect(min.x, min.y, max.x - min.x, max.y - min.y);
                             float scale = 38f / Mathf.Max(width, height);
-                            charmRect = new Rect(CardsX + 104f, RowY + (30f - height * scale) / 2f,
+                            charmRect = new Rect(CharmX, RowY + (30f - height * scale) / 2f,
                                 width * scale, height * scale);
                         }
                     }
                 }
             }
             if (charmIcon != null) GUI.DrawTextureWithTexCoords(charmRect, charmIcon, charmUV);
-            else GUI.Label(new Rect(CardsX + 104f, RowY, 160f, 30f), charmLabel, StatusStyle());
+            else GUI.Label(new Rect(CharmX, RowY, 160f, 30f), charmLabel, StatusStyle());
         }
 
         private GUIStyle StatusStyle() => statusStyle ??

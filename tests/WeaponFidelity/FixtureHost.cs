@@ -268,7 +268,8 @@ namespace CupheadHallownest
         {
             if (!clips.TryGetValue(key, out Clip result))
             {
-                float duration = key == "parry_axe" || key == "parry" ? ParryArt.ActionDuration(ParryArt.PoseFrames) :
+                float duration = key == "super_invincible" ? 32f / 24f :
+                    key == "parry_axe" || key == "parry" ? ParryArt.ActionDuration(ParryArt.PoseFrames) :
                     key.StartsWith("shoot_", StringComparison.Ordinal) ? .125f : .3333f;
                 result = new Clip(key, duration);
                 clips.Add(key, result);
@@ -281,13 +282,14 @@ namespace CupheadHallownest
     {
         internal Sprite TryExact(string name) => null;
         private static readonly Sprite[] Frames = { new Sprite() };
+        internal Sprite[] ProjectileFrames = { new Sprite { pixelsPerUnit = 2f } };
         internal bool HasWeapon(string name) => true;
         internal Sprite[] MuzzleFlash(string name) => Frames;
         internal Action OnProjectile;
         internal Sprite[] Projectile(string name, bool ex)
         {
             OnProjectile?.Invoke();
-            return Frames;
+            return ProjectileFrames;
         }
         internal Sprite[] ImpactEffect(string name, bool ex = false) => Frames;
         internal float ScaleSequenceWidth(Sprite[] frames, float width) => width;
@@ -299,7 +301,7 @@ namespace CupheadHallownest
         internal bool GhostActive { get; private set; }
         internal Vector2 GhostPoint { get; private set; }
         internal void Spawn(Vector3 point, Sprite[] frames, float angle, float extent, bool impact) { }
-        internal void BeginGhost(Vector2 point) { GhostActive = true; GhostPoint = point; }
+        internal void BeginGhost(Vector2 point, float pixelScale) { GhostActive = true; GhostPoint = point; }
         internal void UpdateGhost(Vector2 point, float elapsed, float horizontal) { GhostPoint = point; }
         internal void EndGhost() { GhostActive = false; }
         internal void GroundDash(Vector3 feet) { }

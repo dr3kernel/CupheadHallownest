@@ -11,6 +11,7 @@ namespace CupheadHallownest
         private readonly VisualFXPool pool;
         private readonly Sprite[] slap, axe, auraA, auraB, jumpDust, dashDust, ghost;
         private readonly SpriteRenderer ghostRenderer;
+        private float ghostPixelScale;
 
         internal CupheadEffectsSystem(OriginalAtlas atlas, VisualFXPool pool)
         {
@@ -24,7 +25,8 @@ namespace CupheadHallownest
             MissingParryAssets = string.Join(", ", missing);
             jumpDust = atlas.TrySequence("player_jump_dust");
             dashDust = atlas.TrySequence("player_dash_dust");
-            ghost = atlas.TrySequence("ch_superIII") ?? atlas.TrySequence("cuphead_ghost");
+            // Slow lariat track of anim_super_ghost_spin_slow (333).
+            ghost = atlas.ReadParryFrames("player_ch_superII_ghost_lariat_", 16, missing);
             if (ghost == null) return;
 
             var go = new GameObject("CH_OriginGhost");
@@ -32,7 +34,6 @@ namespace CupheadHallownest
             ghostRenderer = go.AddComponent<SpriteRenderer>();
             ghostRenderer.sortingLayerName = "Actors";
             ghostRenderer.sortingOrder = 8;
-            go.transform.localScale = Vector3.one * atlas.ScaleSequence(ghost, 1.5f);
             go.SetActive(false);
         }
 
@@ -86,9 +87,10 @@ namespace CupheadHallownest
             Spawn(point, dashDust, 0f, ScaleSystem.MuzzleFlashWorldSize, false, false, "dash");
         }
 
-        internal void BeginGhost(Vector2 point)
+        internal void BeginGhost(Vector2 point, float pixelScale)
         {
             if (ghostRenderer == null) return;
+            ghostPixelScale = pixelScale;
             UpdateGhost(point, 0f, 0f);
             ghostRenderer.gameObject.SetActive(true);
         }
@@ -97,7 +99,13 @@ namespace CupheadHallownest
         {
             if (ghostRenderer == null) return;
             ghostRenderer.transform.position = new Vector3(point.x, point.y, 0f);
-            ghostRenderer.sprite = ghost[(int)(age * 24f) % ghost.Length];
+            var frame = ghost[(int)(age * 24f) % ghost.Length];
+            if (ghostRenderer.sprite != frame)
+            {
+                ghostRenderer.sprite = frame;
+                ghostRenderer.transform.localScale = Vector3.one *
+                    ScaleSystem.SpriteScale(ghostPixelScale, frame.pixelsPerUnit, 1f);
+            }
             if (horizontal != 0f) ghostRenderer.flipX = horizontal < 0f;
         }
 

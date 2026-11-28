@@ -115,6 +115,8 @@ namespace CupheadHallownest
             Run("missing and corrupt HUD assets fall back to numeric counters", HudFallback);
             Run("HUD shows fractional meter and reflects EX and Super spending", HudMeter);
             Run("exclusive HUD replaces Geo and Soul and clips partial cards inside their slots", UpperLeftHud);
+            Run("Soul and reserves fill proportionally and stay separate from the cards", SoulGauge);
+            Run("Invincibility body presentation ends independently of native protection", InvincibilityBodyPresentation);
             Run("visual feet retain the source pivot and recover an initially empty body collider", StableVisualAnchor);
             Run("exclusive HUD keeps native counters suppressed through transitions", HudTransitions);
             Run("exclusive HUD restores native counters after a repaint failure", HudRepaintFailure);
@@ -136,7 +138,7 @@ namespace CupheadHallownest
             Run("reentrant P. Turret Parry stops body hits and cannot emit another pellet", TurretReentrantParry);
             Run("grounded consecutive shots actively cycle finger firing animation and restart recoil frames on cadence", GroundedConsecutiveShootingFingerCycle);
             Run("landing from high fall immediately breaks sphere into hard land without delay", LandingFromHighFallBreaksSphereImmediately);
-            Run("all nine weapons and EX projectiles render at authentic 1:1 pixel scale matching Cuphead body", AllWeaponsProjectilesRenderAtAuthenticPixelScale);
+            Run("all nine weapons and EX compensate runtime PPU without changing their authored scale", AllWeaponsProjectilesRenderAtAuthenticPixelScale);
             Run("spawn intro waits for scene and bench control and plays once", SaveLoadIntroWaitsForNativeControl);
             Run("bench recovery shares hard land timing and holds input through its last frame", BenchExitIdle);
             Run("movement, jump, dash and real emission cancel the spawn intro", SpawnIntroInterruptions);
@@ -1603,8 +1605,8 @@ namespace CupheadHallownest
                 PaintHud(hud);
                 Check(hud.HealthMask.forceRenderingOff && hud.SoulOrb.forceRenderingOff && hud.GeoCounter.forceRenderingOff,
                     "all three represented native counters are suppressed");
-                Check(GUI.TextureRects.Count == 9 && GUI.TextureRects.All(rect => rect.x >= 0f && rect.x < 380f &&
-                    rect.y > 0f && rect.y + rect.height <= 90f), "HP, icon, five slots and two full cards share the upper-left row");
+                Check(GUI.TextureRects.Count(rect => rect.y < 90f && rect.x >= 0f && rect.x < 380f &&
+                    rect.y > 0f && rect.y + rect.height <= 90f) == 9, "HP, icon, five slots and two full cards share the upper-left row");
                 var partial = GUI.CroppedTextures.Single();
                 Near(partial.Draw.height, 7.5f, "one quarter of the third card");
                 Near(partial.Draw.y + partial.Draw.height, 82f, "partial card remains inside the slot");
@@ -1618,6 +1620,42 @@ namespace CupheadHallownest
                 hud.Mod.UI.ReleaseAssets();
             }
             finally { directory.Delete(recursive: true); }
+        }
+
+        private static void SoulGauge()
+        {
+            var hud = new HudScene(soulAvailable: true);
+            var data = hud.Mod.Hero.playerData;
+            data.MPCharge = 49;
+            data.MPReserve = 11;
+            data.MPReserveMax = 33;
+            PaintHud(hud);
+            Near(GUI.TextureRects.Single(r => r.y == 112f && r.width < 214f).width, 214f * 49f / 99f,
+                "primary fill matches current Soul");
+            Near(GUI.TextureRects.Single(r => r.y == 126f && r.width < 214f).width, 214f / 3f,
+                "reserve fill uses its own capacity");
+            string before = GUI.Labels.Single(label => label.StartsWith("Super "));
+            data.MPCharge = 0;
+            data.soulLimited = true;
+            PaintHud(hud);
+            Check(GUI.TextureRects.All(r => r.y != 112f || r.width == 214f), "empty Soul leaves only the track");
+            Check(GUI.Labels.Contains(before) && GUI.Labels.Contains("SOUL   0 / 99  ·  Limited"),
+                "restrictions and charge do not change Super progress");
+        }
+
+        private static void InvincibilityBodyPresentation()
+        {
+            var m = Fixture();
+            m.Super.SelectSuper(CupheadSuperSystem.SuperType.SuperII_Invincibility);
+            m.Meter.Set(100f);
+            Check(m.Super.TriggerSuper() && StateIs(m, "super_invincible"), "Invincibility starts its own body clip");
+            Time.deltaTime = 1f;
+            m.Visual.Tick();
+            Check(StateIs(m, "super_invincible"), "body presentation still owns the pose before frame 32");
+            Time.deltaTime = .34f;
+            m.Visual.Tick();
+            Check(StateIs(m, "idle") && m.Super.IsInvincible && m.Super.BlocksWeaponEmission,
+                "ending the visual intro preserves the approved combat protection and emission gate");
         }
 
         private static void StableVisualAnchor()
@@ -1663,7 +1701,7 @@ namespace CupheadHallownest
                 hero.controlReqlinquished = true;
                 hero.acceptingInput = false;
                 PaintHud(hud);
-                Check(GUI.Labels.Contains("/ 5") && GUI.Labels.Contains("SOUL 42/99  Reserve 8/33"),
+                Check(GUI.Labels.Contains("/ 5") && GUI.Labels.Contains("SOUL   42 / 99") && GUI.Labels.Contains("Reserve   8 / 33"),
                     "input locks do not erase HP, cards or Soul");
                 hero.playerData.soulLimited = true;
                 PaintHud(hud);
@@ -2241,6 +2279,17 @@ namespace CupheadHallownest
         {
             string[] weapons = { "Peashooter", "Spread", "Chaser", "Lobber", "Roundabout", "Crackshot", "Converge", "TwistUp" };
             var rendField = typeof(CupheadBullet).GetField("renderer", BindingFlags.Instance | BindingFlags.NonPublic);
+            var animated = Fixture();
+            animated.Atlas.ProjectileFrames = new[] { new Sprite { pixelsPerUnit = 1f }, new Sprite { pixelsPerUnit = 2f } };
+            animated.Weapons.TryShoot(animated.Hero);
+            var animatedBullet = animated.Pool.Active.Single();
+            var animate = typeof(CupheadBullet).GetMethod("Animate", BindingFlags.Instance | BindingFlags.NonPublic);
+            var animatedRenderer = (SpriteRenderer)rendField.GetValue(animatedBullet);
+            Near(animatedRenderer.transform.localScale.x, animated.Visual.PixelScale, "source PPU keeps the original local scale");
+            Time.time = .05f;
+            animate.Invoke(animatedBullet, null);
+            Near(animatedRenderer.transform.localScale.x / animatedRenderer.sprite.pixelsPerUnit,
+                animated.Visual.PixelScale, "reimported animation frame keeps the same scale per source pixel");
 
             foreach (var weapon in weapons)
             {
@@ -2250,7 +2299,7 @@ namespace CupheadHallownest
                 var bullet = m.Pool.Active.Last();
                 var rend = (SpriteRenderer)rendField.GetValue(bullet);
                 Check(rend != null, $"bullet sprite renderer must exist for {weapon}");
-                float expectedScale = m.Visual.PixelScale;
+                float expectedScale = m.Visual.PixelScale * rend.sprite.pixelsPerUnit;
                 float actualScale = rend.transform.localScale.x;
                 Check(Mathf.Abs(actualScale - expectedScale) < 0.0001f,
                     $"{weapon} bullet localScale.x must match 1:1 PixelScale {expectedScale:F6} (was {actualScale:F6})");
@@ -2262,6 +2311,7 @@ namespace CupheadHallownest
                 Check(exBullet != null, $"spawned {weapon} EX bullet must exist");
                 var exRend = (SpriteRenderer)rendField.GetValue(exBullet);
                 Check(exRend != null, $"ex bullet renderer must exist for {weapon}");
+                expectedScale = m.Visual.PixelScale * exRend.sprite.pixelsPerUnit;
                 float actualExScale = exRend.transform.localScale.x;
                 Check(Mathf.Abs(actualExScale - expectedScale) < 0.0001f,
                     $"{weapon} EX bullet localScale.x must match 1:1 PixelScale {expectedScale:F6} (was {actualExScale:F6})");
@@ -2277,7 +2327,7 @@ namespace CupheadHallownest
                 var bullet = m.Pool.Active.Last();
                 var rend = (SpriteRenderer)rendField.GetValue(bullet);
                 Check(rend != null, "charge bullet renderer must exist");
-                float expectedScale = m.Visual.PixelScale;
+                float expectedScale = m.Visual.PixelScale * rend.sprite.pixelsPerUnit;
                 float actualScale = rend.transform.localScale.x;
                 Check(Mathf.Abs(actualScale - expectedScale) < 0.0001f,
                     $"Charge bullet localScale.x must match 1:1 PixelScale {expectedScale:F6} (was {actualScale:F6})");
@@ -2288,6 +2338,7 @@ namespace CupheadHallownest
                 Check(exBullet != null, "spawned charge EX bullet must exist");
                 var exRend = (SpriteRenderer)rendField.GetValue(exBullet);
                 Check(exRend != null, "charge ex bullet renderer must exist");
+                expectedScale = m.Visual.PixelScale * exRend.sprite.pixelsPerUnit;
                 float actualExScale = exRend.transform.localScale.x;
                 Check(Mathf.Abs(actualExScale - expectedScale) < 0.0001f,
                     $"Charge EX bullet localScale.x must match 1:1 PixelScale {expectedScale:F6} (was {actualExScale:F6})");

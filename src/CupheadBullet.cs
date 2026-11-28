@@ -69,7 +69,7 @@ namespace CupheadHallownest
         private bool altered;
         private int pierceCount = 1;
         private float radius;
-        private float artScale;
+        private float projectilePixelScale;
         private Vector3 previousPosition;
         private float lastFixedTime;
         private AttackContact contact;
@@ -168,23 +168,8 @@ namespace CupheadHallownest
                 : ((wName == "Spread" || wName == "Chaser") ? 0.28f :
                    wName == "ChargeFull" ? 0.50f : BallisticRules.PeashooterRadius);
 
-            float pixelScale = mod.Visual?.PixelScale ?? mod.VisualScale;
-            float size = ex
-                ? (wName == "Peashooter" ? MuzzleRules.PeashooterExWidthPixels * pixelScale :
-                  (wName == "Spread" || wName == "Chaser") ? 0.85f :
-                  wName == "ChargeFull" ? BallisticRules.ChargeExExtent : wName == "Lobber" ? 1.40f :
-                  wName == "Converge" ? 3.00f : 1.50f)
-                : (wName == "Peashooter" ? MuzzleRules.PeashooterWidthPixels * pixelScale :
-                  wName == "Spread" ? 0.50f :
-                  wName == "Chaser" ? 0.45f :
-                  wName == "Roundabout" ? 0.65f :
-                  wName == "Lobber" ? 0.60f :
-                  wName == "ChargeFull" ? 1.35f :
-                  wName == "Crackshot" ? 1.10f :
-                  wName == "Converge" ? 1.25f :
-                  wName == "TwistUp" ? 0.70f : 0.55f);
-
-            SetAnimation(wName, size);
+            projectilePixelScale = mod.Visual?.PixelScale ?? mod.VisualScale;
+            SetAnimation(wName);
             if (!IsCurrent(projectileId)) return;
             if (renderer != null)
             {
@@ -205,7 +190,7 @@ namespace CupheadHallownest
             mod.TraceProjectile(projectileId, "spawn", wName, ex, renderer, pos, direction, damage, radius, speed, remaining);
             if (!IsCurrent(projectileId)) return;
 #if ATHENA_VERIFICATION
-            AthenaProbe.ObserveProjectile("spawn", contact.ProjectileId, weaponName, isEX, damage, radius, size, remaining,
+            AthenaProbe.ObserveProjectile("spawn", contact.ProjectileId, weaponName, isEX, damage, radius, SpriteExtent(), remaining,
                 pos, direction, renderer, speed);
 #endif
         }
@@ -633,7 +618,7 @@ namespace CupheadHallownest
 
         private float animationStart;
 
-        private void SetAnimation(string key, float size)
+        private void SetAnimation(string key)
         {
             int projectileId = ProjectileId;
             var animation = mod.Atlas.Projectile(key, isEX && key != "CrackshotHoming");
@@ -650,9 +635,6 @@ namespace CupheadHallownest
             frames = animation;
             animationStart = Time.time;
             if (renderer == null) return;
-            float pixelScale = mod.Visual?.PixelScale ?? mod.VisualScale;
-            artScale = pixelScale;
-            renderer.transform.localScale = Vector3.one * artScale;
             SetFrame(frames[0]);
         }
 
@@ -672,7 +654,7 @@ namespace CupheadHallownest
                     if (contact.OriginalMilliDamage > 0)
                         contact.OriginalMilliDamage = WeaponProfiles.ToMilliDamage(WeaponProfiles.RoundaboutReturnOriginalDamage);
                     pierceCount = 5;
-                    SetAnimation("RoundaboutReturn", 0.65f);
+                    SetAnimation("RoundaboutReturn");
                     if (!IsCurrent(projectileId)) return;
                 }
                 impacts.Clear();
@@ -692,15 +674,14 @@ namespace CupheadHallownest
                 damage = BallisticRules.CrackshotCometDamage;
                 if (contact.OriginalMilliDamage > 0)
                     contact.OriginalMilliDamage = WeaponProfiles.ToMilliDamage(WeaponProfiles.CrackshotCometOriginalDamage);
-                SetAnimation(weaponName, 0.70f);
+                SetAnimation(weaponName);
                 if (!IsCurrent(projectileId)) return;
             }
             contact.ProjectileWeapon = weaponName;
             mod.TraceProjectile(contact.ProjectileId, "second-stage", weaponName, isEX, renderer, transform.position, direction, damage, radius, speed, remaining);
 #if ATHENA_VERIFICATION
-            float stageExtent = weaponName == "CrackshotHoming" ? 0.70f : isEX ? 1.50f : 0.65f;
             AthenaProbe.ObserveProjectile("second-stage", contact.ProjectileId, weaponName, isEX, damage, radius,
-                stageExtent, remaining, transform.position, direction, renderer, speed);
+                SpriteExtent(), remaining, transform.position, direction, renderer, speed);
 #endif
         }
 
@@ -994,7 +975,21 @@ namespace CupheadHallownest
         private void SetFrame(Sprite frame)
         {
             renderer.sprite = frame;
+            if (frame != null)
+            {
+                float scale = ScaleSystem.SpriteScale(projectilePixelScale, frame.pixelsPerUnit, WeaponProfiles.ProjectileSourcePpu);
+                if (renderer.transform.localScale.x != scale) renderer.transform.localScale = Vector3.one * scale;
+            }
         }
+
+#if ATHENA_VERIFICATION
+        private float SpriteExtent()
+        {
+            if (renderer == null || renderer.sprite == null) return 0f;
+            var size = renderer.sprite.bounds.size;
+            return Mathf.Max(size.x, size.y) * renderer.transform.localScale.x;
+        }
+#endif
 
         private void MoveToContact(RaycastHit2D hit)
         {

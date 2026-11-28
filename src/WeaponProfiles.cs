@@ -55,6 +55,7 @@ namespace CupheadHallownest
 
     internal static class WeaponProfiles
     {
+        internal const float ProjectileSourcePpu = 1f;
         internal static int ToMilliDamage(float damage) => (int)Math.Round(damage * 1000f);
         // Cuphead 1.3.4 references: parameter JSON, projectile asset map and the AGY handoff.
         internal const float SpreadExRangePixels = 100f;
