@@ -22,9 +22,6 @@ namespace CupheadHallownest
             }
         }
 
-        internal static bool Crouches(bool grounded, bool down, bool moving, bool locked) =>
-            grounded && down && !moving && !locked;
-
         internal static Pose Resolve(float x, float y, bool grounded, bool moving, bool crouching, bool locked)
         {
             if (crouching) return new Pose("duck_shooting_fire", 102f, 24f);

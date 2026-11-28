@@ -4,7 +4,7 @@ using System.Globalization;
 namespace CupheadHallownest
 {
     internal enum ParryGeometryProfile { OriginWithProgression, Compatibility, Original }
-    internal enum ParryTargetKind { None, Marked, Turret, Whetstone, NativeHealth, NativeShroom, NativeHazard }
+    internal enum ParryTargetKind { None, Marked, MarkedProjectile, Turret, Whetstone, NativeHealth, NativeShroom, NativeHazard }
     internal enum ParryAuraVariant { Disabled, A, B, Composite }
 
     internal static class ParryGeometry
@@ -14,9 +14,25 @@ namespace CupheadHallownest
 
         internal static bool UsesVisualSpace(ParryGeometryProfile profile, ParryTargetKind target)
         {
-            if (profile == ParryGeometryProfile.Original) return true;
-            return profile == ParryGeometryProfile.OriginWithProgression &&
-                   (target == ParryTargetKind.Marked || target == ParryTargetKind.Turret || target == ParryTargetKind.Whetstone);
+            return profile == ParryGeometryProfile.Original || !IsProgressionPogo(target);
+        }
+
+        internal static bool IsProgressionPogo(ParryTargetKind target) =>
+            target == ParryTargetKind.NativeHealth || target == ParryTargetKind.NativeHazard ||
+            target == ParryTargetKind.NativeShroom;
+
+        internal static float RewardMultiplier(ParryTargetKind target) =>
+            target == ParryTargetKind.MarkedProjectile ? 1f : target == ParryTargetKind.Turret ? .1f : 0f;
+
+        internal static ParryTargetKind Classify(bool marked, bool projectile, bool mushroom, bool spike, bool enemy,
+                                                  bool invincible, bool hasWhetstone, bool downwardPogo)
+        {
+            if (marked && !invincible) return projectile ? ParryTargetKind.MarkedProjectile : ParryTargetKind.Marked;
+            if (enemy && !invincible && hasWhetstone) return ParryTargetKind.Whetstone;
+            if (!downwardPogo) return ParryTargetKind.None;
+            if (mushroom) return ParryTargetKind.NativeShroom;
+            if (spike) return ParryTargetKind.NativeHazard;
+            return enemy ? ParryTargetKind.NativeHealth : ParryTargetKind.None;
         }
 
         internal static float Radius(float worldUnitsPerPixel) => RadiusPixels * worldUnitsPerPixel;

@@ -329,7 +329,7 @@ namespace CupheadHallownest
         }
 
         private bool IsCrouching(HeroControllerStates s) =>
-            MuzzleRules.Crouches(s.onGround, hero.vertical_input < -0.5f, moving, mod.IsAimLocked);
+            (!s.inWalkZone || !moving) && CupheadMotor.Crouches(s.onGround, hero.move_input, hero.vertical_input, mod.IsAimLocked);
 
         internal void Tick()
         {

@@ -9,6 +9,8 @@ namespace CupheadHallownest
         private static readonly AccessTools.FieldRef<HeroController, bool> WallLocked =
             AccessTools.Field(typeof(HeroController), "wallLocked") != null
                 ? AccessTools.FieldRefAccess<HeroController, bool>("wallLocked") : null;
+        private static readonly AccessTools.FieldRef<HeroController, bool> DashingDown =
+            AccessTools.FieldRefAccess<HeroController, bool>("dashingDown");
 
         internal static bool Eligible(HeroController h, bool requireSourceMovement = true)
         {
@@ -24,6 +26,7 @@ namespace CupheadHallownest
         }
 
         internal static float Scale => ModEntry.Instance.MotionScale;
+        internal static bool IsDownDash(HeroController hero) => DashingDown(hero);
     }
 
     [HarmonyPatch(typeof(HeroController), "Move")]
@@ -32,14 +35,17 @@ namespace CupheadHallownest
         private struct Saved { internal CupheadMotor.RunSpeeds Speeds; internal bool Active; }
         private static bool logged;
 
-        private static void Prefix(HeroController __instance, out Saved __state)
+        private static void Prefix(HeroController __instance, ref float __0, out Saved __state)
         {
             __state = default;
             if (!ModEntry.Applies(__instance)) return;
             var mod = ModEntry.Instance;
-            bool locked = (__instance.cState.onGround && mod.IsAimLocked) || mod.Super?.LocksHorizontalMovement == true;
+            var state = __instance.cState;
+            bool locked = (state.onGround && mod.IsAimLocked) || mod.Super?.LocksHorizontalMovement == true;
             if (!MotionBridge.Eligible(__instance, requireSourceMovement: !locked) ||
-                (__instance.cState.inWalkZone && !locked)) return;
+                (state.inWalkZone && !locked)) return;
+            locked |= CupheadMotor.Crouches(state.onGround, __0, __instance.vertical_input, mod.IsAimLocked);
+            if (!locked) __0 = CupheadMotor.RunDirection(__0, __instance.vertical_input);
 
             __state = new Saved
             {
@@ -96,14 +102,20 @@ namespace CupheadHallownest
     [HarmonyPatch(typeof(HeroController), "HeroDash")]
     internal static class SourceHeroDashPatch
     {
+        private static readonly AccessTools.FieldRef<HeroController, float> DashCooldownTimer =
+            AccessTools.FieldRefAccess<HeroController, float>("dashCooldownTimer");
+
         private static void Postfix(HeroController __instance)
         {
             if (!ModEntry.Applies(__instance) || __instance.cState?.dashing != true) return;
             var mod = ModEntry.Instance;
-            mod.Parry?.InterruptByAction(cancelPassive: false);
+            mod.Parry?.InterruptByAction();
             if (!MotionBridge.Eligible(__instance) || __instance.cState.shadowDashing) return;
             CupheadAudioSystem.PlayVariation("sfx_player_dash");
-            if (__instance.cState.onGround) mod.Effects.GroundDash(mod.Host.Feet);
+            if (!__instance.cState.onGround) return;
+            if (!MotionBridge.IsDownDash(__instance) && !__instance.playerData.equippedCharm_31)
+                DashCooldownTimer(__instance) = CupheadMotor.DashSeconds + CupheadMotor.GroundDashCooldownSeconds;
+            mod.Effects.GroundDash(mod.Host.Feet);
         }
     }
 
@@ -126,22 +138,18 @@ namespace CupheadHallownest
     internal static class SourceDashPatch
     {
         private struct Saved { internal float Speed, Duration; internal bool Active; }
-        private static readonly AccessTools.FieldRef<HeroController, float> DashTimer =
-            AccessTools.FieldRefAccess<HeroController, float>("dash_timer");
-        private static readonly AccessTools.FieldRef<HeroController, bool> DashingDown =
-            AccessTools.FieldRefAccess<HeroController, bool>("dashingDown");
         private static bool logged;
 
         private static void Prefix(HeroController __instance, out Saved __state)
         {
             __state = default;
-            if (!MotionBridge.Eligible(__instance) || __instance.cState.shadowDashing || DashingDown(__instance)) return;
+            if (!MotionBridge.Eligible(__instance) || __instance.cState.shadowDashing || MotionBridge.IsDownDash(__instance)) return;
 
             __state = new Saved { Active = true, Speed = __instance.DASH_SPEED, Duration = __instance.DASH_TIME };
             // Original Cuphead dashSpeed = 1100 px/s, dashTime = 0.30s (LevelPlayerMotor.cs, lines 42 & 46)
             // With StandardMotionScale = 1/55 (0.01818182): 1100 * (1/55) = 20.00 un/s (vs HK Knight 20.0 un/s, 0.25s)
-            __instance.DASH_SPEED = CupheadMotor.DashSpeed(DashTimer(__instance), MotionBridge.Scale);
-            __instance.DASH_TIME = CupheadMotor.DashSeconds;
+            __instance.DASH_SPEED = CupheadMotor.DashSpeed(MotionBridge.Scale);
+            __instance.DASH_TIME = CupheadMotor.NativeDashCutoff;
 
             if (!logged)
             {
@@ -179,6 +187,7 @@ namespace CupheadHallownest
             if (ModEntry.Instance.SourceJumpHold.Value)
             {
                 __instance.JUMP_STEPS = CupheadMotor.JumpHoldSteps(Time.fixedDeltaTime);
+                ModEntry.Instance.Host.BeginSourceAscent();
             }
 
             if (!logged)
@@ -195,6 +204,29 @@ namespace CupheadHallownest
                 __instance.JUMP_SPEED = __state.Speed;
                 __instance.JUMP_STEPS = __state.Steps;
             }
+            return __exception;
+        }
+    }
+
+    [HarmonyPatch(typeof(HeroController), "JumpReleased")]
+    internal static class SourceJumpReleasePatch
+    {
+        private struct Saved { internal Rigidbody2D Body; internal float Speed; internal int MinSteps; }
+
+        private static void Prefix(HeroController __instance, out Saved __state)
+        {
+            __state = default;
+            if (!ModEntry.Applies(__instance) || !ModEntry.Instance.Host.TryGetSourceAscent(out var body)) return;
+            __state = new Saved { Body = body, Speed = body.velocity.y, MinSteps = __instance.JUMP_STEPS_MIN };
+            __instance.JUMP_STEPS_MIN = CupheadMotor.JumpMinimumHoldSteps(Time.fixedDeltaTime);
+        }
+
+        private static Exception Finalizer(HeroController __instance, Saved __state, Exception __exception)
+        {
+            if (__state.Body == null) return __exception;
+            __instance.JUMP_STEPS_MIN = __state.MinSteps;
+            if (__exception == null && __state.Body.velocity.y == 0f)
+                __state.Body.velocity = new Vector2(__state.Body.velocity.x, __state.Speed);
             return __exception;
         }
     }

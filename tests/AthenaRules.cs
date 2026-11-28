@@ -92,7 +92,7 @@ static partial class AthenaRules
                 && !locked.Running, "running anchors are distinct and aim lock uses standing art");
         var duck = MuzzleRules.Resolve(1, 0, true, false, true, false);
         Require(duck.Clip == "duck_shooting_fire" && Near(duck.X, 102) && Near(duck.Y, 24)
-                && duck.EmissionIndex == 0 && !MuzzleRules.Crouches(true, true, false, true),
+                && duck.EmissionIndex == 0 && !CupheadMotor.Crouches(true, 0f, -1f, true),
                 "crouch emits on the first frame and locked down aim stays available");
         Require(Near(MuzzleRules.ArtCoordinate(-0.4f, 64, 100), 0.24f) &&
                 Near(MuzzleRules.ArtCoordinate(-40, 64, 1), 24),
@@ -194,16 +194,20 @@ static partial class AthenaRules
         Require(attempt.Open(4) && attempt.Poll(4.19f, false) == ParryOutcome.Pending &&
                 attempt.Poll(4.21f, true) == ParryOutcome.Miss && !attempt.Open(5),
                 "failed contact locks only the Parry after the collision window");
-        attempt.ObserveSugarBoundary(true, false, true);
-        Require(!attempt.SugarArmed, "ending a dash cannot bypass a missed manual attempt");
+        Require(attempt.ObserveSugarBoundary(true, false, true) && attempt.SugarArmed &&
+                attempt.Poll(5.1f, true) == ParryOutcome.Hit && attempt.Open(5.11f),
+                "dash completion forces P. Sugar despite a miss and an accepted parry rearms manual chains");
         attempt.Reset();
         Require(attempt.Open(10), "landing or scene resets a failed attempt");
         attempt.Reset();
         attempt.ObserveSugarBoundary(true, false, false);
         Require(!attempt.SugarArmed, "nearby target alone does not arm P. Sugar");
         attempt.ObserveSugarBoundary(true, true, false);
-        Require(attempt.SugarArmed && attempt.Poll(20, false) == ParryOutcome.Pending &&
-                attempt.Poll(30, true) == ParryOutcome.Hit, "P. Sugar stays armed across the trajectory");
+        Require(attempt.SugarArmed && !attempt.Open(20.1f) && attempt.Poll(25f, false) == ParryOutcome.Pending,
+                "P. Sugar keeps the collider armed past the normal timer");
+        attempt.Interrupt();
+        Require(attempt.ObserveSugarBoundary(true, false, true) && attempt.Poll(26f, true) == ParryOutcome.Hit,
+                "dash cancels the old passive attempt and rearms it if no Parry succeeded");
         attempt.ObserveSugarBoundary(true, false, true);
         Require(!attempt.SugarArmed, "dash does not spend a second Sugar activation in the same jump");
         attempt.Reset();
@@ -211,11 +215,15 @@ static partial class AthenaRules
         Require(attempt.SugarArmed, "unspent P. Sugar arms at airborne dash completion");
         attempt.ObserveSugarBoundary(false, false, false);
         Require(!attempt.SugarArmed, "removing P. Sugar disarms it");
+        attempt.Reset();
+        Require(attempt.Open(24f, sugarEquipped: true) && attempt.Poll(25f, true, sugarEquipped: true) == ParryOutcome.Hit,
+                "P. Sugar also extends a manual attempt");
         Require(Near(ParryRules.BounceVelocity(Scale), 1620f * Scale), "Parry bounce converts px/s into world units");
 
         var axe = new WhetstoneUse();
-        Require(!axe.Consume(true, false) && axe.CanStrike(true, true), "projectiles, platforms and refused hits leave Whetstone charged");
-        Require(axe.Consume(true, true) && !axe.Consume(true, true), "Whetstone spends one accepted enemy hit before landing");
+        Require(!axe.CanStrike(true, false) && axe.CanStrike(true, true), "Whetstone requires a hostile enemy to deal damage");
+        axe.SpendOnParry();
+        Require(!axe.CanStrike(true, true), "the first successful original Parry spends Whetstone even on a projectile");
         axe.Reset();
         Require(axe.CanStrike(true, true), "landing rearms Whetstone");
 
@@ -313,8 +321,8 @@ static partial class AthenaRules
         engine.InterruptWindow();
         Require(!engine.TryStart(1.13f, false, false, true), "interrupting the live attack window locks until landing");
         engine.Reset();
-        engine.ObserveSugarBoundary(true, false, true);
-        Require(engine.ObserveContact(10f, true) == ParryOutcome.Hit && engine.TryBeginFreeze(20d, false),
+        Require(engine.ObserveSugarBoundary(true, false, true) &&
+            engine.ObserveContact(10.1f, true) == ParryOutcome.Hit && engine.TryBeginFreeze(20d, false),
             "P. Sugar can recover from a dash edge after landing reset");
         engine.CancelRecovery();
         Require(!engine.IsFrozen && !engine.CompleteRecovery() && !engine.HasReplay,
@@ -337,9 +345,15 @@ static partial class AthenaRules
             "one motor controls normal and aim-locked horizontal speed");
         Require(Near(CupheadMotor.JumpSpeed(Scale), 0.755f * 1620f * Scale) &&
             CupheadMotor.JumpHoldSteps(0.02f) == 7, "jump impulse is independent from the native hold budget");
-        Require(Near(CupheadMotor.DashSpeed(0.21f, Scale), 1100f * Scale) &&
-            CupheadMotor.DashSpeed(0.27f, Scale) < CupheadMotor.DashSpeed(0.24f, Scale) &&
-            Near(CupheadMotor.DashSpeed(0.30f, Scale), 0f), "dash brakes monotonically after the documented break point");
+        Require(Near(CupheadMotor.DashSpeed(Scale), 1100f * Scale) &&
+            CupheadMotor.NativeDashCutoff < .30f && CupheadMotor.NativeDashCutoff > .29f,
+            "Dash holds its full speed through the native steps before the 300 ms cut");
+        Require(CupheadMotor.RunDirection(.45f, 0f) == 1f && CupheadMotor.RunDirection(-.45f, 0f) == -1f &&
+            CupheadMotor.RunDirection(.3f, 0f) == 0f && CupheadMotor.RunDirection(.3f, 1f) == 0f &&
+            CupheadMotor.Crouches(true, 1f, -1f, false) && !CupheadMotor.Crouches(true, 1f, -.8f, false) &&
+            !CupheadMotor.Crouches(false, 0f, -1f, false), "ground and air movement use the recovered directional thresholds");
+        Require(CupheadMotor.JumpMinimumHoldSteps(.02f) == 1 &&
+            CupheadMotor.JumpMinimumHoldSteps(1f / 120f) == 2, "jump retains the recovered 10 ms minimum hold");
         float air50 = 0f, air120 = 0f;
         for (int i = 0; i < 10; i++) air50 = CupheadMotor.StepFreeAir(air50, Scale, 1f / 50f);
         for (int i = 0; i < 24; i++) air120 = CupheadMotor.StepFreeAir(air120, Scale, 1f / 120f);

@@ -11,7 +11,6 @@ namespace CupheadHallownest
         private ParryInput replay;
         private bool recoveryPending, rewardClaimed;
 
-        internal bool ManualWindow => attempt.Active;
         internal bool CanCheckContact => attempt.Active || attempt.SugarArmed;
         internal bool IsFrozen => hitStop.Active;
         internal bool RecoveryPending => recoveryPending;
@@ -19,21 +18,20 @@ namespace CupheadHallownest
         internal ParryInput ReplayMask => replay;
         internal bool HasReplay => replay != ParryInput.None;
 
-        internal bool TryStart(float now, bool nativeJump, bool nativeDoubleJump, bool contact)
+        internal bool TryStart(float now, bool nativeJump, bool nativeDoubleJump, bool contact, bool sugarEquipped = false)
         {
             return !IsFrozen && !recoveryPending &&
-                   ParryRules.ShouldStart(true, contact, nativeJump, nativeDoubleJump) && attempt.Open(now);
+                   ParryRules.ShouldStart(true, contact, nativeJump, nativeDoubleJump) && attempt.Open(now, sugarEquipped);
         }
 
-        internal void ObserveSugarBoundary(bool equipped, bool takeoff, bool dashEnded)
-        {
-            attempt.ObserveSugarBoundary(equipped, takeoff, dashEnded);
-        }
+        internal bool ObserveSugarBoundary(bool equipped, bool takeoff, bool dashEnded) =>
+            !IsFrozen && !recoveryPending && attempt.ObserveSugarBoundary(equipped, takeoff, dashEnded);
 
-        internal ParryOutcome ObserveContact(float now, bool contact)
+        internal ParryOutcome ObserveContact(float now, bool contact,
+                                              bool sugarEquipped = false, bool progressionPogo = false)
         {
             if (IsFrozen || recoveryPending) return ParryOutcome.Pending;
-            var outcome = attempt.Poll(now, contact);
+            var outcome = attempt.Poll(now, contact, sugarEquipped, progressionPogo);
             if (outcome == ParryOutcome.Hit)
             {
                 recoveryPending = true;

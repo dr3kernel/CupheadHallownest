@@ -102,9 +102,9 @@ namespace CupheadHallownest
                 OriginGravity = Config.Bind("Movement", "OriginGravity", true, "Enable the documented normalized free-air gravity profile for comparison. Ordinary progression defaults to native gravity.");
                 TraceOriginFrames = Config.Bind("Debug", "TraceOriginFrames", false, "Record each physics/render frame in the verification build.");
                 ParryRadiusWorld = Config.Bind("Combat", "ParryRadiusWorld", 1.60f,
-                    "Legacy world-space radius for adapted targets, or for all targets in Compatibility mode.");
+                    "World-space radius for Hollow Knight progression pogo targets.");
                 ParryGeometryMode = Config.Bind("Combat", "ParryGeometry", ParryGeometryProfile.OriginWithProgression,
-                    "OriginWithProgression uses the original geometry for marked targets, P. Turret and Whetstone. Compatibility keeps legacy geometry. Original uses visual geometry for every target.");
+                    "OriginWithProgression and Compatibility widen reach only for native progression pogo. Original uses visual geometry for every target.");
                 HighlightParryTargets = Config.Bind("OriginalVisual", "HighlightParryTargets", false,
                     "Show a pooled preview on a reachable candidate during airborne play.");
                 ParryAura = Config.Bind("OriginalVisual", "ParryAuraVariant", ParryAuraVariant.Composite,

@@ -15,18 +15,27 @@ namespace CupheadHallownest
         internal bool SugarArmed { get; private set; }
         private bool sugarSpent;
 
-        internal bool Open(float now)
+        internal bool Open(float now, bool sugarEquipped = false)
         {
-            if (Active || Locked) return false;
-            until = now + ParryRules.WindowSeconds;
+            if (Active || SugarArmed || Locked) return false;
+            until = sugarEquipped ? float.PositiveInfinity : now + ParryRules.WindowSeconds;
             Active = true;
             return true;
         }
 
-        internal void ObserveSugarBoundary(bool equipped, bool leftGround, bool endedDash)
+        internal bool ObserveSugarBoundary(bool equipped, bool leftGround, bool endedDash)
         {
-            if (!equipped) SugarArmed = false;
-            else if (!sugarSpent && !Locked && (leftGround || endedDash)) SugarArmed = true;
+            if (!equipped)
+            {
+                if (SugarArmed || (Active && float.IsPositiveInfinity(until))) Interrupt();
+                return false;
+            }
+            // ForceParry runs at takeoff and dash completion. A miss locks the
+            // manual input, but only a successful Parry sets hardExitParry.
+            if (sugarSpent || !(leftGround || endedDash)) return false;
+            Active = false;
+            SugarArmed = true;
+            return true;
         }
 
         internal void Reset() { this = default; }
@@ -37,17 +46,18 @@ namespace CupheadHallownest
             Locked = true;
         }
 
-        internal ParryOutcome Poll(float now, bool contact)
+        internal ParryOutcome Poll(float now, bool contact, bool sugarEquipped = false, bool progressionPogo = false)
         {
-            if (Active && now > until)
+            if (Active && now >= until)
             {
                 Active = SugarArmed = false;
                 Locked = true;
                 return ParryOutcome.Miss;
             }
             if ((!Active && !SugarArmed) || !contact) return ParryOutcome.Pending;
+            if (!progressionPogo && (SugarArmed || sugarEquipped)) sugarSpent = true;
             Active = SugarArmed = false;
-            sugarSpent = true;
+            Locked = false;
             return ParryOutcome.Hit;
         }
     }
@@ -108,12 +118,7 @@ namespace CupheadHallownest
         private bool used;
 
         internal bool CanStrike(bool equipped, bool enemy) => equipped && enemy && !used;
-        internal bool Consume(bool equipped, bool acceptedEnemyHit)
-        {
-            if (!CanStrike(equipped, acceptedEnemyHit)) return false;
-            used = true;
-            return true;
-        }
+        internal void SpendOnParry() { used = true; }
 
         internal void Reset() { used = false; }
     }
@@ -121,10 +126,11 @@ namespace CupheadHallownest
     internal struct HeartRingParries
     {
         internal int Count { get; private set; }
+        internal int BonusHealth => Count >= 6 ? 3 : Count >= 3 ? 2 : Count > 0 ? 1 : 0;
 
-        internal ParryReward Decide(bool equipped)
+        internal ParryReward Decide(bool equipped, float multiplier = 1f)
         {
-            if (!equipped || Count >= 6) return new ParryReward(false, ParryRules.MeterPerContact);
+            if (!equipped || Count >= 6) return new ParryReward(false, ParryRules.MeterPerContact * multiplier);
             Count++;
             return new ParryReward(ParryRules.HeartRingHeals(Count), 0);
         }

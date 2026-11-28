@@ -341,7 +341,8 @@ namespace CupheadHallownest
 
             var state = hero.cState;
             bool moving = Mathf.Abs(hero.move_input) > .05f;
-            bool crouching = MuzzleRules.Crouches(state.onGround, hero.vertical_input < -.5f, moving, mod.IsAimLocked);
+            bool crouching = (!state.inWalkZone || !moving) &&
+                CupheadMotor.Crouches(state.onGround, hero.move_input, hero.vertical_input, mod.IsAimLocked);
             bool facingRight = MuzzleRules.FacesRight(aim.x, state.facingRight);
             heading = crouching ? (facingRight ? Vector2.right : Vector2.left) : aim;
             var pose = MuzzleRules.Resolve(heading.x, heading.y, state.onGround, moving, crouching, mod.IsAimLocked);

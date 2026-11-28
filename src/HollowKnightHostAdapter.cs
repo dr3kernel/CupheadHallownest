@@ -13,6 +13,7 @@ namespace CupheadHallownest
         private readonly HeroController hero;
         private readonly Rigidbody2D body;
         private bool ownsGravity;
+        private bool sourceAscent;
         private float previousGravity;
         private ParryTimeScope parryTime;
         private bool writingClock;
@@ -66,16 +67,35 @@ namespace CupheadHallownest
             if (body != null && body.gravityScale == 0f) body.gravityScale = previousGravity;
         }
 
+        internal void BeginSourceAscent() => sourceAscent = true;
+
+        internal bool TryGetSourceAscent(out Rigidbody2D ascentBody)
+        {
+            ascentBody = body;
+            if (sourceAscent && body != null && body.velocity.y > 0f && MotionBridge.Eligible(hero) &&
+                !hero.cState.onGround && !hero.cState.doubleJumping &&
+                !hero.cState.dashing && !hero.cState.shadowDashing) return true;
+            sourceAscent = false;
+            return false;
+        }
+
+        internal bool CanUseSourceGravity()
+        {
+            bool useOrigin = mod.OriginGravity.Value;
+#if ATHENA_VERIFICATION
+            useOrigin |= AthenaProbe.ComparisonGravity;
+#endif
+            if (body == null || !useOrigin || !MotionBridge.Eligible(hero) || body.gravityScale <= 0f) return false;
+            var state = hero.cState;
+            return !state.onGround && !state.dashing && !state.shadowDashing && !state.doubleJumping &&
+                   (!state.jumping || mod.SourceJumpHold.Value);
+        }
+
         internal void CompletePhysicsStep()
         {
             var state = hero.cState;
-            bool comparisonGravity = mod.OriginGravity.Value;
-#if ATHENA_VERIFICATION
-            comparisonGravity |= AthenaProbe.ComparisonGravity;
-#endif
-            bool useOrigin = body != null && comparisonGravity && MotionBridge.Eligible(hero) &&
-                             !state.onGround && !state.dashing && !state.shadowDashing && !state.jumping &&
-                             !state.doubleJumping && body.gravityScale > 0f;
+            TryGetSourceAscent(out _);
+            bool useOrigin = CanUseSourceGravity();
 
             if (useOrigin)
             {
@@ -105,9 +125,15 @@ namespace CupheadHallownest
     [HarmonyPatch(typeof(HeroController), "FixedUpdate")]
     internal static class OriginPhysicsPatch
     {
-        private static void Prefix(HeroController __instance)
+        private static void Prefix(HeroController __instance, out float? __state)
         {
-            if (ModEntry.Applies(__instance)) ModEntry.Instance.Host.RestoreGravity();
+            __state = null;
+            if (!ModEntry.Applies(__instance)) return;
+            var mod = ModEntry.Instance;
+            mod.Host.RestoreGravity();
+            if (!mod.Host.CanUseSourceGravity()) return;
+            __state = __instance.MAX_FALL_VELOCITY;
+            __instance.MAX_FALL_VELOCITY = CupheadMotor.VerticalLimitPixelsPerSecond * mod.MotionScale;
         }
 
         private static void Postfix(HeroController __instance)
@@ -117,8 +143,9 @@ namespace CupheadHallownest
             catch (Exception error) { ModEntry.Instance.Fail(error); }
         }
 
-        private static void Finalizer(HeroController __instance, Exception __exception)
+        private static void Finalizer(HeroController __instance, float? __state, Exception __exception)
         {
+            if (__state.HasValue) __instance.MAX_FALL_VELOCITY = __state.Value;
             if (__exception == null || !ModEntry.Applies(__instance)) return;
             ModEntry.Instance.Host.RestoreGravity();
             ModEntry.Instance.Parry.CancelHitStop();

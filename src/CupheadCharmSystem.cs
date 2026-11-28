@@ -96,26 +96,31 @@ namespace CupheadHallownest
                 mod.Super.AddMeter(0.80f * Time.deltaTime);
             }
 
-            if (healthSuspended) return;
-            var profile = hero.playerData;
+            RefreshHealthBonus(hero.playerData);
+        }
+
+        private bool RefreshHealthBonus(PlayerData profile)
+        {
+            if (healthSuspended) return false;
             if (profile != bonusProfile)
             {
                 ReleaseHealthBonus();
                 bonusProfile = profile;
             }
 
-            if (profile == null) return;
+            if (profile == null) return false;
             int desired = DesiredHealthBonus(profile);
             int delta = desired - bonusHpApplied;
-            if (delta == 0) return;
+            if (delta == 0) return false;
             bonusHpApplied = desired;
             ApplyHealthDelta(profile, delta);
             if (GameManager.instance != null && GameManager.instance.ui != null)
                 PlayMakerFSM.BroadcastEvent("UPDATE BLUE HEALTH");
+            return delta > 0;
         }
 
         private int DesiredHealthBonus(PlayerData profile) =>
-            CharmHealthRules.HealthBonus(HasTwinHeart ? 2 : HasHeart ? 1 : 0,
+            CharmHealthRules.HealthBonus(HasTwinHeart ? 2 : HasHeart ? 1 : HasHeartRing ? heartRing.BonusHealth : 0,
                 profile.GetBool("equippedCharm_27"), BossSequenceController.BoundShell);
 
         private static void ApplyHealthDelta(PlayerData profile, int delta)
@@ -181,16 +186,16 @@ namespace CupheadHallownest
 
         internal const int WhetstoneDamage = 16;
         internal bool CanUseWhetstone(bool enemy) => whetstone.CanStrike(HasWhetstone, enemy);
-        internal bool ConsumeWhetstone(bool acceptedEnemyHit) => whetstone.Consume(HasWhetstone, acceptedEnemyHit);
+        internal void SpendWhetstoneOnParry() => whetstone.SpendOnParry();
 
-        internal ParryReward ClaimParryReward(HeroController hero, CupheadParryEngine attempt)
+        internal ParryReward ClaimParryReward(HeroController hero, CupheadParryEngine attempt, float multiplier)
         {
             if (!ModEntry.Applies(hero) || !attempt.TryClaimContactReward()) return default;
 
-            var reward = heartRing.Decide(HasHeartRing);
+            var reward = heartRing.Decide(HasHeartRing, multiplier);
             if (reward.Heal)
             {
-                hero.AddHealth(1);
+                if (!RefreshHealthBonus(hero.playerData)) hero.AddHealth(1);
                 CupheadAudioSystem.Play("sfx_player_health_up");
                 if (mod.EnableDiagnostics.Value) mod.Log("CH_HEART_RING_HEAL parry=" + heartRing.Count);
             }

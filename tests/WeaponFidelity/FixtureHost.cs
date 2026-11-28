@@ -96,9 +96,10 @@ public sealed class HeroController : MonoBehaviour
     public static HeroController SilentInstance => CupheadHallownest.ModEntry.Instance.Hero;
     public float RUN_SPEED = 8f, RUN_SPEED_CH = 10f, RUN_SPEED_CH_COMBO = 12f, WALK_SPEED = 5f;
     public float DASH_SPEED = 20f, DASH_TIME = .25f, JUMP_SPEED = 18f;
-    public int JUMP_STEPS = 8;
+    public int JUMP_STEPS = 8, JUMP_STEPS_MIN = 3;
     public bool wallLocked, dashingDown;
     public float dash_timer;
+    public float dashCooldownTimer;
 }
 
 public sealed class HeroControllerStates
@@ -114,6 +115,7 @@ public static class BossSequenceController { public static bool BoundShell, Boun
 
 public sealed class PlayerState
 {
+    public bool equippedCharm_31;
     public int geo;
     public bool atBench;
     public int CurrentMaxHealth => maxHealth;
@@ -228,17 +230,29 @@ namespace CupheadHallownest
         internal bool PoseActive { get; set; }
         internal bool NativeReplayPending => Engine.NativeReplayPending;
         internal bool TakeBufferedInput(ParryInput input) => Engine.TakeInput(input);
-        internal void InterruptByAction(bool cancelPassive = true) { Engine.InterruptWindow(); }
+        internal void InterruptByAction() { Engine.InterruptWindow(); }
     }
 
     internal sealed class HollowKnightHostAdapter
     {
         internal static readonly FieldInfo InputHandlerField = typeof(HeroController).GetField("inputHandler");
         internal Collider2D BodyCollider { get; }
+        private readonly Rigidbody2D body;
+        private bool sourceAscent;
         internal Vector3 Feet => default;
         internal int AttackClears;
-        internal HollowKnightHostAdapter(HeroController owner) { BodyCollider = owner.Body; }
+        internal HollowKnightHostAdapter(HeroController owner)
+        {
+            BodyCollider = owner.Body;
+            body = owner.GetComponent<Rigidbody2D>();
+        }
         internal void ClearAttackQueue(HeroController owner) { AttackClears++; }
+        internal void BeginSourceAscent() { sourceAscent = true; }
+        internal bool TryGetSourceAscent(out Rigidbody2D ascentBody)
+        {
+            ascentBody = body;
+            return sourceAscent && body.velocity.y > 0f;
+        }
     }
 
     // Synthetic frames with stable names allow a test to read the state actually presented.

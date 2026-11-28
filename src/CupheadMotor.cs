@@ -7,9 +7,10 @@ namespace CupheadHallownest
         internal const float RunPixelsPerSecond = 490f;
         internal const float DashPixelsPerSecond = 1100f;
         internal const float DashSeconds = 0.30f;
-        internal const float DashBrakeStartSeconds = 0.21f;
+        internal const float GroundDashCooldownSeconds = 0.10f;
         internal const float VerticalLimitPixelsPerSecond = 1620f;
         internal const float JumpRatio = 0.755f;
+        internal const float JumpMinimumHoldSeconds = 0.01f;
         internal const float JumpMaximumHoldSeconds = 0.16f;
         internal const float FallingTimeCoefficient = 7.3f;
         internal const float SourceReferenceHz = 60f;
@@ -34,15 +35,29 @@ namespace CupheadHallownest
         internal static float JumpSpeed(float scale) => JumpRatio * VerticalLimitPixelsPerSecond * scale;
         internal static float ParrySpeed(float scale) => VerticalLimitPixelsPerSecond * scale;
 
-        // These are normalized progress and world speed. Native dash retains
-        // facing, bump handling, cooldowns and upgrade gates.
-        internal static float DashSpeed(float elapsed, float scale)
+        // PlayerInput.GetAxisInt() compares the normalized component after the dead zone.
+        internal static float RunDirection(float horizontal, float vertical)
         {
-            float duration = DashSeconds - DashBrakeStartSeconds;
-            float progress = Math.Max(0f, Math.Min(1f, (elapsed - DashBrakeStartSeconds) / duration));
-            float remainingSpeed = 1f - (float)Math.Sin(progress * (Math.PI / 2d));
-            return DashPixelsPerSecond * scale * remainingSpeed;
+            float magnitude = InputMagnitude(horizontal, vertical);
+            return magnitude >= .375f && Math.Abs(horizontal) > .38268f * magnitude ? Math.Sign(horizontal) : 0f;
         }
+
+        internal static bool Crouches(bool grounded, float horizontal, float vertical, bool locked)
+        {
+            float magnitude = InputMagnitude(horizontal, vertical);
+            return grounded && !locked && magnitude >= .375f && vertical < -.705f * magnitude;
+        }
+
+        private static float InputMagnitude(float x, float y) => (float)Math.Sqrt(x * x + y * y);
+
+        // HandleDash writes a constant speed until DashComplete clears it.
+        internal static float DashSpeed(float scale) => DashPixelsPerSecond * scale;
+        // The host uses >, whereas the source ends at >=. Allow for float accumulation.
+        internal const float NativeDashCutoff = DashSeconds - 0.00001f;
+
+        internal static int JumpMinimumHoldSteps(float fixedSeconds) =>
+            fixedSeconds > 0f && !float.IsInfinity(fixedSeconds)
+                ? (int)Math.Ceiling(JumpMinimumHoldSeconds / fixedSeconds) : 0;
 
         internal static int JumpHoldSteps(float fixedSeconds)
         {

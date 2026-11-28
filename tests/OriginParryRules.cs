@@ -123,11 +123,24 @@ static partial class AthenaRules
                 !ParryGeometry.UsesVisualSpace(hybrid, ParryTargetKind.NativeHealth) &&
                 !ParryGeometry.UsesVisualSpace(hybrid, ParryTargetKind.NativeHazard),
                 "hybrid protects progression contacts and uses visual reach for original actions");
-        Require(!ParryGeometry.UsesVisualSpace(ParryGeometryProfile.Compatibility, ParryTargetKind.Marked) &&
-                !ParryGeometry.UsesVisualSpace(ParryGeometryProfile.Compatibility, ParryTargetKind.Whetstone) &&
+        Require(ParryGeometry.UsesVisualSpace(ParryGeometryProfile.Compatibility, ParryTargetKind.Marked) &&
+                ParryGeometry.UsesVisualSpace(ParryGeometryProfile.Compatibility, ParryTargetKind.Whetstone) &&
+                !ParryGeometry.UsesVisualSpace(ParryGeometryProfile.Compatibility, ParryTargetKind.NativeShroom) &&
                 ParryGeometry.UsesVisualSpace(ParryGeometryProfile.Original, ParryTargetKind.NativeShroom) &&
                 Near(ParryGeometry.LegacyRadius(1.82f), 1.82f) && Near(ParryGeometry.LegacyRadius(float.NaN), 1.60f) &&
-                Near(ParryGeometry.LegacyRadius(9f), 5f), "legacy radius remains active and can restore all previous reach");
+                Near(ParryGeometry.LegacyRadius(9f), 5f), "legacy radius only widens progression contacts");
+        Require(ParryGeometry.Classify(false, false, false, false, false, false, true, true) == ParryTargetKind.None &&
+                ParryGeometry.Classify(false, false, false, false, true, false, false, false) == ParryTargetKind.None &&
+                ParryGeometry.Classify(false, false, false, false, true, false, true, false) == ParryTargetKind.Whetstone &&
+                ParryGeometry.Classify(false, false, false, false, true, true, true, true) == ParryTargetKind.NativeHealth,
+                "scenery is excluded and an immune enemy only accepts a downward progression pogo");
+        Require(ParryGeometry.Classify(false, false, false, true, false, false, false, false) == ParryTargetKind.None &&
+                ParryGeometry.Classify(false, false, false, true, false, false, false, true) == ParryTargetKind.NativeHazard &&
+                ParryGeometry.RewardMultiplier(ParryTargetKind.NativeHazard) == 0f &&
+                ParryGeometry.RewardMultiplier(ParryTargetKind.Marked) == 0f &&
+                ParryGeometry.RewardMultiplier(ParryTargetKind.MarkedProjectile) == 1f &&
+                ParryGeometry.RewardMultiplier(ParryTargetKind.Turret) == .1f,
+                "spikes require downward pogo and only projectile parries award meter");
     }
 
     static void TestParryContactReward()
@@ -144,7 +157,8 @@ static partial class AthenaRules
             var reward = heartRing.Decide(true);
             bool healing = n == 1 || n == 3 || n == 6;
             Require(reward.Heal == healing && reward.SuppressNormalSpark == healing &&
-                    reward.Meter == (n == 7 ? 20 : 0),
+                    reward.Meter == (n == 7 ? 20 : 0) &&
+                    heartRing.BonusHealth == (n >= 6 ? 3 : n >= 3 ? 2 : 1),
                     "Heart Ring milestone, meter and spark for Parry " + n);
             bool axe = (n & 1) == 0;
             double start = n * 5d;
@@ -156,7 +170,7 @@ static partial class AthenaRules
                 throw new InvalidOperationException("exactly one award across freeze and resume");
         }
         heartRing.Reset();
-        Require(heartRing.Decide(false).Meter == 20 && heartRing.Count == 0 &&
+        Require(heartRing.BonusHealth == 0 && heartRing.Decide(false, .1f).Meter == 2 && heartRing.Count == 0 &&
                 heartRing.Decide(true).Heal && heartRing.Count == 1, "normal contacts do not consume Heart Ring milestones");
 
         engine.Reset();

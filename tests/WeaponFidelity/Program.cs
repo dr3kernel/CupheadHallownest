@@ -110,6 +110,7 @@ namespace CupheadHallownest
             Run("airborne diagonal input uses directional aim; progression keeps its chord", Direction);
             Run("ordinary shots preserve distinct simultaneous projectile identities", ConcurrentShots);
             Run("aim lock affects native horizontal speeds only on the ground", AimLockMotion);
+            Run("source jump release preserves ascent and restores host fields", JumpReleaseMotion);
             Run("animation differentiates emission, free air, Parry, dash and cinematic drop", AirPoses);
             Run("HUD owns only its renderer flags and respects cache invalidation", HudPersistence);
             Run("missing and corrupt HUD assets fall back to numeric counters", HudFallback);
@@ -124,7 +125,7 @@ namespace CupheadHallownest
             Run("HUD invalidates a relative asset cache on root change before repaint", HudAssetRootChange);
             Run("fatal activation is latched across scene and config changes", FatalActivation);
             Run("matching FSM action receives one scoped Nail carrier", NativeAction);
-            Run("Parry contact dispatches breakables and Whetstone respects native enemy immunity", ParryNativeContacts);
+            Run("Native contact routing preserves breakables and Whetstone respects enemy immunity", ParryNativeContacts);
             Run("two colliders dispatch independently per projectile without bypassing immunity", Immunity);
             Run("Crackshot turret fires independently and Parry changes its role", Turret);
             Run("P. Turret contact deals twelve once and launch targets an enemy", TurretBody);
@@ -1375,10 +1376,10 @@ namespace CupheadHallownest
         {
             var flags = BindingFlags.NonPublic | BindingFlags.Static;
             var patch = typeof(SourceRunPatch);
-            object[] prefix = { hero, null };
+            object[] prefix = { hero, hero.move_input, null };
             patch.GetMethod("Prefix", flags).Invoke(null, prefix);
             try { return hero.RUN_SPEED; }
-            finally { patch.GetMethod("Finalizer", flags).Invoke(null, new[] { hero, prefix[1], null }); }
+            finally { patch.GetMethod("Finalizer", flags).Invoke(null, new[] { hero, prefix[2], null }); }
         }
 
         private static void AimLockMotion()
@@ -1397,6 +1398,44 @@ namespace CupheadHallownest
             Near(RunThroughMovePatch(m.Hero), 0f, "beam independently owns horizontal lock");
             m.Super.CancelSuper();
             Near(RunThroughMovePatch(m.Hero), 490f / 55f, "air lock released");
+
+            Input.Held.Clear();
+            m.Inputs.PollInput();
+            m.Hero.cState.onGround = true;
+            m.Hero.move_input = 1f;
+            m.Hero.vertical_input = -1f;
+            Near(RunThroughMovePatch(m.Hero), 0f, "down diagonal stops the Cuphead motor");
+            m.Hero.cState.inWalkZone = true;
+            Near(RunThroughMovePatch(m.Hero), 8f, "native walk-zone settings stay in charge");
+        }
+
+        private static void JumpReleaseMotion()
+        {
+            var m = Fixture();
+            var hero = m.Hero;
+            var body = hero.GetComponent<Rigidbody2D>();
+            var patch = typeof(SourceJumpReleasePatch);
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+            var prefix = patch.GetMethod("Prefix", flags);
+            var finalizer = patch.GetMethod("Finalizer", flags);
+            Time.fixedDeltaTime = .02f;
+
+            void Release(bool source)
+            {
+                body.velocity = new Vector2(3f, 19f);
+                if (source) m.Host.BeginSourceAscent();
+                object[] args = { hero, null };
+                prefix.Invoke(null, args);
+                Check(hero.JUMP_STEPS_MIN == (source ? 1 : 3), "minimum hold only changes with source ownership");
+                body.velocity = new Vector2(3f, 0f); // HeroController.JumpReleased cancels ascent.
+                finalizer.Invoke(null, new[] { hero, args[1], null });
+                Near(body.velocity.y, source ? 19f : 0f, "restored vertical velocity");
+                Near(body.velocity.x, 3f, "horizontal velocity");
+                Check(hero.JUMP_STEPS_MIN == 3, "host minimum hold was restored");
+            }
+
+            Release(false);
+            Release(true);
         }
 
         private static void AirPoses()
@@ -1855,7 +1894,7 @@ namespace CupheadHallownest
                     {
                         strikes++;
                         Check(PlayMakerFSM.FindFsmOnGameObject(carrier.gameObject, "damages_enemy").FsmVariables
-                            .FindFsmInt("damageDealt").Value == 8, "ordinary Parry preserves the native receiver payload");
+                            .FindFsmInt("damageDealt").Value == 8, "native contact preserves the receiver payload");
                     }
                 }
             };
@@ -1863,7 +1902,7 @@ namespace CupheadHallownest
             var slap = CupheadCombatSystem.CreateHit(m.Hero, 8, AttackTypes.Nail, Vector2.up);
             Check(CupheadCombatSystem.HitCupheadContact(m.Hero, collider, Vector2.zero, m.SuperContact, history, slap, false) &&
                   !CupheadCombatSystem.HitCupheadContact(m.Hero, collider, Vector2.zero, m.SuperContact, history, slap, false) &&
-                  strikes == 1, "a Parry contact dispatches an eligible breakable once");
+                  strikes == 1, "the native contact router dispatches an eligible breakable once");
 
             var target = Target(1, 2);
             var axe = CupheadCombatSystem.CreateHit(m.Hero, 16, AttackTypes.Nail, Vector2.up);
