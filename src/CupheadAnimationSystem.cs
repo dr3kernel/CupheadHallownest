@@ -18,6 +18,7 @@ namespace CupheadHallownest
         private readonly float scale;
         private Vector3 baseOffset;
         private readonly Collider2D bodyCollider;
+        private readonly BoxCollider2D bodyBox;
         private bool anchoredToBody;
         private readonly float feetInSprite;
         internal float PixelScale { get; }
@@ -68,6 +69,7 @@ namespace CupheadHallownest
             parryClip = m.Animations.Get("parry");
             body = h.GetComponent<Rigidbody2D>();
             bodyCollider = h.GetComponent<Collider2D>();
+            bodyBox = bodyCollider as BoxCollider2D;
             animCtrl = h.GetComponent<HeroAnimationController>();
             original = h.GetComponent<MeshRenderer>();
             if (original == null) throw new MissingComponentException("Hero MeshRenderer not found.");
@@ -119,10 +121,10 @@ namespace CupheadHallownest
                     bounds.size.y > 0.5f ? bounds.min.y : h.transform.position.y - 0.70f;
                 feetInSprite = low.y;
                 PixelScale = scale / idle.pixelsPerUnit;
-                var pivot = new Vector3(centerX, groundY - low.y * scale + mod.VisualY.Value,
+                var feet = new Vector3(centerX, groundY,
                     bounds.size.y > 0f ? bounds.center.z : h.transform.position.z);
-                baseOffset = h.transform.InverseTransformPoint(pivot);
-                child.transform.localPosition = baseOffset;
+                baseOffset = h.transform.InverseTransformPoint(feet);
+                UpdateAnchor(h.transform.lossyScale);
 
                 // Hide the Knight mesh renderer
                 SuppressHostRenderer();
@@ -639,28 +641,47 @@ namespace CupheadHallownest
             UpdateTransformAndVisibility(s, aim.FacingRight);
         }
 
-        private void UpdateTransformAndVisibility(HeroControllerStates s, bool aimFacingRight)
+        private void UpdateAnchor(Vector3 parent)
         {
-            Vector3 parent = hero.transform.lossyScale;
-            child.transform.localScale = new Vector3(scale / Mathf.Max(Mathf.Abs(parent.x), 0.01f), scale / Mathf.Max(Mathf.Abs(parent.y), 0.01f), 1f);
+            float localScaleY = scale / Mathf.Max(Mathf.Abs(parent.y), .01f);
+            child.transform.localScale = new Vector3(scale / Mathf.Max(Mathf.Abs(parent.x), .01f), localScaleY, 1f);
 
-            if (!anchoredToBody && bodyCollider != null)
+            // The native box is on the hero transform. Its local base follows the
+            // rendered hero between physics steps and survives a disabled collider.
+            float boxHeight = bodyBox != null && bodyBox.isActiveAndEnabled ? bodyBox.size.y : 0f;
+            if (boxHeight > 0f)
+            {
+                var offset = bodyBox.offset;
+                baseOffset.x = offset.x;
+                baseOffset.y = offset.y - boxHeight * .5f;
+                anchoredToBody = true;
+            }
+            else if (!anchoredToBody && bodyCollider != null)
             {
                 var bounds = bodyCollider.bounds;
                 if (bounds.size.y > 0f)
                 {
-                    var pivot = new Vector3(bounds.center.x, bounds.min.y - feetInSprite * scale + mod.VisualY.Value,
+                    var feet = new Vector3(bounds.center.x, bounds.min.y,
                         child.transform.position.z);
-                    baseOffset = hero.transform.InverseTransformPoint(pivot);
+                    baseOffset = hero.transform.InverseTransformPoint(feet);
                     anchoredToBody = true;
                 }
             }
 
-            // Idle and crouch share the source pivot and foot line.
+            var pivot = baseOffset;
+            pivot.y -= feetInSprite * localScaleY;
+            float visualY = mod.VisualY.Value;
+            if (visualY != 0f) pivot += hero.transform.InverseTransformVector(Vector3.up * visualY);
             child.transform.localPosition = state == "death_ghost"
                 ? hero.transform.InverseTransformPoint(deathGhostOrigin + Vector3.up *
                     (125f * mod.MotionScale * (Time.time - deathGhostStartedAt)))
-                : baseOffset;
+                : pivot;
+        }
+
+        private void UpdateTransformAndVisibility(HeroControllerStates s, bool aimFacingRight)
+        {
+            Vector3 parent = hero.transform.lossyScale;
+            UpdateAnchor(parent);
 
             bool faceRight = s.dashing || s.shadowDashing || s.superDashing ? s.facingRight : aimFacingRight;
             FacingRight = parryFrame.Frozen ? parryFrame.FacingRight : faceRight;

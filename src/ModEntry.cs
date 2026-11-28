@@ -111,7 +111,7 @@ namespace CupheadHallownest
                     "Show a pooled preview on a reachable candidate during airborne play.");
                 ParryAura = Config.Bind("OriginalVisual", "ParryAuraVariant", ParryAuraVariant.Composite,
                     "Composite layers A and B together. Disabled keeps the aura off. Existing A/B values now enable the composite.");
-                VisualSize = Config.Bind("OriginalVisual", "SizeMultiplier", 1f, "Scale multiplier for Cuphead sprite visual.");
+                VisualSize = Config.Bind("OriginalVisual", "SizeMultiplier", 1.20f, "Scale multiplier for Cuphead sprite visual.");
                 VisualY = Config.Bind("OriginalVisual", "VerticalOffset", 0f, "Vertical offset in world units.");
                 EnableHUD = Config.Bind("UI", "EnableHUD", true, "Show on-screen Cuphead weapon and card status.");
                 SuppressNativeHUD = Config.Bind("UI", "SuppressNativeHUD", true,

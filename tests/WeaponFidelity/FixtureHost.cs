@@ -89,7 +89,7 @@ public sealed class HeroController : MonoBehaviour
     public readonly HeroAnimationController animCtrl;
     public HeroController()
     {
-        Body = gameObject.AddComponent<Collider2D>();
+        Body = gameObject.AddComponent<BoxCollider2D>();
         Body.bounds.extents = new Vector3(.5f, .75f, 0f);
         gameObject.AddComponent<MeshRenderer>();
         gameObject.AddComponent<Rigidbody2D>();

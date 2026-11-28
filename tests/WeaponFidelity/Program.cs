@@ -1855,6 +1855,49 @@ namespace CupheadHallownest
                 Near(visual.VisualFeet.y, -.75f, "crouch uses its own silhouette with the unchanged source pivot");
                 Check(visual.SortingLayerId == 4 && visual.SortingOrder == -3, "native renderer owns the draw order");
             }
+
+            m = Fixture();
+            m.Visual.Dispose();
+            m.VisualSize.Value = 1.20f;
+            m.VisualY.Value = .08f;
+            var box = (BoxCollider2D)m.Hero.Body;
+            box.size = new Vector2(.5f, 1.28125f);
+            box.offset = new Vector2(.125f, -.75f);
+            m.Hero.transform.position = new Vector3(2f, 5f, 0f);
+            using (var visual = new CupheadAnimationSystem(m.Hero, m))
+            {
+                var renderer = (SpriteRenderer)ReplacementField.GetValue(visual);
+                Near(visual.VisualFeet.x, 2.125f, "rendered hero transform supplies the box center");
+                Near(visual.VisualFeet.y, 5f - 1.390625f + .08f, "local box base wins over stale physics bounds");
+                Near(visual.PixelScale, 1.8f / 128f, "the evaluation multiplier scales the idle height to 1.80");
+
+                Vector3 beforeDuck = visual.VisualFeet;
+                m.Animations.Get("duck_transition_in").Frames[0].bounds = new Bounds
+                {
+                    center = new Vector3(0f, 20f, 0f), extents = new Vector3(40f, 34f, 0f)
+                };
+                m.Hero.vertical_input = -1f;
+                visual.Tick();
+                Check((string)PoseState.GetValue(visual) == "duck_transition_in" && renderer.sprite.bounds.min.y == -14f,
+                    "the source silhouette keeps its own frame-to-frame movement");
+                Near(visual.VisualFeet.y, beforeDuck.y, "duck changes the artwork without replanting the feet");
+
+                box.enabled = false;
+                m.Hero.transform.localScale = new Vector3(-1f, 1.25f, 1f);
+                box.offset = new Vector2(.25f, -.50f);
+                m.Hero.vertical_input = 0f;
+                visual.Tick();
+                Near(visual.VisualFeet.x, 2f - .125f, "mirroring follows the last valid local box center");
+                Near(visual.VisualFeet.y, 5f - 1.25f * 1.390625f + .08f, "disabled box retains its last valid base");
+
+                box.enabled = true;
+                visual.Tick();
+                float expectedY = 5f - 1.25f * (0.5f + 1.28125f / 2f) + .08f;
+                Near(visual.VisualFeet.y, expectedY, "re-enabled box refreshes the anchor");
+                Near(visual.ParryVisualCenter.y, expectedY + 50f * visual.PixelScale, "Parry keeps its visual reference");
+                Check(visual.TryPrepareEmission(m.Inputs.ReadAim(), out Vector3 muzzle), "muzzle is available after re-anchoring");
+                Near(muzzle.y, expectedY + 64f * visual.PixelScale, "muzzle retains the authored offset from the same feet");
+            }
         }
 
         private static void HudTransitions()

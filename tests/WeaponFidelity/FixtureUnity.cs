@@ -127,7 +127,16 @@ namespace UnityEngine
             parent = value;
             parent?.Children.Add(this);
         }
-        public Vector3 InverseTransformPoint(Vector3 point) => point - position;
+        public Vector3 InverseTransformPoint(Vector3 point)
+        {
+            point = (parent == null ? point - position : parent.InverseTransformPoint(point)) - localPosition;
+            return new Vector3(point.x / localScale.x, point.y / localScale.y, point.z / localScale.z);
+        }
+        public Vector3 InverseTransformVector(Vector3 vector)
+        {
+            if (parent != null) vector = parent.InverseTransformVector(vector);
+            return new Vector3(vector.x / localScale.x, vector.y / localScale.y, vector.z / localScale.z);
+        }
         public Vector3 TransformPoint(float x, float y, float z)
         {
             var point = localPosition + new Vector3(x * localScale.x, y * localScale.y, z * localScale.z);
@@ -263,6 +272,7 @@ namespace UnityEngine
         public T GetComponentInChildren<T>() where T : class => GetComponent<T>();
     }
     public sealed class CircleCollider2D : Collider2D { }
+    public sealed class BoxCollider2D : Collider2D { public Vector2 offset, size; }
     public struct ContactFilter2D { public bool useLayerMask, useTriggers; public int layerMask; }
 
     public struct RaycastHit2D
