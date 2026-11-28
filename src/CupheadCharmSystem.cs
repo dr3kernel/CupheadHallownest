@@ -196,7 +196,12 @@ namespace CupheadHallownest
             if (reward.Heal)
             {
                 if (!RefreshHealthBonus(hero.playerData)) hero.AddHealth(1);
-                CupheadAudioSystem.Play("sfx_player_health_up");
+                var visual = mod.Visual;
+                var center = visual != null ? visual.ParryVisualCenter :
+                    mod.Host.Feet + Vector3.up * ParryGeometry.CenterHeight(mod.VisualScale);
+                mod.Effects?.HeartRing(center, visual?.PixelScale ?? mod.VisualScale);
+                if (!CupheadAudioSystem.TryPlayVariation("sfx_player_charmhealer_extraheart"))
+                    CupheadAudioSystem.Play("sfx_player_health_up");
                 if (mod.EnableDiagnostics.Value) mod.Log("CH_HEART_RING_HEAL parry=" + heartRing.Count);
             }
 

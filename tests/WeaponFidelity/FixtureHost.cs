@@ -306,6 +306,10 @@ namespace CupheadHallownest
             return ProjectileFrames;
         }
         internal Sprite[] ImpactEffect(string name, bool ex = false) => Frames;
+        internal Sprite[] IntroFrames;
+        internal Sprite[] ProjectileIntro(string name, bool ex) => IntroFrames;
+        internal Sprite[] ProjectileTrail(string name, bool ex) => null;
+        internal Sprite[] LobberBounce(bool first) => null;
         internal float ScaleSequenceWidth(Sprite[] frames, float width) => width;
         internal float ScaleSequence(Sprite[] frames, float extent) => extent;
     }
@@ -314,18 +318,28 @@ namespace CupheadHallownest
     {
         internal bool GhostActive { get; private set; }
         internal Vector2 GhostPoint { get; private set; }
-        internal void Spawn(Vector3 point, Sprite[] frames, float angle, float extent, bool impact) { }
-        internal void BeginGhost(Vector2 point, float pixelScale) { GhostActive = true; GhostPoint = point; }
-        internal void UpdateGhost(Vector2 point, float elapsed, float horizontal) { GhostPoint = point; }
+        internal float GhostAge { get; private set; }
+        internal Vector2 BeamPoint { get; private set; }
+        internal int BeamImpacts { get; private set; }
+        internal void Spawn(Vector3 point, Sprite[] frames, float angle, float extent, bool impact,
+            bool unscaled = false, string origin = "projectile") { }
+        internal void BeginGhost(Vector2 point, float pixelScale, bool facingRight) { GhostActive = true; GhostPoint = point; }
+        internal void UpdateGhost(Vector2 point, float elapsed, float horizontal) { GhostPoint = point; GhostAge = elapsed; }
         internal void EndGhost() { GhostActive = false; }
+        internal void FinishGhost(Vector2 point) { }
+        internal void UpdateBeam(Vector2 point, float direction, float age, float scale) { BeamPoint = point; }
+        internal void EndBeam() { }
+        internal void FinishBeam(Vector2 point, float direction, float scale) { }
+        internal void BeamImpact(Vector2 point) { BeamImpacts++; }
         internal void GroundDash(Vector3 feet) { }
         internal void GroundJump(Vector3 feet) { }
     }
 
     internal static class CupheadAudioSystem
     {
+        internal static readonly List<string> Events = new List<string>();
         internal static bool Charging { get; private set; }
-        internal static void Play(string name) { }
+        internal static void Play(string name) { Events.Add(name); }
         internal static void PlayVariation(string name) { }
         internal static bool TryPlayVariation(string name) => true;
         internal static void PlayWeaponFire(string name) { }
@@ -334,8 +348,10 @@ namespace CupheadHallownest
         internal static void StartCharge() { Charging = true; }
         internal static void ChargeReady() { }
         internal static void ReleaseCharge(bool full) { Charging = false; }
-        internal static void PlayImpact(string name, bool ex) { }
+        internal static void PlayImpact(string name, bool ex) { Events.Add(name + (ex ? "/EX-impact" : "/impact")); }
         internal static void PlayEX(string name) { }
+        internal static void StartTurretLoop(int projectileId) { Events.Add("turret-start/" + projectileId); }
+        internal static void StopTurretLoop(int projectileId) { Events.Add("turret-stop/" + projectileId); }
         internal static void PlaySuper(int channel, string name, bool loop = false) { }
         internal static void StopSuper() { }
     }
@@ -404,6 +420,11 @@ namespace CupheadHallownest
         internal void ReleaseChaserOrbit(HeroController owner)
         {
             foreach (var bullet in Active) bullet.ReleaseOrbit(owner);
+        }
+        internal void ReplaceTurret(HeroController hero, CupheadBullet replacement, Vector2 aim)
+        {
+            foreach (var bullet in Active)
+                if (bullet != replacement && bullet.CanReplaceTurret(hero)) { bullet.LaunchTurret(aim); return; }
         }
         internal CupheadBullet FindParryTurret(HeroController hero, Vector2 center, float maxDistanceSquared)
         {

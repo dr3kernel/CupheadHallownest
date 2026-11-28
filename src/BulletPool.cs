@@ -45,6 +45,12 @@ namespace CupheadHallownest
             var art = new GameObject("Visual");
             art.transform.SetParent(go.transform, false);
             art.AddComponent<SpriteRenderer>();
+            for (int i = 1; i <= 2; i++)
+            {
+                var trail = new GameObject(i == 1 ? "Trail1" : "Trail2");
+                trail.transform.SetParent(go.transform, false);
+                trail.AddComponent<SpriteRenderer>().enabled = false;
+            }
 
             var carrier = new GameObject("NativeContact");
             carrier.transform.SetParent(go.transform, false);
@@ -59,6 +65,14 @@ namespace CupheadHallownest
         {
             foreach (var bullet in active)
                 if (bullet != null) bullet.ReleaseOrbit(hero);
+        }
+
+        internal void ReplaceTurret(HeroController hero, CupheadBullet replacement, Vector2 aim)
+        {
+            CupheadBullet previous = null;
+            foreach (var bullet in active)
+                if (bullet != null && bullet != replacement && bullet.CanReplaceTurret(hero)) { previous = bullet; break; }
+            previous?.LaunchTurret(aim);
         }
 
         internal CupheadBullet FindParryTurret(HeroController hero, Vector2 center, float maxDistanceSquared)
@@ -192,7 +206,8 @@ namespace CupheadHallownest
 
         internal bool Spawn(Vector3 pos, Sprite[] fxFrames, float angle, float scale, float worldSize, bool impact,
                             bool unscaled, string origin, ParryEffectKind parry = ParryEffectKind.None,
-                            CupheadAnimationSystem attachment = null, int attachmentOrder = 1)
+                            CupheadAnimationSystem attachment = null, int attachmentOrder = 1,
+                            float frameRate = 24f, Vector2 drift = default)
         {
             if (fxFrames == null || fxFrames.Length == 0) return false;
 
@@ -216,7 +231,8 @@ namespace CupheadHallownest
                 fx.transform.position = pos;
                 fx.transform.rotation = Quaternion.Euler(0, 0, angle);
                 fx.gameObject.SetActive(true);
-                fx.Activate(fxFrames, scale, worldSize, impact, unscaled, origin == "projectile", parry, attachment, attachmentOrder);
+                fx.Activate(fxFrames, scale, worldSize, impact, unscaled, origin == "projectile", parry,
+                    attachment, attachmentOrder, frameRate, drift);
                 if (parry == ParryEffectKind.Aura)
                 {
                     if (attachmentOrder == 1) auraA = fx;

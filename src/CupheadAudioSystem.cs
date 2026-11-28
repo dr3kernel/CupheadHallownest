@@ -23,6 +23,8 @@ namespace CupheadHallownest
         private GameObject audioHost;
         private AudioSource[] sfxSources;
         private AudioSource firingLoopSource;
+        private readonly AudioSource turretLoopSource;
+        private int turretLoopOwner;
         private readonly AudioSource[] superSources = new AudioSource[2];
         private int sourceIndex = 0;
         private const int PoolSize = 14;
@@ -54,6 +56,11 @@ namespace CupheadHallownest
             firingLoopSource.spatialBlend = 0f;
             firingLoopSource.loop = true;
             firingLoopSource.volume = 0.80f;
+            turretLoopSource = audioHost.AddComponent<AudioSource>();
+            turretLoopSource.playOnAwake = false;
+            turretLoopSource.loop = true;
+            turretLoopSource.spatialBlend = 0f;
+            turretLoopSource.volume = .3f;
 
             for (int i = 0; i < superSources.Length; i++)
             {
@@ -266,12 +273,35 @@ namespace CupheadHallownest
                     PlayVariation("sfx_player_weapon_charge_full_fireball");
                     break;
                 case "Crackshot":
-                    PlayVariation("sfx_player_weapon_crackshot_turret_shoot");
                     break;
                 default:
                     PlayVariation("sfx_player_weapon_exploder_fire");
                     break;
             }
+        }
+
+        internal static void StartTurretLoop(int projectileId)
+        {
+            var audio = instance;
+            if (audio == null) return;
+            Play("sfx_player_weapon_crackshot_turret_loop_start");
+            var clip = audio.GetClip("sfx_player_weapon_crackshot_turret_loop");
+            if (clip == null) return;
+            audio.turretLoopOwner = projectileId;
+            audio.turretLoopSource.clip = clip;
+            audio.turretLoopSource.Play();
+#if ATHENA_VERIFICATION
+            AthenaProbe.ObserveOriginAudio("turret-loop", clip, audio.turretLoopSource.pitch);
+#endif
+        }
+
+        internal static void StopTurretLoop(int projectileId)
+        {
+            var audio = instance;
+            if (audio == null || projectileId == 0 || projectileId != audio.turretLoopOwner) return;
+            audio.turretLoopSource.Stop();
+            audio.turretLoopSource.clip = null;
+            audio.turretLoopOwner = 0;
         }
 
         // ==========================================
@@ -283,6 +313,10 @@ namespace CupheadHallownest
             if (isEX)
             {
                 if (weapon == "Peashooter") PlayVariation("sfx_player_weapon_peashoot_ex_impact");
+                if (weapon == "Lobber") PlayVariation("sfx_player_weapon_bouncer_ex_explosion");
+                if (weapon == "CrackshotLaunch") Play("sfx_player_weapon_crackshot_turret_parryexplode");
+                if (weapon == "Chaser" || weapon == "Roundabout" || weapon == "TwistUp")
+                    PlayVariation("sfx_player_ex_impact_hit");
                 return;
             }
 

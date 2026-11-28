@@ -341,10 +341,11 @@ namespace CupheadHallownest
         {
             Vector3 contactPoint = new Vector3(target.ContactPoint.x, target.ContactPoint.y, targetOrigin.z);
             bool whetstone = target.Kind == ParryTargetKind.Whetstone;
+            float multiplier = target.Turret != null && target.Turret.TurretLaunched
+                ? 1f : ParryGeometry.RewardMultiplier(target.Kind);
 
             if (target.Turret != null)
             {
-                CupheadAudioSystem.Play("sfx_player_weapon_crackshot_turret_parry");
                 target.Turret.LaunchTurret(ModEntry.Aim(hero));
             }
             if (target.ProjectileDamage != null)
@@ -368,7 +369,6 @@ namespace CupheadHallownest
             CupheadAudioSystem.PlayVariation("sfx_player_parry_slap");
 
             // Contact is the only award point. Resumption owns animation, impulse and buffered inputs.
-            float multiplier = ParryGeometry.RewardMultiplier(target.Kind);
             ParryReward reward = multiplier > 0f ? mod.Charms.ClaimParryReward(hero, engine, multiplier) : default;
             mod.Effects.ParrySpark(targetOrigin, contactPoint, whetstone, reward.SuppressNormalSpark);
 #if ATHENA_VERIFICATION

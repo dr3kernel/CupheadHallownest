@@ -72,6 +72,7 @@ namespace UnityEngine
         public static float Abs(float a) => Math.Abs(a);
         public static float Max(float a, float b) => Math.Max(a, b);
         public static float Min(float a, float b) => Math.Min(a, b);
+        public static float Round(float value) => (float)Math.Round(value);
         public static int Min(int a, int b) => Math.Min(a, b);
         public static int Max(int a, int b) => Math.Max(a, b);
         public static int Clamp(int a, int min, int max) => Math.Max(min, Math.Min(a, max));
@@ -275,8 +276,10 @@ namespace UnityEngine
         internal static Func<Vector2, float, Vector2, float, RaycastHit2D[]> Cast;
         internal static Func<Vector2, Vector2, float, Vector2, float, RaycastHit2D[]> BoxCast;
         public static int BoxCastNonAlloc(Vector2 at, Vector2 size, float angle, Vector2 dir, RaycastHit2D[] buffer,
-            float distance, int mask) => Copy(BoxCast?.Invoke(at, size, angle, dir, distance), buffer);
+            float distance, int mask) => Copy(BoxCast != null ? BoxCast(at, size, angle, dir, distance) :
+                Cast?.Invoke(at, size.y * .5f, dir, distance), buffer);
         internal static Func<Vector2, float, Collider2D[]> Overlap;
+        internal static Func<Vector2, Vector2, float, Collider2D[]> OverlapBox;
         internal static Collider2D[] LastOverlapBuffer;
         internal static Func<Vector2, Vector2, RaycastHit2D[]> Line;
         public static int Linecast(Vector2 from, Vector2 to, ContactFilter2D filter, RaycastHit2D[] buffer) =>
@@ -291,6 +294,11 @@ namespace UnityEngine
         {
             LastOverlapBuffer = buffer;
             return Copy(Overlap?.Invoke(at, radius), buffer);
+        }
+        public static int OverlapBoxNonAlloc(Vector2 at, Vector2 size, float angle, Collider2D[] buffer, int mask)
+        {
+            LastOverlapBuffer = buffer;
+            return Copy(OverlapBox != null ? OverlapBox(at, size, angle) : Overlap?.Invoke(at, size.y * .5f), buffer);
         }
 
         private static int Copy<T>(T[] results, T[] destination)

@@ -81,7 +81,6 @@ namespace CupheadHallownest
         internal const float RoundaboutExPulseSeconds = 0.20f;
         internal const float RoundaboutExForwardPixels = 400f;
         internal const float RoundaboutExLateralPixels = 110f;
-        internal const float RoundaboutExCatchPixels = 35f;
         internal const float RoundaboutReturnOriginalDamage = 12.75f;
         internal const int PeashooterExMaxDamage = 25;
         internal const float PeashooterExPulseDistancePixels = 80f;
@@ -94,6 +93,7 @@ namespace CupheadHallownest
         internal const float CrackshotCometMaxAngle = 170f;
         internal const float TurretLaunchPixels = 100f;
         internal const float TurretDeploySeconds = .5f;
+        internal const float TurretSecondParrySeconds = .15f;
         internal const int TurretShots = 5;
         internal const int TurretBodyDamage = 12;
         internal const int TurretParryDamage = 14;
@@ -101,7 +101,8 @@ namespace CupheadHallownest
         internal const float TurretHoverWidthPixels = 37f;
         internal const float TurretHoverHeightPixels = 35f;
         internal const float TurretHoverSpeed = 0.9f;
-        internal const float ChargeExRadiusPixels = 300f;
+        internal const float ChargeExRadiusPixels = 119.67706f;
+        internal const float ChargeExColliderOffsetPixels = -14.04756f;
         internal const float ChargeExOffsetPixels = 125f;
         internal const float ConvergeFanDegrees = 25f;
         internal const float ConvergeLockedFanDegrees = 4f;
@@ -109,7 +110,8 @@ namespace CupheadHallownest
         internal const float ConvergeOpeningSeconds = 1.8f;
         internal const float ConvergeExLengthPixels = 2000f;
         internal const float ConvergeExOffsetPixels = 100f;
-        internal const float ConvergeExHeightPixels = 86.5f;
+        internal const float ConvergeExCenterPixels = 925f;
+        internal const float ConvergeExHeightPixels = 80f;
         internal const float ConvergeExDuration = 0.30f;
         internal const int CyclonePulseDamage = 8;
         internal const int CycloneMaxDamage = 37;
@@ -122,20 +124,18 @@ namespace CupheadHallownest
 
         // Hallownest calibration and defaults retained where original evidence is incomplete.
         internal const float SpreadConeDegrees = 60f;
-        internal const float PeashooterRadius = .35f;
-        internal const float ChargeExExtent = 1.40f;
         internal const float ChaserTurnRate = 8f;
         internal const float ChaserJitterDegrees = 5f;
         internal const int RoundaboutReturnHostDamage = 8;
         internal const float TurretCadenceSeconds = .28f;
         internal const float HomingScanRadius = 9f;
-        internal const float LobberBounceMinimum = 2f;
         internal const float LobberBounceLossPixels = 800f;
         internal const int CrackshotCometHostDamage = 3;
-        internal const float LobberExHostRadius = .65f;
+        internal const float LobberExplosionPixels = 140f;
         internal static readonly ShotProfile ChargeFull = new ShotProfile(46f, 28, 1300f, 30f);
 
         private static readonly float[] RoundaboutTurn = { 550f, 450f, 520f, 480f };
+        private static readonly float[] RoundaboutLateral = { 100f, 50f, 80f, 70f };
         private static readonly float[] TwistUpHorizontal = { 630f, 819f, 945f };
         private static readonly float[] TwistUpRamp = { 1.08f, .81f, .945f };
 
@@ -157,6 +157,12 @@ namespace CupheadHallownest
         internal static int ChargeDamage(ShotProfile shot, bool original) =>
             original ? (int)shot.OriginalDamage : shot.HostDamage;
         internal static float RoundaboutTurnPixels(int shot) => RoundaboutTurn[shot & 3];
+        internal static float RoundaboutLateralPixels(int shot) => RoundaboutLateral[shot & 3];
+        internal static float SpreadSpeedRatio(int lane)
+        {
+            int outer = Math.Abs(lane - 2);
+            return outer == 0 ? 1f : outer == 1 ? .5f : .75f;
+        }
         internal static float TwistSpeed(int lane) => TwistUpHorizontal[lane];
         internal static float TwistRamp(int lane) => TwistUpRamp[lane];
 

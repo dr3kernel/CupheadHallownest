@@ -178,15 +178,15 @@ namespace CupheadHallownest
             AddParry(atlas);
             clips.Add("bench_rest", clips["duck_idle"]);
 
-            // SUPER I: BEAM (24 FPS, 41 frames)
-            try
+            var beamBody = atlas.ReadParryFrames("cuphead_super_beam_", 23, new List<string>());
+            if (beamBody != null)
             {
-                var beamSeq = atlas.Sequence("cuphead_super_beam");
-                var beamTimes = new float[beamSeq.Length];
+                var beamTimes = new float[beamBody.Length];
                 for (int i = 0; i < beamTimes.Length; i++) beamTimes[i] = i / 24f;
-                clips.Add("super_beam", new Clip(beamSeq, beamTimes, beamSeq.Length / 24f, false));
+                clips.Add("super_beam", new Clip(beamBody, beamTimes, CupheadSuperSystem.BeamIntroSeconds, false));
+                clips.Add("super_beam_loop", new Clip(new[] { beamBody[20], beamBody[21], beamBody[22] },
+                    new[] { 0f, 1f / 24f, 2f / 24f }, 3f / 24f, true));
             }
-            catch { }
 
             // Cuphead track of anim_super_invincible_start (335), through EndPlayerAnimation at frame 32.
             var invincibleNames = new[] { "0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008",
@@ -200,15 +200,15 @@ namespace CupheadHallownest
                 clips.Add("super_invincible", new Clip(invincibleFrames, times, 32f / 24f, false));
             }
 
-            // SUPER III: GHOST
-            try
+            // Cuphead body track in anim_super_ghost_start (334). The final
+            // exposure holds through the EndPlayerAnimation event.
+            var ghostBody = atlas.TrySequence("player_ch_superII_bodyfloat");
+            if (ghostBody != null)
             {
-                var ghostSeq = atlas.Sequence("ch_superIII");
-                var ghostTimes = new float[ghostSeq.Length];
-                for (int i = 0; i < ghostTimes.Length; i++) ghostTimes[i] = i / 24f;
-                clips.Add("super_ghost", new Clip(ghostSeq, ghostTimes, ghostSeq.Length / 24f, true));
+                var times = new float[ghostBody.Length];
+                for (int i = 0; i < times.Length; i++) times[i] = i / 24f;
+                clips.Add("super_ghost_intro", new Clip(ghostBody, times, CupheadSuperSystem.GhostIntroSeconds, false));
             }
-            catch { }
 
             // The existing host hard-landing presentation shares the intro artwork.
             try

@@ -190,16 +190,17 @@ namespace CupheadHallownest
             Vector3 origin = centered ? collider.bounds.center : CupheadCombatSystem.ClipMuzzle(collider.bounds.center, muzzle, out wall);
             if (weapon == Weapon.Charge)
             {
-                float offset = WeaponProfiles.ChargeExOffsetPixels * mod.MotionScale * (h.cState.facingRight ? 1f : -1f);
-                Vector3 forward = origin + new Vector3(offset, 0f, 0f);
+                float offset = WeaponProfiles.ChargeExOffsetPixels * mod.MotionScale;
+                Vector3 forward = origin + (Vector3)(dir * offset);
                 var shifted = CupheadCombatSystem.ClipMuzzle(origin, forward, out wall);
                 if (wall == null) origin = shifted;
                 wall = null;
             }
-            if (weapon == Weapon.Converge && wall != null)
+            if (weapon == Weapon.Converge)
             {
-                // With the artistic anchor blocked, both beam halves still begin on the hero's side.
-                origin = collider.bounds.center;
+                if (wall != null) origin = collider.bounds.center;
+                else origin = CupheadCombatSystem.ClipMuzzle(origin,
+                    origin + (Vector3)(dir * (WeaponProfiles.ConvergeExOffsetPixels * mod.MotionScale)), out _);
                 wall = null;
             }
             if (!LaunchVolley(h, origin, dir, wall, shot, ex: true, fullCharge: false)) return;
@@ -238,6 +239,8 @@ namespace CupheadHallownest
                     pool.ReleaseChaserOrbit(hero);
                     for (int i = 0; i < volleyCount; i++) volley[i].Bullet.ArmOrbit(hero);
                 }
+                else if (ex && weapon == Weapon.Crackshot)
+                    pool.ReplaceTurret(hero, volley[0].Bullet, aim);
                 return true;
             }
             finally
@@ -278,7 +281,13 @@ namespace CupheadHallownest
                     {
                         aim = Rotate(Vector2.right, lane * (360f / shot.Count));
                     }
-                    else aim = Rotate(aim, (lane - (shot.Count - 1) * .5f) * (WeaponProfiles.SpreadConeDegrees / (shot.Count - 1)));
+                    else
+                    {
+                        aim = Rotate(aim, (lane - 2) * (WeaponProfiles.SpreadConeDegrees / (shot.Count - 1)));
+                        speed *= WeaponProfiles.SpreadSpeedRatio(lane);
+                        range -= Math.Abs(lane - 2) * 20f * scale;
+                        optionA = Math.Abs(lane - 2);
+                    }
                     break;
                 case Weapon.Chaser:
                     aim = Rotate(aim, ex ? lane * (360f / shot.Count) :
@@ -293,6 +302,8 @@ namespace CupheadHallownest
                 case Weapon.Roundabout:
                     optionA = (ex ? WeaponProfiles.RoundaboutExForwardPixels :
                         WeaponProfiles.RoundaboutTurnPixels(roundaboutIndex)) * scale;
+                    optionB = (ex ? WeaponProfiles.RoundaboutExLateralPixels :
+                        WeaponProfiles.RoundaboutLateralPixels(roundaboutIndex)) * scale;
                     break;
                 case Weapon.Lobber:
                     if (!ex)
@@ -318,6 +329,12 @@ namespace CupheadHallownest
                         aim = MuzzleRules.FacesRight(aim.x, hero.cState.facingRight) ? Vector2.right : Vector2.left;
                         speed = WeaponProfiles.TwistSpeed(lane) * scale;
                         optionA = WeaponProfiles.TwistRamp(lane);
+                    }
+                    else
+                    {
+                        origin = CupheadCombatSystem.ClipMuzzle(origin, origin + (Vector3)(aim * (120f * scale)),
+                            out var cycloneWall);
+                        if (wall == null) wall = cycloneWall;
                     }
                     break;
             }

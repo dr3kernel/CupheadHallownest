@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.IO;
 using System.Reflection;
@@ -94,6 +95,10 @@ namespace CupheadHallownest
             Run("Charge EX hits visible entity only once, excluding blocked one", Radial);
             Run("Converge EX stops at an earlier solid and has a bounded life", Converge);
             Run("Peashooter EX hits one entity through multiple colliders, recycles history", PeaPulses);
+            Run("Peashooter EX uses its intro, body loop, offset circle and accepted-hit sound", PeaExPresentation);
+            Run("Charge full collider follows the intro keys into the loop", ChargeFullContactKeys);
+            Run("Cyclone EX sweeps the tapered footprint upright", CycloneContactGeometry);
+            Run("P. Turret loop stops on replacement and a delayed second parry consumes it", SecondTurretParry);
             Run("Peashooter EX keeps all pulses until a target accepts damage", () => ImmunePulses("Peashooter", 25, 3));
             Run("Twist-Up EX keeps all pulses until a target accepts damage", () => ImmunePulses("TwistUp", 37, 5));
             Run("Peashooter EX shares three pulses and a 25-damage budget between targets", PeaGlobalBudget);
@@ -165,11 +170,13 @@ namespace CupheadHallownest
 
         private static ModEntry Fixture(string weapon = "Peashooter")
         {
+            CupheadAudioSystem.Events.Clear();
             Time.time = Time.fixedTime = Time.unscaledTime = 0;
             Time.deltaTime = Time.fixedDeltaTime = .02f;
             Time.frameCount = 0;
             Physics2D.Cast = null;
             Physics2D.BoxCast = null;
+            Physics2D.OverlapBox = null;
             Physics2D.Overlap = null;
             Physics2D.Line = null;
             FixtureCombat.Hits.Clear();
@@ -193,7 +200,14 @@ namespace CupheadHallownest
                 Check(m.Trace.Count == count, "initial volley size");
                 Check(m.Trace.All(s => s.Stage == "spawn" && s.Weapon == asset && !s.EX && s.Damage == damage && s.Range > 0f && s.Radius > 0f),
                     "initial spawn payload");
-                Near(m.Trace[0].Speed, speedPx * m.MotionScale, "initial speed");
+                Near(m.Trace[weapon == "Spread" ? count / 2 : 0].Speed, speedPx * m.MotionScale, "reference speed");
+                if (weapon == "Spread")
+                {
+                    Near(m.Trace[0].Speed, .75f * speedPx * m.MotionScale, "outer pellets");
+                    Near(m.Trace[1].Speed, .5f * speedPx * m.MotionScale, "inner pellets");
+                    Near(m.Trace[0].Range, (375f - 40f) * m.MotionScale, "outer pellet distance");
+                    Near(m.Trace[1].Range, (375f - 20f) * m.MotionScale, "inner pellet distance");
+                }
                 if (weapon == "Spread" || weapon == "Converge")
                 {
                     Near(m.Trace[0].Direction.y, -m.Trace[count - 1].Direction.y, "symmetric outer shots");
@@ -474,7 +488,7 @@ namespace CupheadHallownest
         {
             var m = Fixture(weapon);
             m.Weapons.TryShoot(m.Hero);
-            for (int i = 0; i < rate / 2; i++) Step(m, 1f / rate);
+            for (int i = 0; i < rate; i++) Step(m, 1f / rate);
             return (m.Pool.Active.Single().transform.position, m.Trace.First(), m.Trace.Last());
         }
 
@@ -484,7 +498,8 @@ namespace CupheadHallownest
             var b = StageAt("Roundabout", 120);
             Check(a.Stage.Stage == "second-stage" && a.Stage.Direction.x < 0f, "reverse");
             Near(a.Stage.Position.x - a.Start.Position.x, 550f / 55f, "550 px from the actual fixture muzzle");
-            Near(a.Stage.Speed, 1400f / 55f * 1.6f, "return speed");
+            Near(a.Stage.Position.y - a.Start.Position.y, 50f / 55f, "half lateral turn");
+            Near(a.Stage.Speed, 1400f / 55f, "recovered return speed");
             Near(a.Point.x, b.Point.x, "end position both rates");
             Check(a.Start.Damage == 5 && a.Stage.Damage == 8, "return applies calibrated 8 independently of speed");
         }
@@ -496,7 +511,7 @@ namespace CupheadHallownest
             Physics2D.Cast = (start, radius, direction, max) =>
                 direction.x < 0f ? new[] { Sample(enemy, 0) } : null;
             m.Weapons.TryShoot(m.Hero);
-            for (int i = 0; i < 30 && m.Pool.ActiveCount != 0; i++) Step(m, .02f);
+            for (int i = 0; i < 40 && m.Pool.ActiveCount != 0; i++) Step(m, .02f);
             Check(FixtureCombat.Hits.Single() == (1, 8, AttackTypes.Nail),
                 "return stage applies the new damage through the same native contract");
         }
@@ -573,7 +588,11 @@ namespace CupheadHallownest
             m.Weapons.TriggerEXShot(m.Hero);
             Physics2D.Cast = (origin, radius, dir, range) => new[] { Sample(enemy, .1f) };
             Physics2D.Line = (origin, end) => end.x > 3.5f ? new[] { Sample(wall, .1f) } : null;
-            Physics2D.Overlap = (origin, radius) => new[] { enemy, allyInBlast, behindWall };
+            Physics2D.Overlap = (origin, radius) =>
+            {
+                Near(radius, 140f / 55f, "separate Bouncer explosion prefab radius");
+                return new[] { enemy, allyInBlast, behindWall };
+            };
             Step(m, .02f);
             Check(FixtureCombat.Hits.Select(hit => hit.Id).SequenceEqual(new[] { 1, 2 }) &&
                   FixtureCombat.Hits.All(hit => hit.Damage == 28) && m.Pool.ActiveCount == 0, "direct target deduplicated, wall respected");
@@ -754,7 +773,8 @@ namespace CupheadHallownest
             Check(rebound.transform.position.x - before < firstAdvance, "outbound harmonic step decelerates");
             for (int i = 0; i < 8; i++) Step(m, .02f);
             Near(rebound.transform.position.x - start, Mathf.Sin(Mathf.PI / 4f) * 400f / 55f, "halfway elliptical x");
-            Near(rebound.transform.position.y - m.Trace[0].Position.y, 110f / 55f, "halfway elliptical y");
+            Near(rebound.transform.position.y - m.Trace[0].Position.y, Mathf.Sin(Mathf.PI / 4f) * 55f / 55f,
+                "halfway sine-eased lateral component");
             float furthest = rebound.transform.position.x;
             for (int i = 0; i < 70 && m.Pool.ActiveCount != 0; i++)
             {
@@ -938,7 +958,8 @@ namespace CupheadHallownest
             var blocked = Target(2, 3f);
             Physics2D.Overlap = (at, radius) =>
             {
-                Near(radius, 300f / 55f, "radius of radial attack");
+                Near(radius, 119.67706f / 55f, "burst prefab radius");
+                Near(at.x, (125f - 14.04756f) / 55f, "burst prefab collider offset");
                 return new[] { visible, visible, blocked };
             };
             Physics2D.Line = (from, to) => to.x > 2.5f ? new[] { Sample(Target(0, 2.5f, true), 2.5f) } : null;
@@ -946,7 +967,9 @@ namespace CupheadHallownest
             Near(m.Trace.Single().Position.x, 125f / 55f, "burst is offset toward facing");
             Step(m, .02f);
             Check(FixtureCombat.Hits.Single() == (1, 26, AttackTypes.Spell), "one unoccluded hit");
-            Check(m.Pool.ActiveCount == 0, "radial is one-shot");
+            Check(m.Pool.ActiveCount == 1, "burst remains for the source clip");
+            for (int i = 0; i < 32; i++) Step(m, .02f);
+            Check(m.Pool.ActiveCount == 0 && FixtureCombat.Hits.Count == 1, "burst lifetime and single hit per target");
         }
 
         private static void Converge()
@@ -958,9 +981,9 @@ namespace CupheadHallownest
             Physics2D.BoxCast = (at, size, angle, dir, length) =>
             {
                 queries++;
-                Near(size.y, 86.5f / 55f, "beam cross-section");
+                Near(size.y, 80f / 55f, "beam cross-section");
                 Near(Math.Abs(angle), 90f, "local long axis rotated to world vertical");
-                Near(length + size.x, (dir.y > 0 ? 1100f : 900f) / 55f, "asymmetric local endpoints");
+                Near(length + size.x, (dir.y > 0 ? 1925f : 75f) / 55f, "asymmetric local endpoints");
                 Near(at.y - size.x * .5f * dir.y, anchor.y, "cast starts at anchor, not a rounded end");
                 return dir.y > 0 ? new[] { Sample(behind, 5), Sample(wall, 3), Sample(front, 2) } :
                     new[] { Sample(front, 0), Sample(below, 3) };
@@ -971,6 +994,94 @@ namespace CupheadHallownest
             Check(queries > 2 && FixtureCombat.Hits.Select(h => h.Id).SequenceEqual(new[] { 1, 3 }) &&
                   FixtureCombat.Hits.All(h => h.Damage == 21), "each half stops at terrain and shares deduplication");
             Check(m.Pool.ActiveCount == 0, "bounded visual/hitbox life");
+        }
+
+        private static void PeaExPresentation()
+        {
+            var m = Fixture();
+            var intro = new Sprite { name = "intro", pixelsPerUnit = 3f };
+            var loop = new Sprite { name = "loop", pixelsPerUnit = 2f };
+            m.Atlas.IntroFrames = new[] { intro, intro, intro };
+            m.Atlas.ProjectileFrames = new[] { loop };
+            m.Weapons.TriggerEXShot(m.Hero);
+            var bullet = m.Pool.Active.Single();
+            var renderer = bullet.transform.Find("Visual").GetComponent<SpriteRenderer>();
+            var late = typeof(CupheadBullet).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic);
+            Check(renderer.sprite == intro, "first displayed frame is the EX intro");
+            Near(renderer.transform.localScale.x / intro.pixelsPerUnit, m.Visual.PixelScale, "intro PPU");
+            var spawn = m.Trace.Single();
+            int casts = 0;
+            Physics2D.Cast = (at, radius, axis, length) =>
+            {
+                if (radius == 0f) return null;
+                if (casts++ == 0)
+                {
+                    Near(at.x - spawn.Position.x, 120f / 55f, "EX collider forward offset");
+                    Near(at.y - spawn.Position.y, -5f / 55f, "EX collider vertical offset");
+                    Near(radius, 70f / 55f, "EX collider radius");
+                }
+                return null;
+            };
+            for (int i = 0; i < 7; i++) Step(m, .02f);
+            late.Invoke(bullet, null);
+            Check(casts > 0 && renderer.sprite == loop, "EX intro hands off to its flight loop");
+            Near(renderer.transform.localScale.x / loop.pixelsPerUnit, m.Visual.PixelScale, "loop PPU");
+            var target = Target(7, 6f);
+            Physics2D.Cast = (at, radius, axis, length) => radius > 0f ? new[] { Sample(target, .01f) } : null;
+            Step(m, .02f);
+            Check(CupheadAudioSystem.Events.Count(e => e == "Peashooter/EX-impact") == 1,
+                "impact sound only after an accepted pulse");
+        }
+
+        private static void ChargeFullContactKeys()
+        {
+            var m = Fixture("Charge");
+            m.Weapons.HandleAttackInput(m.Hero, true);
+            Time.time = Time.fixedTime = 1.01f;
+            m.Weapons.HandleAttackInput(m.Hero, false);
+            Check(m.Trace.Single().Weapon == "ChargeFull", "charged stage launches");
+            var observed = new List<Vector2>();
+            Physics2D.BoxCast = (at, size, angle, dir, range) => { observed.Add(size); return null; };
+            for (int i = 0; i < 8; i++) Step(m, .02f);
+            Check(observed.Count == 8 && observed[0].y < observed[4].y, "intro collider grows");
+            Near(observed.Last().x, 152.40141f / 55f, "full loop width");
+            Near(observed.Last().y, 80f / 55f, "full loop height");
+        }
+
+        private static void CycloneContactGeometry()
+        {
+            var m = Fixture("TwistUp");
+            var widths = new List<float>();
+            Physics2D.BoxCast = (at, size, angle, dir, range) =>
+            {
+                Near(angle, 0f, "collider upright while the path rotates");
+                widths.Add(size.x);
+                return null;
+            };
+            m.Weapons.TriggerEXShot(m.Hero);
+            Step(m, .02f);
+            Check(widths.Count == 4 && widths.Zip(widths.Skip(1), (a, b) => a < b).All(x => x),
+                "tapered lower and upper sections");
+            Near(widths[0] / widths[3], 81f / 180f, "narrow edge relative to wide edge");
+        }
+
+        private static void SecondTurretParry()
+        {
+            var m = Fixture("Crackshot");
+            m.Weapons.TriggerEXShot(m.Hero);
+            var previous = m.Pool.Active.Single();
+            int id = previous.ProjectileId;
+            for (int i = 0; i < 28; i++) Step(m, .02f);
+            Check(previous.CanParryTurret(m.Hero) && CupheadAudioSystem.Events.Contains("turret-start/" + id),
+                "turret hum starts at deployment");
+            m.Meter.Set(100f);
+            m.Weapons.TriggerEXShot(m.Hero);
+            Check(previous.TurretLaunched && !previous.CanParryTurret(m.Hero) &&
+                CupheadAudioSystem.Events.Contains("turret-stop/" + id), "replacement launches the old turret and releases its loop");
+            for (int i = 0; i < 8; i++) Step(m, .02f);
+            Check(previous.CanParryTurret(m.Hero), "flying turret is parryable only after the source timeout");
+            previous.LaunchTurret(Vector2.right);
+            Check(!m.Pool.Active.Contains(previous), "second parry consumes the flying turret");
         }
 
         private static void PeaPulses()
@@ -1085,16 +1196,24 @@ namespace CupheadHallownest
         {
             var m = Fixture();
             Collider2D near = Target(1, 2), behind = Target(2, 5), wall = Target(0, 3, true);
-            Physics2D.Cast = (at, radius, dir, max) =>
+            var floor = Target(0, 0, true);
+            floor.transform.position = new Vector3(0f, -2f, 0f);
+            Physics2D.BoxCast = (at, size, angle, dir, max) =>
             {
-                Near(at.x, .5f, "beam origin");
-                return new[] { Sample(behind, 5), Sample(wall, 3), Sample(near, 2), Sample(near, 2) };
+                Near(at.x, m.Visual.VisualFeet.x + 46.5f * m.Visual.PixelScale, "beam origin");
+                Near(at.y, m.Visual.VisualFeet.y + 76f * m.Visual.PixelScale, "beam height above anchor");
+                Near(size.y, 460f * m.Visual.PixelScale, "beam vertical contact extent");
+                Near(max + size.x, 1532f * m.Visual.PixelScale, "beam length");
+                return new[] { Sample(floor, 0), Sample(behind, 5), Sample(wall, 3), Sample(near, 2), Sample(near, 2) };
             };
             m.Meter.Set(100);
             Check(m.Super.TriggerSuper() && m.Meter.Value == 0 && m.Super.LocksHorizontalMovement && StateIs(m, "super_beam"), "beam state");
+            for (int i = 0; i < 75; i++) Step(m, .02f);
+            Check(FixtureCombat.Hits.Count == 0, "beam startup has no damage");
             for (int i = 0; i < 70; i++) Step(m, .02f);
             Check(FixtureCombat.Hits.Select(h => h.Damage).SequenceEqual(new[] { 15, 14, 15, 14, 15 }) &&
                   FixtureCombat.Hits.All(h => h.Id == 1), "five legal pulses only");
+            Check(m.Effects.BeamImpacts == 5, "one effect per accepted pulse");
             Check(!m.Super.IsExecuting && !m.Super.LocksHorizontalMovement && !StateIs(m, "super_beam"), "beam ownership released");
         }
 
@@ -1141,9 +1260,19 @@ namespace CupheadHallownest
             m.Meter.Set(100);
             var target = Target(1, 4);
             Physics2D.Overlap = (at, radius) => new[] { target };
+            Physics2D.OverlapBox = (at, size, angle) =>
+            {
+                Near(at.y - m.Effects.GhostPoint.y, 175f * m.Visual.PixelScale, "ghost box follows the Cuphead node and collider offset");
+                Near(size.x, 200f * m.Visual.PixelScale, "ghost box width");
+                Near(size.y, 300f * m.Visual.PixelScale, "ghost box height");
+                return new[] { target };
+            };
             Check(m.Super.TriggerSuper() && m.Effects.GhostActive, "ghost begins");
-            for (int i = 0; i < 12; i++) Step(m, .02f);
-            Check(m.Effects.GhostPoint.x > 2f && FixtureCombat.Hits.Any(h => h.Id == 1), "ghost advances and pulses");
+            for (int i = 0; i < 130; i++) Step(m, .02f);
+            Check(m.Effects.GhostAge < 0f && FixtureCombat.Hits.Count == 0, "summon stays harmless before animation event");
+            for (int i = 0; i < 20; i++) Step(m, .02f);
+            Check(m.Effects.GhostAge > 0f && m.Effects.GhostPoint.x > 2f &&
+                FixtureCombat.Hits.Any(h => h.Id == 1), "ghost advances and pulses");
             int hits = FixtureCombat.Hits.Count;
             m.Hero.cState.transitioning = true;
             Step(m, .02f);
@@ -2350,7 +2479,7 @@ namespace CupheadHallownest
                 Check(exBullet != null, $"spawned {weapon} EX bullet must exist");
                 var exRend = (SpriteRenderer)rendField.GetValue(exBullet);
                 Check(exRend != null, $"ex bullet renderer must exist for {weapon}");
-                expectedScale = m.Visual.PixelScale * exRend.sprite.pixelsPerUnit;
+                expectedScale = m.Visual.PixelScale * exRend.sprite.pixelsPerUnit * (weapon == "TwistUp" ? .5f : 1f);
                 float actualExScale = exRend.transform.localScale.x;
                 Check(Mathf.Abs(actualExScale - expectedScale) < 0.0001f,
                     $"{weapon} EX bullet localScale.x must match 1:1 PixelScale {expectedScale:F6} (was {actualExScale:F6})");

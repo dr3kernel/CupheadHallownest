@@ -5,7 +5,6 @@ namespace CupheadHallownest
     internal static class BallisticRules
     {
         internal static float PeashooterCadence => WeaponProfiles.At(0).Cadence;
-        internal const float PeashooterRadius = WeaponProfiles.PeashooterRadius;
         internal static float PeashooterRange => WeaponProfiles.At(0).Basic.Range(1f);
         internal static int PeashooterDamage => WeaponProfiles.At(0).Basic.HostDamage;
         internal const float RoundaboutReturnMultiplier = WeaponProfiles.RoundaboutReturnMultiplier;
@@ -22,7 +21,6 @@ namespace CupheadHallownest
         internal const float ChaserExOrbitPixels = WeaponProfiles.ChaserOrbitPixels;
         internal const float ChaserExOrbitEnterSeconds = WeaponProfiles.ChaserOrbitEnterSeconds;
         internal const float ChargeExRadiusPixels = WeaponProfiles.ChargeExRadiusPixels;
-        internal const float ChargeExExtent = WeaponProfiles.ChargeExExtent;
         internal static float CrackshotCadence => WeaponProfiles.At(6).Cadence;
         internal const float TurretCadenceSeconds = WeaponProfiles.TurretCadenceSeconds;
         internal const int TurretShots = WeaponProfiles.TurretShots;

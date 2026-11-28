@@ -16,10 +16,12 @@ namespace CupheadHallownest
         private readonly HashSet<string> missingSequences = new HashSet<string>(StringComparer.Ordinal);
         private readonly Dictionary<string, Sprite[]> normalProjectiles = new Dictionary<string, Sprite[]>(StringComparer.Ordinal);
         private readonly Dictionary<string, Sprite[]> exProjectiles = new Dictionary<string, Sprite[]>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Sprite[]> projectileTracks = new Dictionary<string, Sprite[]>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Sprite> beamSprites = new Dictionary<string, Sprite>(StringComparer.Ordinal);
         private static readonly string[] ProjectileWeapons =
         {
             "Peashooter", "Spread", "Chaser", "Roundabout", "Lobber", "Charge", "ChargeFull",
-            "Crackshot", "Converge", "TwistUp", "RoundaboutReturn", "CrackshotHoming"
+            "Crackshot", "Converge", "TwistUp", "RoundaboutReturn", "CrackshotHoming", "SpreadLarge", "CrackshotLaunch"
         };
         internal int Count => sprites.Count;
 
@@ -80,6 +82,9 @@ namespace CupheadHallownest
                     var sprite = list[i];
                     if (sprite == null || sprite.texture == null) continue;
                     string name = sprite.name.Replace("(Clone)", "");
+                    if (name.StartsWith("cuphead_super_beam_", StringComparison.Ordinal) &&
+                        Math.Abs(sprite.pixelsPerUnit - .667391f) < .00001f)
+                        beamSprites[name] = sprite;
                     if (!sprites.TryGetValue(name, out Sprite previous))
                         sprites.Add(name, sprite);
                     else if (name.StartsWith("cuphead_super_beam_", StringComparison.Ordinal) &&
@@ -93,6 +98,15 @@ namespace CupheadHallownest
         private static bool IsBeamBodyPpu(float ppu) => Math.Abs(ppu - 0.9142857f) < .00001f;
 
         internal Sprite TryExact(string name) => sprites.TryGetValue(name, out Sprite frame) ? frame : null;
+
+        internal Sprite[] BeamFrames(int first, int count)
+        {
+            var result = new Sprite[count];
+            for (int i = 0; i < count; i++)
+                if (!beamSprites.TryGetValue(ParryArt.FrameName("cuphead_super_beam_", first + i - 1), out result[i])) return null;
+            MeasureSequence(result);
+            return result;
+        }
 
         internal Sprite[] ReadParryFrames(string prefix, int count, List<string> missing)
         {
@@ -189,8 +203,47 @@ namespace CupheadHallownest
                 MuzzleFlash(weapon);
                 ImpactEffect(weapon);
                 ImpactEffect(weapon, true);
+                ProjectileIntro(weapon, false);
+                ProjectileIntro(weapon, true);
+                ProjectileTrail(weapon, false);
+                ProjectileTrail(weapon, true);
             }
+            LobberBounce(true);
+            LobberBounce(false);
         }
+
+        private Sprite[] NamedTrack(string name)
+        {
+            if (projectileTracks.TryGetValue(name, out var frames)) return frames;
+            string prefix = name + "_";
+            frames = sprites.Where(pair => pair.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                         pair.Key.Length > prefix.Length && pair.Key.Skip(prefix.Length).All(char.IsDigit))
+                .OrderBy(pair => int.Parse(pair.Key.Substring(prefix.Length))).Select(pair => pair.Value).ToArray();
+            if (frames.Length == 0) frames = null;
+            else MeasureSequence(frames);
+            projectileTracks.Add(name, frames);
+            return frames;
+        }
+
+        internal Sprite[] ProjectileIntro(string weapon, bool ex)
+        {
+            if (ex && weapon == "Peashooter") return NamedTrack("weapon_peashot_EX_intro");
+            if (ex && weapon == "Roundabout") return NamedTrack("weapon_roundabout_EX_intro");
+            if (!ex && weapon == "ChargeFull") return NamedTrack("weapon_charge_large_intro");
+            if (!ex && weapon == "CrackshotHoming") return NamedTrack("crack_comet_a_intro");
+            if (!ex && weapon == "RoundaboutReturn") return NamedTrack("roundabout_trans");
+            return null;
+        }
+
+        internal Sprite[] ProjectileTrail(string weapon, bool ex)
+        {
+            if (weapon == "Chaser") return NamedTrack(ex ? "weapon_homing_ex_trail" : "homing_weapon_trail");
+            if (weapon == "Lobber" && ex) return NamedTrack("weapon_lobber_EX_trailA");
+            if (weapon == "CrackshotLaunch" && ex) return NamedTrack("crackshot_ex_parry_vfx");
+            return null;
+        }
+
+        internal Sprite[] LobberBounce(bool first) => NamedTrack(first ? "weapon_lobber_bounceA" : "weapon_lobber_bounceB");
 
         internal Sprite[] Projectile(string weapon, bool isEX) =>
             (isEX ? exProjectiles : normalProjectiles).TryGetValue(weapon, out var result) ? result : null;
@@ -200,43 +253,36 @@ namespace CupheadHallownest
             switch (weapon)
             {
                 case "Peashooter": return Sequence("weapon_peashot_main");
-                case "PeashooterEX":
-                    return TrySequence("weapon_peashot_EX_loop") ?? Sequence("weapon_peashot_main");
+                case "PeashooterEX": return NamedTrack("weapon_peashot_EX_loop");
 
                 case "Spread": return Sequence("spread_small_idle");
-                case "SpreadEX":
-                    return TrySequence("spread_ex_idle") ?? Sequence("spread_small_idle");
+                case "SpreadLarge": return NamedTrack("spread_large_idle");
+                case "SpreadEX": return NamedTrack("spread_ex_idle");
 
                 case "Chaser": return Sequence("weapon_homing");
-                case "ChaserEX":
-                    return TrySequence("weapon_homing_ex") ?? Sequence("weapon_homing");
+                case "ChaserEX": return NamedTrack("weapon_homing_ex");
 
                 case "Roundabout": return Sequence("roundabout_loopA");
                 case "RoundaboutReturn": return Sequence("roundabout_loopB");
-                case "RoundaboutEX":
-                    return TrySequence("weapon_roundabout_EX_loop") ?? Sequence("roundabout_loopB");
+                case "RoundaboutEX": return NamedTrack("weapon_roundabout_EX_loop");
 
                 case "Lobber": return Sequence("weapon_lobber_loop");
-                case "LobberEX":
-                    return TrySequence("weapon_lobber_EX_loop") ?? Sequence("weapon_lobber_loop");
+                case "LobberEX": return NamedTrack("weapon_lobber_EX_loop");
 
-                case "Charge": return Sequence("weapon_charge_level1");
+                case "Charge": return NamedTrack("weapon_charge_loop");
                 case "ChargeFull": return Sequence("weapon_charge_large_loop");
-                case "ChargeEX":
-                    return TrySequence("weapons_charge_EX") ?? Sequence("weapon_charge_large_loop");
+                case "ChargeEX": return NamedTrack("weapons_charge_EX");
 
                 case "Crackshot": return Sequence("crack_bullet_a");
                 case "CrackshotHoming": return Sequence("crack_comet_a");
-                case "CrackshotEX":
-                    return TrySequence("crackshot_ex_idle") ?? Sequence("crack_bullet_a");
+                case "CrackshotEX": return NamedTrack("crackshot_ex_idle");
+                case "CrackshotLaunchEX": return NamedTrack("crackshot_ex_launch");
 
                 case "Converge": return Sequence("weapon_wide_bullet_a");
-                case "ConvergeEX":
-                    return TrySequence("weapon_wide_EX") ?? Sequence("weapon_wide_bullet_a");
+                case "ConvergeEX": return NamedTrack("weapon_wide_EX");
 
                 case "TwistUp": return Sequence("weapon_upshot_bullet_a");
-                case "TwistUpEX":
-                    return TrySequence("weapon_upshot_EX") ?? Sequence("weapon_upshot_bullet_a");
+                case "TwistUpEX": return NamedTrack("weapon_upshot_EX");
 
                 default: throw new InvalidDataException("Unknown projectile: " + weapon);
             }
@@ -252,7 +298,8 @@ namespace CupheadHallownest
                 case "Roundabout": return TrySequence("weapon_roundabout_spark");
                 case "Lobber": return TrySequence("weapon_lobber_spark");
                 case "Charge":
-                case "ChargeFull": return TrySequence("weapon_charge_spark");
+                    return TrySequence("weapon_charge_spark");
+                case "ChargeFull": return NamedTrack("weapon_charge_large_fx");
                 case "Crackshot": return TrySequence("crack_bullet_VFX_a");
                 case "Converge": return TrySequence("weapon_wide_spark");
                 case "TwistUp": return TrySequence("weapon_upshot_spark");
@@ -266,22 +313,24 @@ namespace CupheadHallownest
             {
                 switch (weapon)
                 {
-                    case "Peashooter": return TrySequence("weapon_peashot_EX_death");
+                    case "Peashooter": return NamedTrack("weapon_peashot_EX_death");
                     case "Spread": return TrySequence("spread_ex_death");
                     case "Chaser": return TrySequence("weapon_homing_ex_death");
                     case "Roundabout": return TrySequence("weapon_roundabout_EX_death");
                     case "Lobber": return TrySequence("weapon_lobber_EX_death");
                     case "Charge":
-                    case "ChargeFull": return TrySequence("weapon_charge_large_death");
+                    case "ChargeFull": return null;
                     case "Crackshot": return TrySequence("crackshot_ex_disappearing");
+                    case "CrackshotLaunch": return NamedTrack("crackshot_ex_parry_explode");
                     case "Converge": return TrySequence("weapon_wide_ex_hitspark");
-                    case "TwistUp": return TrySequence("weapon_upshot_EX_death");
+                    case "TwistUp": return NamedTrack("weapon_upshot_EX_death");
                 }
             }
             switch (weapon)
             {
                 case "Peashooter": return TrySequence("weapon_peashot_hit") ?? TrySequence("weapon_peashot_death");
                 case "Spread": return TrySequence("spread_small_death");
+                case "SpreadLarge": return NamedTrack("spread_large_death");
                 case "Chaser": return TrySequence("weapon_homing_death");
                 case "Roundabout": return TrySequence("roundabout_death");
                 case "Lobber": return TrySequence("weapon_lobber_death");
@@ -297,7 +346,7 @@ namespace CupheadHallownest
 
         internal bool HasWeapon(string weapon)
         {
-            return normalProjectiles.ContainsKey(weapon) &&
+            return Projectile(weapon, false) != null &&
                    (weapon != "Charge" || normalProjectiles.ContainsKey("ChargeFull")) &&
                    (weapon != "Crackshot" || normalProjectiles.ContainsKey("CrackshotHoming")) &&
                    (weapon != "Roundabout" || normalProjectiles.ContainsKey("RoundaboutReturn"));

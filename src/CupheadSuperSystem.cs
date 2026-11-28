@@ -23,7 +23,11 @@ namespace CupheadHallownest
         private Vector2 beamDirection;
         private Vector2 ghostPosition;
         private const float BeamReach = 25f;
-        private const float GhostImpactRadius = 3.2f;
+        internal const float BeamLengthPixels = 1532f;
+        internal const float BeamHeightPixels = 460f;
+        internal const float BeamIntroSeconds = 37f / 24f;
+        internal const float GhostIntroSeconds = 63f / 24f;
+        internal const float GhostFastSpinSeconds = 1.8f;
         private float elapsed;
         private int pulses;
 
@@ -108,7 +112,6 @@ namespace CupheadHallownest
                     case SuperType.SuperI_EnergyBeam:
                         beamDirection = hero.cState.facingRight ? Vector2.right : Vector2.left;
                         CupheadAudioSystem.PlaySuper(0, "sfx_player_super_beam_start_01");
-                        CupheadAudioSystem.PlaySuper(1, "sfx_player_super_beam_firing_loop", true);
                         superVisual?.PlayCustomState("super_beam", false);
                         break;
                     case SuperType.SuperII_Invincibility:
@@ -118,10 +121,11 @@ namespace CupheadHallownest
                         break;
                     case SuperType.SuperIII_GiantGhost:
                         CupheadAudioSystem.PlaySuper(0, "sfx_player_super_ghost_base");
-                        CupheadAudioSystem.PlaySuper(1, "sfx_player_super_ghost_voice_01");
-                        ghostPosition = hero.transform.position;
-                        superVisual = null;
-                        mod.Effects.BeginGhost(ghostPosition, mod.Visual?.PixelScale ?? mod.VisualScale);
+                        ghostPosition = mod.Visual != null ? mod.Visual.VisualFeet : mod.Host.Feet;
+                        if (mod.Animations.HasClip("super_ghost_intro"))
+                            superVisual?.PlayCustomState("super_ghost_intro", false);
+                        else superVisual = null;
+                        mod.Effects.BeginGhost(ghostPosition, PresentationScale, hero.cState.facingRight);
                         break;
                 }
 #if ATHENA_VERIFICATION
@@ -136,6 +140,8 @@ namespace CupheadHallownest
                 return false;
             }
         }
+
+        private float PresentationScale => mod.Visual?.PixelScale ?? mod.VisualScale;
 
         private bool HasLiveHero()
         {
@@ -173,17 +179,29 @@ namespace CupheadHallownest
                 switch (executingSuper)
                 {
                     case SuperType.SuperI_EnergyBeam:
-                        while (BallisticRules.SuperPulseDue(isExecutingSuper, pulses, BallisticRules.BeamPulseCount, elapsed, BallisticRules.BeamInterval))
+                        float beamScale = PresentationScale;
+                        float beamAge = elapsed - BeamIntroSeconds;
+                        Vector2 feet = mod.Visual != null ? mod.Visual.VisualFeet : mod.Host.Feet;
+                        Vector2 origin = feet + new Vector2(beamDirection.x * 46f, 76f) * beamScale;
+                        mod.Effects.UpdateBeam(origin, beamDirection.x, beamAge, beamScale);
+                        if (beamAge < 0f) break;
+                        if (pulses == 0)
+                        {
+                            CupheadAudioSystem.PlaySuper(1, "sfx_player_super_beam_firing_loop", true);
+                            CupheadAudioSystem.TryPlayVariation("sfx_player_superbeam_milk_explosion");
+                            if (mod.Animations.HasClip("super_beam_loop"))
+                                superVisual?.PlayCustomState("super_beam_loop", true);
+                        }
+                        while (BallisticRules.SuperPulseDue(isExecutingSuper, pulses, BallisticRules.BeamPulseCount, beamAge, BallisticRules.BeamInterval))
                         {
                             int amount = BallisticRules.BeamPulseDamage(pulses++);
-                            Vector2 origin = hero.transform.position + new Vector3(beamDirection.x * 0.5f, 0.2f, 0f);
-                            FireBeamTick(hero, origin, beamDirection, mod.SuperContact, pulseHits, this, amount);
+                            FireBeamTick(hero, origin, beamDirection, mod.SuperContact, pulseHits, this, amount, beamScale);
                         }
-                        if (isExecutingSuper && elapsed >= BallisticRules.BeamDuration)
+                        if (isExecutingSuper && beamAge >= BallisticRules.BeamDuration)
                         {
                             CancelSuper("completed");
                             CupheadAudioSystem.TryPlayVariation("sfx_player_super_beam_end_ground");
-                            CupheadAudioSystem.TryPlayVariation("sfx_player_superbeam_milk_explosion");
+                            mod.Effects.FinishBeam(origin, beamDirection.x, beamScale);
                         }
                         break;
                     case SuperType.SuperII_Invincibility:
@@ -195,13 +213,29 @@ namespace CupheadHallownest
                         }
                         break;
                     case SuperType.SuperIII_GiantGhost:
-                        AdvanceGhost(Time.fixedDeltaTime);
-                        while (BallisticRules.SuperPulseDue(isExecutingSuper, pulses, 16, elapsed, BallisticRules.GhostInterval))
+                        float spinAge = elapsed - GhostIntroSeconds;
+                        if (spinAge < 0f)
+                        {
+                            mod.Effects.UpdateGhost(ghostPosition, spinAge, 0f);
+                            break;
+                        }
+                        if (pulses == 0)
+                        {
+                            CupheadAudioSystem.PlaySuper(1, "sfx_player_super_ghost_voice_01");
+                            if (superVisual?.HasCustomState == true) superVisual.RestoreDefaultState();
+                            superVisual = null;
+                        }
+                        AdvanceGhost(Time.fixedDeltaTime, spinAge);
+                        while (BallisticRules.SuperPulseDue(isExecutingSuper, pulses, 16, spinAge, BallisticRules.GhostInterval))
                         {
                             int amount = BallisticRules.GhostPulseDamage(pulses++);
-                            FireGhostTick(hero, ghostPosition, mod.SuperContact, pulseHits, this, amount);
+                            FireGhostTick(hero, ghostPosition, mod.SuperContact, pulseHits, this, amount, PresentationScale);
                         }
-                        if (isExecutingSuper && elapsed >= 3.5f) CancelSuper("completed");
+                        if (isExecutingSuper && spinAge >= 3.5f)
+                        {
+                            CancelSuper("completed");
+                            mod.Effects.FinishGhost(ghostPosition);
+                        }
                         break;
                 }
                 elapsed += Time.fixedDeltaTime;
@@ -213,7 +247,7 @@ namespace CupheadHallownest
             }
         }
 
-        private void AdvanceGhost(float step)
+        private void AdvanceGhost(float step, float spinAge)
         {
             int count;
             while ((count = Physics2D.OverlapCircleNonAlloc(ghostPosition, BeamReach, GhostHits, CollisionMask)) == GhostHits.Length)
@@ -244,18 +278,25 @@ namespace CupheadHallownest
                 target = ghostPosition + steer.normalized * BeamReach;
             }
 
-            Vector2 next = Vector2.MoveTowards(ghostPosition, target, BallisticRules.GhostSpeed(elapsed, mod.MotionScale) * step);
-            mod.Effects.UpdateGhost(next, elapsed, next.x - ghostPosition.x);
+            Vector2 next = Vector2.MoveTowards(ghostPosition, target, BallisticRules.GhostSpeed(spinAge, mod.MotionScale) * step);
+            mod.Effects.UpdateGhost(next, spinAge, next.x - ghostPosition.x);
             ghostPosition = next;
         }
 
         internal static bool FireBeamTick(HeroController hero, Vector2 start, Vector2 direction,
-                                          AttackContact contact, ImpactHistory impacts, CupheadSuperSystem execution, int amount = 14)
+                                          AttackContact contact, ImpactHistory impacts, CupheadSuperSystem execution,
+                                          int amount = 14, float scale = ScaleSystem.BaseVisualScale)
         {
+            float length = BeamLengthPixels * scale;
+            var size = new Vector2(scale, BeamHeightPixels * scale);
+            float angle = direction.x >= 0f ? 0f : 180f;
+            Vector2 origin = start + direction * (.5f * scale);
             int count;
-            while ((count = Physics2D.RaycastNonAlloc(start, direction, BeamHits, BeamReach, CollisionMask)) == BeamHits.Length)
+            while ((count = Physics2D.BoxCastNonAlloc(origin, size, angle, direction, BeamHits, length - scale, CollisionMask)) == BeamHits.Length)
                 Array.Resize(ref BeamHits, BeamHits.Length * 2);
             CupheadCombatSystem.SortHits(BeamHits, count);
+            bool hasCenterWall = CupheadCombatSystem.TryTerrainRay(start, direction, length, out var centerWall) &&
+                CupheadCombatSystem.IsSolid(centerWall.collider);
             impacts.Clear();
             var damage = CupheadCombatSystem.CreateHit(hero, amount, AttackTypes.Spell, direction);
 
@@ -264,8 +305,14 @@ namespace CupheadHallownest
                 var hit = BeamHits[i];
                 var col = hit.collider;
                 if (CupheadCombatSystem.BelongsToHero(col, hero)) continue;
-                CupheadCombatSystem.HitTarget(hero, col, hit.point, contact, impacts, damage, false);
-                if (CupheadCombatSystem.IsSolid(col))
+                if (hasCenterWall && hit.distance > centerWall.distance) break;
+                bool solid = CupheadCombatSystem.IsSolid(col);
+                if (solid && hit.distance <= .005f && (!hasCenterWall || centerWall.collider != col) &&
+                    Mathf.Abs(col.ClosestPoint(start).y - start.y) > .005f) continue;
+                bool accepted = CupheadCombatSystem.HitTarget(hero, col, hit.point, contact, impacts, damage, false);
+                if (accepted && execution != null && execution.isExecutingSuper)
+                    execution.mod.Effects.BeamImpact(hit.point);
+                if (solid)
                 {
 #if ATHENA_VERIFICATION
                     if (execution != null) AthenaProbe.ObserveSuper("terrain", execution.executingSuper, col.name);
@@ -273,14 +320,17 @@ namespace CupheadHallownest
                     return true;
                 }
             }
-            return false;
+            return hasCenterWall;
         }
 
         internal static void FireGhostTick(HeroController hero, Vector2 start,
-                                           AttackContact contact, ImpactHistory impacts, CupheadSuperSystem execution, int amount = 6)
+                                           AttackContact contact, ImpactHistory impacts, CupheadSuperSystem execution,
+                                           int amount = 6, float scale = ScaleSystem.BaseVisualScale)
         {
+            Vector2 center = start + new Vector2(0f, 175f * scale);
+            var size = new Vector2(200f, 300f) * scale;
             int count;
-            while ((count = Physics2D.OverlapCircleNonAlloc(start, GhostImpactRadius, GhostHits, CollisionMask)) == GhostHits.Length)
+            while ((count = Physics2D.OverlapBoxNonAlloc(center, size, 0f, GhostHits, CollisionMask)) == GhostHits.Length)
                 Array.Resize(ref GhostHits, GhostHits.Length * 2);
             impacts.Clear();
             var damage = CupheadCombatSystem.CreateHit(hero, amount, AttackTypes.Spell, Vector2.up);
@@ -288,8 +338,8 @@ namespace CupheadHallownest
             {
                 var col = GhostHits[i];
                 if (CupheadCombatSystem.BelongsToHero(col, hero) || !col.isActiveAndEnabled ||
-                    !CupheadCombatSystem.HasLineOfSight(start, col)) continue;
-                CupheadCombatSystem.HitTarget(hero, col, col.ClosestPoint(start), contact, impacts, damage, false);
+                    !CupheadCombatSystem.HasLineOfSight(center, col)) continue;
+                CupheadCombatSystem.HitTarget(hero, col, col.ClosestPoint(center), contact, impacts, damage, false);
             }
         }
 
@@ -308,6 +358,7 @@ namespace CupheadHallownest
             isExecutingSuper = false;
             CupheadAudioSystem.StopSuper();
             mod?.Effects?.EndGhost();
+            mod?.Effects?.EndBeam();
             if (superVisual?.HasCustomState == true) superVisual.RestoreDefaultState();
             superVisual = null;
             pulseHits.Clear();
