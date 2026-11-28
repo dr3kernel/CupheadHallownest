@@ -4,7 +4,7 @@ using System.Globalization;
 namespace CupheadHallownest
 {
     internal enum ParryGeometryProfile { OriginWithProgression, Compatibility, Original }
-    internal enum ParryTargetKind { None, Marked, MarkedProjectile, Turret, Whetstone, NativeHealth, NativeShroom, NativeHazard }
+    internal enum ParryTargetKind { None, Marked, MarkedProjectile, Turret, Whetstone, NativeHealth, NativeShroom, NativeHazard, OffensiveRoll }
     internal enum ParryAuraVariant { Disabled, A, B, Composite }
 
     internal static class ParryGeometry
@@ -20,6 +20,17 @@ namespace CupheadHallownest
         internal static bool IsProgressionPogo(ParryTargetKind target) =>
             target == ParryTargetKind.NativeHealth || target == ParryTargetKind.NativeHazard ||
             target == ParryTargetKind.NativeShroom;
+
+        internal const int OffensiveRollDamage = 8;
+
+        internal static ParryTargetKind WithOffensiveRoll(ParryTargetKind kind, bool manual, bool eligible)
+        {
+            return manual && eligible && (kind == ParryTargetKind.None || kind == ParryTargetKind.NativeHealth)
+                ? ParryTargetKind.OffensiveRoll : kind;
+        }
+
+        internal static int ContactPriority(ParryTargetKind kind) =>
+            IsProgressionPogo(kind) ? 0 : kind == ParryTargetKind.OffensiveRoll ? 1 : 2;
 
         internal static float RewardMultiplier(ParryTargetKind target) =>
             target == ParryTargetKind.MarkedProjectile ? 1f : target == ParryTargetKind.Turret ? .1f : 0f;

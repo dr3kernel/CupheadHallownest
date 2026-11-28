@@ -131,6 +131,8 @@ namespace CupheadHallownest
             Run("fatal activation is latched across scene and config changes", FatalActivation);
             Run("matching FSM action receives one scoped Nail carrier", NativeAction);
             Run("Native contact routing preserves breakables and Whetstone respects enemy immunity", ParryNativeContacts);
+            Run("Equipment capture clears Cuphead combat commands until release", EquipmentCapture);
+            Run("Ground P. Sugar presents a roll only after Dash and releases to Idle", GroundSugarPose);
             Run("two colliders dispatch independently per projectile without bypassing immunity", Immunity);
             Run("Crackshot turret fires independently and Parry changes its role", Turret);
             Run("P. Turret contact deals twelve once and launch targets an enemy", TurretBody);
@@ -1683,9 +1685,11 @@ namespace CupheadHallownest
                 Check(!acquisitionEffect.forceRenderingOff, "contextual mask acquisition stays native");
                 Check(hud.SoulOrb.enabled && hud.SoulOrb.forceRenderingOff, "Soul rendering is replaced without disabling the host");
                 hud.HealthMask.enabled = false;
+                hud.HealthMask.forceRenderingOff = false;
                 Time.unscaledTime = .02f;
                 hud.LateUpdate();
                 Check(hud.Health.transform.RendererScans == 1, "no polling when a Soul root is missing");
+                Check(hud.HealthMask.forceRenderingOff, "reassert render ownership without rescanning");
                 Time.unscaledTime = .51f;
                 hud.LateUpdate();
                 Check(hud.Health.transform.RendererScans == 2, "refresh reuses storage on its own interval");
@@ -2003,6 +2007,45 @@ namespace CupheadHallownest
             Check(m.SuperContact.Fsm.FsmVariables.FindFsmInt("damageDealt").Value == 0, "scope restored");
         }
 
+        private static void EquipmentCapture()
+        {
+            var m = Fixture();
+            m.Hero.cState.onGround = true;
+            m.Meter.Set(100f);
+            var keys = m.Inputs;
+            m.EquipmentCapturesInput = true;
+            Input.Held.Add(keys.KeyShoot);
+            Input.Down.Add(keys.KeyJump);
+            Input.Down.Add(keys.KeyEX);
+            Input.Down.Add(keys.KeySuper);
+            keys.PollInput();
+            Check(keys.ReadParryInput() == ParryInput.None && m.Pool.ActiveCount == 0 && !m.Super.IsExecuting &&
+                m.Meter.Value == 100f, "modal owns remapped commands and EX/Super budget");
+            m.EquipmentCapturesInput = false;
+            Input.Down.Clear();
+            keys.PollInput();
+            Check(m.Pool.ActiveCount == 1, "normal fire resumes after release");
+        }
+
+        private static void GroundSugarPose()
+        {
+            var m = Fixture();
+            var s = m.Hero.cState;
+            s.onGround = true;
+            s.dashing = true;
+            m.Parry.PoseActive = true;
+            m.Visual.Tick();
+            Check(StateIs(m, "dash_ground"), "actual dash takes precedence over a queued roll");
+            s.dashing = false;
+            m.Parry.GroundSugarActive = true;
+            m.Visual.Tick();
+            Check(StateIs(m, "parry"), "a bounded grounded window can show P. Sugar");
+            m.Parry.GroundSugarActive = false;
+            m.Parry.PoseActive = false;
+            m.Visual.Tick();
+            Check(StateIs(m, "idle"), "expiry returns to grounded idle");
+        }
+
         private static void ParryNativeContacts()
         {
             var m = Fixture();
@@ -2028,12 +2071,25 @@ namespace CupheadHallownest
                 }
             };
             var history = new ImpactHistory(4);
-            var slap = CupheadCombatSystem.CreateHit(m.Hero, 8, AttackTypes.Nail, Vector2.up);
-            Check(CupheadCombatSystem.HitCupheadContact(m.Hero, collider, Vector2.zero, m.SuperContact, history, slap, false) &&
-                  !CupheadCombatSystem.HitCupheadContact(m.Hero, collider, Vector2.zero, m.SuperContact, history, slap, false) &&
+            var slap = CupheadCombatSystem.CreateHit(m.Hero, ParryGeometry.OffensiveRollDamage, AttackTypes.Nail, Vector2.up);
+            Check(CupheadCombatSystem.HasOffensiveRollReceiver(collider, m.SuperContact, history) && strikes == 0,
+                "network of native contracts is only probed before contact");
+            Check(CupheadCombatSystem.HitCupheadContact(m.Hero, collider, Vector2.zero, m.SuperContact, history, slap, false, offensiveRoll: true) &&
+                  !CupheadCombatSystem.HitCupheadContact(m.Hero, collider, Vector2.zero, m.SuperContact, history, slap, false, offensiveRoll: true) &&
                   strikes == 1, "the native contact router dispatches an eligible breakable once");
+            ((ReceivedDamage)state.Actions[0]).collideTag.Value = "";
+            history.Clear();
+            Check(!CupheadCombatSystem.HasOffensiveRollReceiver(collider, m.SuperContact, history) &&
+                !CupheadCombatSystem.HitCupheadContact(m.Hero, collider, Vector2.zero, m.SuperContact, history, slap, false, offensiveRoll: true) &&
+                strikes == 1, "generic trigger is neither classified nor activated by an offensive roll");
 
             var target = Target(1, 2);
+            history.Clear();
+            Check(CupheadCombatSystem.HitCupheadContact(m.Hero, target, Vector2.zero, m.SuperContact, history, slap, false, offensiveRoll: true) &&
+                !CupheadCombatSystem.HitCupheadContact(m.Hero, target, Vector2.zero, m.SuperContact, history, slap, false, offensiveRoll: true) &&
+                target.Enemy.hp == 492 && m.Meter.Value == 40f, "offensive roll accepts one hit and grants no meter");
+            target.Enemy.hp = 500;
+            history.Clear();
             var axe = CupheadCombatSystem.CreateHit(m.Hero, 16, AttackTypes.Nail, Vector2.up);
             target.Enemy.IsInvincible = true;
             CupheadCombatSystem.HitCupheadContact(m.Hero, target, Vector2.zero, m.SuperContact, history, axe, false);

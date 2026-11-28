@@ -116,6 +116,15 @@ static partial class AthenaRules
                 Near(ParryRules.BounceVelocity(Scale), 29.454545f),
                 "size multiplier changes visual geometry independently of bounce velocity");
         var hybrid = ParryGeometryProfile.OriginWithProgression;
+        Require(ParryGeometry.WithOffensiveRoll(ParryTargetKind.None, true, true) == ParryTargetKind.OffensiveRoll &&
+                ParryGeometry.WithOffensiveRoll(ParryTargetKind.None, false, true) == ParryTargetKind.None &&
+                ParryGeometry.WithOffensiveRoll(ParryTargetKind.Marked, true, true) == ParryTargetKind.Marked &&
+                ParryGeometry.WithOffensiveRoll(ParryTargetKind.NativeHazard, true, true) == ParryTargetKind.NativeHazard &&
+                ParryGeometry.WithOffensiveRoll(ParryTargetKind.NativeShroom, true, true) == ParryTargetKind.NativeShroom &&
+                ParryGeometry.WithOffensiveRoll(ParryTargetKind.Whetstone, true, true) == ParryTargetKind.Whetstone &&
+                ParryGeometry.RewardMultiplier(ParryTargetKind.OffensiveRoll) == 0f &&
+                ParryGeometry.UsesVisualSpace(hybrid, ParryTargetKind.OffensiveRoll),
+                "manual offensive roll leaves marked targets, native bounce and Whetstone separate");
         Require(ParryGeometry.UsesVisualSpace(hybrid, ParryTargetKind.Marked) &&
                 ParryGeometry.UsesVisualSpace(hybrid, ParryTargetKind.Turret) &&
                 ParryGeometry.UsesVisualSpace(hybrid, ParryTargetKind.Whetstone) &&

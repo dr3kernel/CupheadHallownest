@@ -52,6 +52,7 @@ namespace CupheadHallownest
         private static bool Prefix(HeroController __instance)
         {
             if (!ModEntry.Applies(__instance) || ModEntry.Instance.Parry == null) return true;
+            if (ModEntry.Instance.EquipmentCapturesInput) return false;
             if (ModEntry.Instance.Visual?.HoldBenchExitInput() == true) return false;
             try
             {
@@ -93,7 +94,7 @@ namespace CupheadHallownest
 
         private static void Postfix(HeroController __instance)
         {
-            if (!ModEntry.Applies(__instance)) return;
+            if (!ModEntry.Applies(__instance) || ModEntry.Instance.EquipmentCapturesInput) return;
             try
             {
                 if (ModEntry.Instance.Parry != null) ModEntry.Instance.Parry.Tick();
@@ -110,7 +111,8 @@ namespace CupheadHallownest
     {
         private static bool Prefix(HeroController __instance)
         {
-            if (!ModEntry.Applies(__instance) || ModEntry.Instance.Visual?.HoldBenchExitInput() != true) return true;
+            if (!ModEntry.Applies(__instance) || (!ModEntry.Instance.EquipmentCapturesInput &&
+                ModEntry.Instance.Visual?.HoldBenchExitInput() != true)) return true;
             __instance.move_input = 0f;
             __instance.vertical_input = 0f;
             return false;
@@ -158,7 +160,7 @@ namespace CupheadHallownest
         {
             if (!ModEntry.Applies(__instance)) return true;
             var mod = ModEntry.Instance;
-            if (mod.Visual?.HoldBenchExitInput() != true &&
+            if (!mod.EquipmentCapturesInput && mod.Visual?.HoldBenchExitInput() != true &&
                 mod.Inputs?.UsesCupheadChord(__originalMethod.Name) != true) return true;
             __result = false;
             return false;

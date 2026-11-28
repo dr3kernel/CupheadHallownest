@@ -11,6 +11,7 @@ namespace CupheadHallownest
         private readonly bool originalForceRenderingOff;
         private readonly GameObject child;
         private readonly SpriteRenderer replacement;
+        private float healerFlashAt = -1f;
         private readonly Rigidbody2D body;
         private HeroAnimationController animCtrl;
         private readonly float scale;
@@ -21,6 +22,7 @@ namespace CupheadHallownest
         internal float PixelScale { get; }
         internal Vector3 VisualFeet => child.transform.TransformPoint(0f, feetInSprite, 0f);
         internal Vector3 ParryVisualCenter => VisualFeet + Vector3.up * ParryGeometry.CenterHeight(PixelScale);
+        internal void QueueHealerFlash() => healerFlashAt = Time.time + .50f;
         internal bool FacingRight { get; private set; }
         internal bool HasRenderer => child != null && replacement != null;
         internal int SortingLayerId => replacement.sortingLayerID;
@@ -303,6 +305,7 @@ namespace CupheadHallownest
 
         internal void ResetScene()
         {
+            healerFlashAt = -1f;
             pendingSaveLoadIntro = playingSaveLoadIntro = false;
             observedBench = false;
             benchRecoveryStart = -1f;
@@ -420,7 +423,8 @@ namespace CupheadHallownest
             if (isDroppingCinematic && !s.onGround) cinematicDropSeen = true;
             bool falling = s.falling || (body != null && body.velocity.y < -0.1f) ||
                 hkAnim.IndexOf("Fall", StringComparison.OrdinalIgnoreCase) >= 0;
-            bool parry = mod.Parry != null && mod.Parry.PoseActive && !s.transitioning;
+            bool dashInProgress = s.dashing || s.shadowDashing || s.superDashing;
+            bool parry = mod.Parry != null && mod.Parry.PoseActive && !s.transitioning && !dashInProgress;
 
             bool isHardLanding = (hero != null && hero.hero_state == GlobalEnums.ActorStates.hard_landing) ||
                                  hkAnim.IndexOf("HardLand", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -432,7 +436,8 @@ namespace CupheadHallownest
             }
 
             string airPose = ParryRules.AirPose(isDroppingCinematic, parry, s.superDashing,
-                s.dashing || s.shadowDashing, isPhysicallyGrounded, s.wallSliding, falling);
+                s.dashing || s.shadowDashing, isPhysicallyGrounded && mod.Parry?.GroundSugarActive != true,
+                s.wallSliding, falling);
 
             var game = GameManager.instance;
             bool introInterrupted = moving || (!mod.IsAimLocked && Mathf.Abs(hero.move_input) > 0.05f) ||
@@ -651,7 +656,8 @@ namespace CupheadHallownest
                 : baseOffset;
 
             // Facing direction: align with shot direction if shooting or locked, else facingRight
-            bool faceRight = mod.Shooting || mod.IsAimLocked || emissionFrame == Time.frameCount || Time.time < fireUntil
+            bool faceRight = !(s.dashing || s.shadowDashing || s.superDashing) &&
+                (mod.Shooting || mod.IsAimLocked || emissionFrame == Time.frameCount || Time.time < fireUntil)
                 ? MuzzleRules.FacesRight(direction.x, s.facingRight) : s.facingRight;
             FacingRight = parryFrame.Frozen ? parryFrame.FacingRight : faceRight;
             replacement.flipX = ParryArt.RendererFlipX(FacingRight, parent.x < 0f);
@@ -661,6 +667,12 @@ namespace CupheadHallownest
             // Cuphead is visible during all active states, alive or ghost
             bool visible = s.dead || s.hazardDeath || mod.Charms?.ProtectsDash(hero) != true;
             replacement.enabled = visible;
+            if (s.dead || s.hazardDeath) healerFlashAt = -1f;
+            int flashFrame = healerFlashAt < 0f || Time.time < healerFlashAt || mod.Super?.IsInvincible == true
+                ? -1 : (int)((Time.time - healerFlashAt) * 24f);
+            replacement.color = flashFrame == 0 || flashFrame == 6 ? new Color(1f, 115f / 255f, 201f / 255f, 1f) :
+                flashFrame == 1 || flashFrame == 4 ? new Color(1f, 56f / 255f, 179f / 255f, 1f) : Color.white;
+            if (flashFrame >= 8) healerFlashAt = -1f;
             SuppressHostRenderer();
 #if ATHENA_VERIFICATION
             AthenaProbe.ObserveOriginVisual(parryFrame.Frozen ? parryPose : state,

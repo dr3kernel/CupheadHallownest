@@ -76,6 +76,7 @@ namespace CupheadHallownest
 
         internal ParryInput ReadParryInput()
         {
+            if (mod.EquipmentCapturesInput) return ParryInput.None;
             if (handler == null) handler = HollowKnightHostAdapter.InputHandlerField?.GetValue(hero) as InputHandler;
             var actions = handler != null ? handler.inputActions : null;
             ParryInput pressed = ParryInput.None;
@@ -90,6 +91,12 @@ namespace CupheadHallownest
 
         internal void PollInput()
         {
+            if (mod.EquipmentCapturesInput)
+            {
+                IsAimLocked = false;
+                mod.Weapons.Suspend();
+                return;
+            }
             if (mod.Parry?.IsFrozen == true || mod.Parry?.NativeReplayPending == true) return;
             if (!IsInputAllowed())
             {

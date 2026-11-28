@@ -19,6 +19,7 @@ namespace CupheadHallownest
         private float nextPreview;
         private int hitStopScene;
         private bool wasGrounded, wasDashing;
+        private float groundSugarUntil = -1f;
         private readonly ParryContactHistory contacts = new ParryContactHistory();
         private int lastEdgeFrame = -1;
         private string phase;
@@ -45,6 +46,7 @@ namespace CupheadHallownest
         private static Collider2D[] ParryBuffer = new Collider2D[16];
 
         internal bool PoseActive => Time.time < poseUntil;
+        internal bool GroundSugarActive => groundSugarUntil > Time.time;
         internal bool IsFrozen => engine.IsFrozen;
         internal bool NativeReplayPending => engine.NativeReplayPending;
         internal bool DispatchingParryDamage { get; private set; }
@@ -98,7 +100,8 @@ namespace CupheadHallownest
                 return false;
 
             var s = hero.cState;
-            return !s.onGround && !s.transitioning && !s.dead && !s.hazardDeath && !s.hazardRespawning &&
+            return (!s.onGround || GroundSugarActive || (engine.IsFrozen && engine.RecoveryPending)) &&
+                   !s.transitioning && !s.dead && !s.hazardDeath && !s.hazardRespawning &&
                    !s.casting && !s.focusing && !s.inAcid && !s.swimming && !s.dashing && !s.shadowDashing &&
                    !s.superDashing && !s.backDashing && !s.wallSliding && !s.wallJumping &&
                    !s.recoiling && !s.recoilFrozen && !s.recoilingLeft && !s.recoilingRight;
@@ -114,6 +117,7 @@ namespace CupheadHallownest
             lastEdgeFrame = -1;
             wasGrounded = hero != null && hero.cState != null && hero.cState.onGround;
             wasDashing = false;
+            groundSugarUntil = -1f;
             mod.Charms?.ResetAirborneParryState();
 #if ATHENA_VERIFICATION
             sampleBounce = false;
@@ -135,6 +139,7 @@ namespace CupheadHallownest
             engine.InterruptWindow();
             pendingShroom = null;
             pendingKind = ParryTargetKind.None;
+            groundSugarUntil = -1f;
             poseUntil = -1f;
 #if ATHENA_VERIFICATION
             sampleBounce = false;
@@ -207,6 +212,7 @@ namespace CupheadHallownest
         {
             if (engine.IsFrozen) { CancelHitStop(); return; }
             engine.InterruptWindow();
+            groundSugarUntil = -1f;
             poseUntil = -1f;
             mod.Effects?.CancelParryEffects(auraOnly: true);
         }
@@ -221,7 +227,7 @@ namespace CupheadHallownest
 
             bool nativeJump = CanWallJump(hero) || CanJump(hero);
             bool doubleJump = !nativeJump && CanDoubleJump(hero);
-            bool target = doubleJump && FindParryTarget().Found;
+            bool target = doubleJump && FindParryTarget(manual: true).Found;
             if (!engine.TryStart(Time.time, nativeJump, doubleJump, target, mod.Charms.HasPSugar)) return true;
             BeginPose();
             JumpQueue(hero) = false;
@@ -272,11 +278,14 @@ namespace CupheadHallownest
             bool grounded = state.onGround;
             bool dashing = state.dashing || state.shadowDashing;
             bool leftGround = !grounded && wasGrounded;
-            bool endedDash = !grounded && wasDashing && !dashing;
+            bool endedDash = wasDashing && !dashing;
             wasGrounded = grounded;
             wasDashing = dashing;
 
-            if (grounded)
+            if (grounded && endedDash && mod.Charms.HasPSugar)
+                groundSugarUntil = Time.time + ParryRules.WindowSeconds;
+            if (leftGround) groundSugarUntil = -1f;
+            if (grounded && !GroundSugarActive)
             {
                 if (!engine.HasReplay) engine.Reset();
                 contacts.Clear();
@@ -305,7 +314,7 @@ namespace CupheadHallownest
             }
             bool preview = !engine.CanCheckContact && mod.HighlightParryTargets.Value && now >= nextPreview;
             if (!engine.CanCheckContact && !contacts.Any && !preview) return;
-            var target = FindParryTarget();
+            var target = FindParryTarget(engine.ManualWindow);
             if (preview)
             {
                 nextPreview = Time.time + ParryRules.WindowSeconds;
@@ -315,23 +324,25 @@ namespace CupheadHallownest
             string targetName = target.Entity.name;
             Vector3 origin = target.Entity.transform.position;
             if (target.Turret == null) contacts.Remember(target.Entity.GetInstanceID());
-            if (target.Kind == ParryTargetKind.Whetstone && !StrikeWithWhetstone(target)) return;
-            if (engine.ObserveContact(now, true, mod.Charms.HasPSugar, ParryGeometry.IsProgressionPogo(target.Kind)) ==
+            bool offensive = target.Kind == ParryTargetKind.OffensiveRoll;
+            if ((offensive || target.Kind == ParryTargetKind.Whetstone) && !Strike(target, offensive)) return;
+            if (engine.ObserveContact(now, true, mod.Charms.HasPSugar, offensive || ParryGeometry.IsProgressionPogo(target.Kind)) ==
                 ParryOutcome.Hit) ApplyParry(target, targetName, origin);
         }
 
-        private bool StrikeWithWhetstone(Target target)
+        private bool Strike(Target target, bool offensive)
         {
-            var hit = CupheadCombatSystem.CreateHit(hero, CupheadCharmSystem.WhetstoneDamage, AttackTypes.Nail, Vector2.up);
+            int damage = offensive ? ParryGeometry.OffensiveRollDamage : CupheadCharmSystem.WhetstoneDamage;
+            var hit = CupheadCombatSystem.CreateHit(hero, damage, AttackTypes.Nail, Vector2.up);
             hit.MagnitudeMultiplier = 1f;
-            int previousHp = target.Enemy.hp;
+            int previousHp = target.Enemy != null ? target.Enemy.hp : 0;
             slapHits.Clear();
             DispatchingParryDamage = true;
             try
             {
                 var point = new Vector3(target.ContactPoint.x, target.ContactPoint.y, target.Entity.transform.position.z);
                 bool dispatched = CupheadCombatSystem.HitCupheadContact(hero, target.Collider,
-                    point, mod.SuperContact, slapHits, hit, false);
+                    point, mod.SuperContact, slapHits, hit, false, offensiveRoll: offensive);
                 return dispatched && (target.Enemy == null || target.Enemy.hp < previousHp);
             }
             finally { DispatchingParryDamage = false; }
@@ -363,7 +374,7 @@ namespace CupheadHallownest
                 CompleteBounce();
                 return;
             }
-            mod.Charms.SpendWhetstoneOnParry();
+            if (target.Kind != ParryTargetKind.OffensiveRoll) mod.Charms.SpendWhetstoneOnParry();
             mod.Effects?.ParryAura(mod.Visual, mod.ParryAura.Value);
             bool freezing = BeginHitStop(whetstone);
             CupheadAudioSystem.PlayVariation("sfx_player_parry_slap");
@@ -401,6 +412,7 @@ namespace CupheadHallownest
             pendingShroom = null;
             var kind = pendingKind;
             pendingKind = ParryTargetKind.None;
+            groundSugarUntil = -1f;
             bool progressionPogo = ParryGeometry.IsProgressionPogo(kind);
             bool hadAirDash = AirDashed(hero);
             hero.CancelHeroJump();
@@ -411,6 +423,7 @@ namespace CupheadHallownest
             {
                 // Prevent Hollow Knight's pogo clamp/cancellation from overriding Cuphead's 1620 px/s impulse
                 hero.cState.bouncing = false;
+                hero.cState.onGround = false;
                 motion.velocity = new Vector2(motion.velocity.x, ParryRules.BounceVelocity(mod.MotionScale));
                 mod.Host.BeginSourceAscent();
             }
@@ -426,7 +439,7 @@ namespace CupheadHallownest
 #endif
         }
 
-        private Target FindParryTarget()
+        private Target FindParryTarget(bool manual)
         {
             var profile = mod.ParryGeometryMode.Value;
             var visual = VisualReach();
@@ -468,10 +481,22 @@ namespace CupheadHallownest
                     HasParryTag(hazard.gameObject) &&
                     hazard.hazardType == (int)GlobalEnums.HazardType.NON_HAZARD;
                 if (markedProjectile && hazard.damageDealt <= 0) continue;
+                bool enemy = IsHostileEnemy(health, hazard);
+                bool immune = health != null && health.IsInvincible;
                 var kind = ParryGeometry.Classify(marked && shroom == null, markedProjectile, shroom != null, spike,
-                    IsHostileEnemy(health, hazard), health != null && health.IsInvincible,
+                    enemy, immune,
                     mod.Charms.CanUseWhetstone(health != null), downwardPogo);
+                if (manual && !immune && shroom == null && !spike &&
+                    (kind == ParryTargetKind.None || kind == ParryTargetKind.NativeHealth))
+                {
+                    // Native HP barriers can participate when exposed through their
+                    // own HealthManager receiver, just like a nail hit.
+                    bool eligible = health != null || CupheadCombatSystem.HasOffensiveRollReceiver(col, mod.SuperContact, slapHits);
+                    kind = ParryGeometry.WithOffensiveRoll(kind, manual, eligible);
+                }
                 if (kind == ParryTargetKind.None) continue;
+                if (hero.cState.onGround && (ParryGeometry.IsProgressionPogo(kind) ||
+                    kind == ParryTargetKind.Whetstone || kind == ParryTargetKind.OffensiveRoll)) continue;
 
                 bool pogo = ParryGeometry.IsProgressionPogo(kind);
                 if (pogo)
@@ -483,8 +508,9 @@ namespace CupheadHallownest
                 Vector2 point = col.ClosestPoint(reach.Center);
                 float fraction = (point - reach.Center).sqrMagnitude / reach.LimitSquared;
                 if (fraction >= 1f || contacts.See(entity.GetInstanceID())) continue;
-                bool bestPogo = ParryGeometry.IsProgressionPogo(best.Kind);
-                if ((best.Found && (pogo == bestPogo ? fraction >= bestFraction : pogo)) ||
+                int priority = ParryGeometry.ContactPriority(kind);
+                int bestPriority = ParryGeometry.ContactPriority(best.Kind);
+                if ((best.Found && (priority < bestPriority || (priority == bestPriority && fraction >= bestFraction))) ||
                     !CupheadCombatSystem.HasLineOfSight(reach.Center, point)) continue;
                 bestFraction = fraction;
                 best = new Target
@@ -502,7 +528,7 @@ namespace CupheadHallownest
             contacts.EndScan();
 
             var turretReach = ParryGeometry.UsesVisualSpace(profile, ParryTargetKind.Turret) ? visual : native;
-            float turretFraction = ParryGeometry.IsProgressionPogo(best.Kind) ? 1f : bestFraction;
+            float turretFraction = ParryGeometry.ContactPriority(best.Kind) < 2 ? 1f : bestFraction;
             var turret = mod.Pool?.FindParryTurret(hero, turretReach.Center, turretReach.LimitSquared * turretFraction);
             return turret == null ? best : new Target
             {

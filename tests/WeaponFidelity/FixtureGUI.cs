@@ -70,7 +70,7 @@ namespace UnityEngine
         internal static readonly List<string> Labels = new List<string>();
         internal static readonly List<Rect> TextureRects = new List<Rect>();
         internal static readonly List<(Rect Draw, Rect UV)> CroppedTextures = new List<(Rect, Rect)>();
-        internal static System.Action BeforeLabel;
+        internal static System.Action BeforeLabel { get; set; }
         public static Color color;
         public static Matrix4x4 matrix;
         public static readonly Skin skin = new Skin();

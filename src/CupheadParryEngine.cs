@@ -12,6 +12,7 @@ namespace CupheadHallownest
         private bool recoveryPending, rewardClaimed;
 
         internal bool CanCheckContact => attempt.Active || attempt.SugarArmed;
+        internal bool ManualWindow => attempt.Active;
         internal bool IsFrozen => hitStop.Active;
         internal bool RecoveryPending => recoveryPending;
         internal bool NativeReplayPending => (replay & (ParryInput.Jump | ParryInput.Dash)) != 0;

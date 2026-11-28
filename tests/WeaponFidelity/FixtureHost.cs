@@ -20,7 +20,7 @@ public sealed class HealthManager : MonoBehaviour, IHitResponder
     public bool isDead, IsInvincible;
     public int hp = 500;
     public int Id;
-    internal Action OnHit;
+    internal Action OnHit { get; set; }
     public void Hit(HitInstance hit)
     {
         if (IsInvincible && !hit.IgnoreInvulnerable) return;
@@ -161,7 +161,7 @@ namespace CupheadHallownest
         internal bool Shooting => Weapons.Shooting;
         internal readonly OriginalAtlas Atlas = new OriginalAtlas();
         internal readonly CupheadEffectsSystem Effects = new CupheadEffectsSystem();
-        internal UIManager UI;
+        internal UIManager UI { get; set; }
         internal string AssetRoot = "fixture-no-game";
         internal readonly Setting<string> HudAssetDirectory = new Setting<string>();
         internal readonly Setting<bool> EnableHUD = new Setting<bool> { Value = true };
@@ -177,6 +177,7 @@ namespace CupheadHallownest
         internal readonly CupheadSuperSystem Super = new CupheadSuperSystem();
         internal readonly List<ProjectileSample> Trace = new List<ProjectileSample>();
         internal bool Active = true;
+        internal bool EquipmentCapturesInput { get; set; }
         internal float MotionScale = ScaleSystem.StandardMotionScale;
         internal float VisualScale = ScaleSystem.BaseVisualScale;
 
@@ -228,6 +229,7 @@ namespace CupheadHallownest
         internal readonly CupheadParryEngine Engine = new CupheadParryEngine();
         internal bool IsFrozen => Engine.IsFrozen;
         internal bool PoseActive { get; set; }
+        internal bool GroundSugarActive { get; set; }
         internal bool NativeReplayPending => Engine.NativeReplayPending;
         internal bool TakeBufferedInput(ParryInput input) => Engine.TakeInput(input);
         internal void InterruptByAction() { Engine.InterruptWindow(); }
@@ -299,14 +301,14 @@ namespace CupheadHallownest
         internal Sprite[] ProjectileFrames = { new Sprite { pixelsPerUnit = 2f } };
         internal bool HasWeapon(string name) => true;
         internal Sprite[] MuzzleFlash(string name) => Frames;
-        internal Action OnProjectile;
+        internal Action OnProjectile { get; set; }
         internal Sprite[] Projectile(string name, bool ex)
         {
             OnProjectile?.Invoke();
             return ProjectileFrames;
         }
         internal Sprite[] ImpactEffect(string name, bool ex = false) => Frames;
-        internal Sprite[] IntroFrames;
+        internal Sprite[] IntroFrames { get; set; }
         internal Sprite[] ProjectileIntro(string name, bool ex) => IntroFrames;
         internal Sprite[] ProjectileTrail(string name, bool ex) => null;
         internal Sprite[] LobberBounce(bool first) => null;

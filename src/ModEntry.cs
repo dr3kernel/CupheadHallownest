@@ -31,6 +31,7 @@ namespace CupheadHallownest
         internal CupheadAnimationSystem Visual;
         internal CupheadInputController Inputs;
         private EquipmentPanel equipment;
+        internal bool EquipmentCapturesInput => equipment?.CapturesInput == true;
         internal UIManager UI;
         internal CupheadCharmSystem Charms;
 
@@ -368,6 +369,7 @@ namespace CupheadHallownest
         {
             Scene current = UnitySceneManager.GetActiveScene();
             if (current.handle == lastScene.handle) return;
+            equipment?.Close();
             if (respawnSceneHandle != current.handle)
             {
                 respawnHero = null;
@@ -424,6 +426,7 @@ namespace CupheadHallownest
 
         private void DisableMode(string why)
         {
+            equipment?.Close();
             Active = false;
             respawnHero = null;
             respawnEntryComplete = false;

@@ -96,7 +96,7 @@ namespace UnityEngine
         internal readonly List<MonoBehaviour> Components = new List<MonoBehaviour>();
         public readonly string name;
         public GameObject(string name = null) { this.name = name; transform = new Transform(this); }
-        internal Action<bool> OnActiveChange;
+        internal Action<bool> OnActiveChange { get; set; }
         public void SetActive(bool value)
         {
             if (activeInHierarchy == value) return;
@@ -273,15 +273,15 @@ namespace UnityEngine
 
     public static class Physics2D
     {
-        internal static Func<Vector2, float, Vector2, float, RaycastHit2D[]> Cast;
-        internal static Func<Vector2, Vector2, float, Vector2, float, RaycastHit2D[]> BoxCast;
+        internal static Func<Vector2, float, Vector2, float, RaycastHit2D[]> Cast { get; set; }
+        internal static Func<Vector2, Vector2, float, Vector2, float, RaycastHit2D[]> BoxCast { get; set; }
         public static int BoxCastNonAlloc(Vector2 at, Vector2 size, float angle, Vector2 dir, RaycastHit2D[] buffer,
             float distance, int mask) => Copy(BoxCast != null ? BoxCast(at, size, angle, dir, distance) :
                 Cast?.Invoke(at, size.y * .5f, dir, distance), buffer);
-        internal static Func<Vector2, float, Collider2D[]> Overlap;
-        internal static Func<Vector2, Vector2, float, Collider2D[]> OverlapBox;
+        internal static Func<Vector2, float, Collider2D[]> Overlap { get; set; }
+        internal static Func<Vector2, Vector2, float, Collider2D[]> OverlapBox { get; set; }
         internal static Collider2D[] LastOverlapBuffer;
-        internal static Func<Vector2, Vector2, RaycastHit2D[]> Line;
+        internal static Func<Vector2, Vector2, RaycastHit2D[]> Line { get; set; }
         public static int Linecast(Vector2 from, Vector2 to, ContactFilter2D filter, RaycastHit2D[] buffer) =>
             Copy(Line?.Invoke(from, to), buffer);
         public static int Raycast(Vector2 from, Vector2 dir, ContactFilter2D filter, RaycastHit2D[] buffer, float distance) =>

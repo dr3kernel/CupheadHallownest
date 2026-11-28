@@ -187,11 +187,12 @@ namespace CupheadHallownest
                                                 AttackContact contact, ImpactHistory history, HitInstance hit, bool buildMeter,
                                                 bool rapidProjectile = false, PeashooterExPulses pulses = null,
                                                 float distance = 0f, float spacing = 0f, bool weaponDamage = false,
-                                       CycloneHits cyclone = null, RoundaboutExHits rebound = null)
+                                       CycloneHits cyclone = null, RoundaboutExHits rebound = null, bool offensiveRoll = false)
         {
             try
             {
-                return HitTarget(hero, col, position, contact, history, hit, buildMeter, rapidProjectile, pulses, distance, spacing, weaponDamage, cyclone, rebound);
+                return HitTarget(hero, col, position, contact, history, hit, buildMeter, rapidProjectile, pulses,
+                    distance, spacing, weaponDamage, cyclone, rebound, offensiveRoll);
             }
             catch (Exception ex)
             {
@@ -204,7 +205,7 @@ namespace CupheadHallownest
                                        AttackContact contact, ImpactHistory history, HitInstance hit, bool buildMeter,
                                        bool rapidProjectile = false, PeashooterExPulses pulses = null,
                                        float distance = 0f, float spacing = 0f, bool weaponDamage = false,
-                                       CycloneHits cyclone = null, RoundaboutExHits rebound = null)
+                                       CycloneHits cyclone = null, RoundaboutExHits rebound = null, bool offensiveRoll = false)
         {
             if (BelongsToHero(col, hero) || !col.isActiveAndEnabled) return false;
 
@@ -329,7 +330,7 @@ namespace CupheadHallownest
                 return true;
 
             var rock = col.GetComponentInParent<GeoRock>();
-            if (rock == null) return TriggerDamageFsm(col, contactPosition, contact, history, hit);
+            if (rock == null) return TriggerDamageFsm(col, contactPosition, contact, history, hit, declaredNailOnly: offensiveRoll);
             int rockId = rock.GetInstanceID();
             if (history.Contains(rockId)) return false;
             return HitGeoRock(rock, contact, history) ||
@@ -359,8 +360,23 @@ namespace CupheadHallownest
             return false;
         }
 
+        internal static bool HasOffensiveRollReceiver(Collider2D collider, AttackContact contact, ImpactHistory history)
+        {
+            if (collider.GetComponentInParent<Breakable>() != null ||
+                collider.GetComponentInParent<BreakableObject>() != null ||
+                collider.GetComponentInParent<BreakablePoleSimple>() != null ||
+                collider.GetComponentInParent<VinePlatformCut>() != null ||
+                collider.GetComponentInParent<BreakableInfectedVine>() != null ||
+                collider.GetComponentInParent<BridgeLever>() != null ||
+                collider.GetComponentInParent<GeoRock>() != null) return true;
+            // Arbitrary HIT transitions and untagged trigger actions are not
+            // enough to qualify an otherwise unidentified scene object.
+            return TriggerDamageFsm(collider, default, contact, history, default, probe: true);
+        }
+
         private static bool TriggerDamageFsm(Collider2D collider, Vector2 position, AttackContact contact,
-                                             ImpactHistory history, HitInstance hit, int entityId = 0)
+                                             ImpactHistory history, HitInstance hit, int entityId = 0, bool probe = false,
+                                             bool declaredNailOnly = false)
         {
             var machines = contact.CandidateFsms;
             try
@@ -373,7 +389,7 @@ namespace CupheadHallownest
                         if (fsm == null || !fsm.isActiveAndEnabled) continue;
                         var state = fsm.Fsm.ActiveState;
                         int identity = entityId != 0 ? entityId : fsm.GetInstanceID();
-                        if (state == null || history.Contains(identity)) continue;
+                        if (state == null || (!probe && history.Contains(identity))) continue;
 
                         // Support for native breakables, jar/bottle controllers (e.g. Grub bottle in Crossroads)
                         string fsmName = fsm.FsmName;
@@ -389,6 +405,7 @@ namespace CupheadHallownest
                             }
                             if (targetEvent != null)
                             {
+                                if (probe) return true;
                                 history.Add(identity);
                                 using (new AttackContact.NativeScope(contact, position, hit))
                                     fsm.SendEvent(targetEvent);
@@ -405,6 +422,12 @@ namespace CupheadHallownest
                                 var tag = damage.collideTag;
                                 if (tag != null && !tag.IsNone && !string.IsNullOrEmpty(tag.Value) && tag.Value != "Nail Attack")
                                     continue;
+                                if (probe)
+                                {
+                                    if (tag != null && tag.Value == "Nail Attack") return true;
+                                    continue;
+                                }
+                                if (declaredNailOnly && (tag == null || tag.Value != "Nail Attack")) continue;
                                 history.Add(identity);
                                 using (new AttackContact.NativeScope(contact, position, hit))
                                     damage.DoTriggerEnter2D(contact.Collider);
@@ -416,6 +439,12 @@ namespace CupheadHallownest
                                 var tag = trigger.collideTag;
                                 if (tag != null && !tag.IsNone && !string.IsNullOrEmpty(tag.Value) && tag.Value != "Nail Attack")
                                     continue;
+                                if (probe)
+                                {
+                                    if (tag != null && tag.Value == "Nail Attack") return true;
+                                    continue;
+                                }
+                                if (declaredNailOnly && (tag == null || tag.Value != "Nail Attack")) continue;
                                 history.Add(identity);
                                 using (new AttackContact.NativeScope(contact, position, hit))
                                     trigger.DoTriggerEnter2D(contact.Collider);
@@ -423,6 +452,7 @@ namespace CupheadHallownest
                             }
                         }
 
+                        if (probe || declaredNailOnly) continue;
                         // Support for direct FSM attack events
                         foreach (var transition in state.Transitions)
                         {

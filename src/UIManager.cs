@@ -135,6 +135,8 @@ namespace CupheadHallownest
                 cachedCanvas = canvas;
                 replacingHealth = showHealth;
             }
+            for (int i = 0; i < ownedRenderers.Count; i++)
+                if (ownedRenderers[i] != null) ownedRenderers[i].forceRenderingOff = true;
             if (cameras == null || Time.unscaledTime < nextHudCheck) return;
             nextHudCheck = Time.unscaledTime + 0.5f;
 
@@ -678,8 +680,8 @@ namespace CupheadHallownest
         {
             if (mod.Weapons == null) return;
 
-            string key = MapWeaponKey(mod.Weapons.CurrentWeapon);
-            if (!weaponIcons.TryGetValue(key, out Texture2D icon) || icon == null) return;
+            Texture2D icon = GetWeaponIcon(mod.Weapons.CurrentWeapon);
+            if (icon == null) return;
 
             const float size = 38f;
             float width = size * icon.width / Mathf.Max(icon.width, icon.height);
@@ -697,6 +699,9 @@ namespace CupheadHallownest
                 GUI.color = savedColor;
             }
         }
+
+        internal Texture2D GetWeaponIcon(ModEntry.Weapon weapon) =>
+            weaponIcons.TryGetValue(MapWeaponKey(weapon), out Texture2D icon) ? icon : null;
 
         private static string MapWeaponKey(ModEntry.Weapon weapon)
         {
