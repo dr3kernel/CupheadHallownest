@@ -13,6 +13,7 @@ namespace CupheadHallownest
     {
         internal readonly Collider2D Collider;
         internal readonly PlayMakerFSM Fsm;
+        internal readonly FsmEventData DamageSender;
         internal int ProjectileId;
         internal string ProjectileWeapon;
         internal int OriginalMilliDamage;
@@ -34,6 +35,7 @@ namespace CupheadHallownest
 
             Fsm = carrier.AddComponent<PlayMakerFSM>();
             Fsm.FsmName = "damages_enemy";
+            DamageSender = new FsmEventData { SentByFsm = Fsm.Fsm, SentByGameObject = carrier };
             var variables = Fsm.FsmVariables;
             variables.FloatVariables = new[] { direction, magnitude };
             variables.IntVariables = new[] { attackType, damage, new FsmInt("Special Type") };
@@ -209,11 +211,20 @@ namespace CupheadHallownest
         {
             if (BelongsToHero(col, hero) || !col.isActiveAndEnabled) return false;
 
+            if (offensiveRoll)
+            {
+                var rollRock = col.GetComponentInParent<GeoRock>();
+                if (rollRock != null) return HitGeoRockWithRoll(rollRock, contactPosition, contact, history, hit);
+            }
+
             // Check for IHitResponder or HealthManager anywhere in hierarchy (parent, self, children)
             var responder = col.GetComponentInParent<IHitResponder>();
             if (responder == null && !IsSolid(col)) responder = col.GetComponentInChildren<IHitResponder>();
             var health = (responder as HealthManager) ?? col.GetComponentInParent<HealthManager>();
             if (health == null && !IsSolid(col)) health = col.GetComponentInChildren<HealthManager>();
+            // The roll confirms HP on the same receiver it selected. Native Hit
+            // still decides shields, evasion, damage and rewards.
+            if (offensiveRoll && health != null) responder = health;
             if (responder != null || health != null)
             {
                 if (health != null && health.isDead) return false;
@@ -338,17 +349,11 @@ namespace CupheadHallownest
                 Trigger(col.GetComponentInParent<BridgeLever>(), col, contactPosition, contact, history, hit))
                 return true;
 
-            var rock = col.GetComponentInParent<GeoRock>();
+            var rock = offensiveRoll ? null : col.GetComponentInParent<GeoRock>();
             if (rock == null)
                 return TriggerDamageFsm(col, contactPosition, contact, history, hit, declaredNailOnly: offensiveRoll) is PlayMakerFSM;
             int rockId = rock.GetInstanceID();
             if (history.Contains(rockId)) return false;
-            if (offensiveRoll)
-            {
-                var fsm = GeoRockDamageFsm(rock);
-                return fsm != null && TriggerDamageFsm(col, contactPosition, contact, history, hit, rockId,
-                    declaredNailOnly: true, onlyFsm: fsm) is PlayMakerFSM;
-            }
             return HitGeoRock(rock, contact, history) ||
                 TriggerDamageFsm(col, contactPosition, contact, history, hit, rockId) is PlayMakerFSM;
         }
@@ -376,23 +381,46 @@ namespace CupheadHallownest
             return false;
         }
 
-        private static PlayMakerFSM GeoRockDamageFsm(GeoRock rock)
+        private static FsmEvent FindGeoNailEvent(GeoRock rock, out PlayMakerFSM fsm, out FsmInt hits)
         {
-            if (!rock.isActiveAndEnabled) return null;
-            var fsm = rock.GetComponent<PlayMakerFSM>();
-            var hits = fsm != null ? fsm.FsmVariables.FindFsmInt("Hits") : null;
-            return hits != null && hits.Value > 0 ? fsm : null;
+            fsm = rock.GetComponent<PlayMakerFSM>();
+            var state = rock.isActiveAndEnabled && fsm != null && fsm.isActiveAndEnabled ? fsm.Fsm.ActiveState : null;
+            hits = state != null ? fsm.FsmVariables.FindFsmInt("Hits") : null;
+            if (hits == null || hits.Value <= 0) return null;
+            foreach (var transition in state.Transitions)
+                if (transition.EventName == "TAKE DAMAGE") return transition.FsmEvent;
+            return null;
+        }
+
+        private static bool HitGeoRockWithRoll(GeoRock rock, Vector2 point, AttackContact contact,
+                                               ImpactHistory history, HitInstance hit)
+        {
+            var damageEvent = FindGeoNailEvent(rock, out var fsm, out var hits);
+            int identity = rock.GetInstanceID();
+            if (damageEvent == null || !history.TryRemember(identity)) return false;
+
+            int before = hits.Value;
+            try
+            {
+                // The rock's Check If Nail state reads the sender FSM, not the
+                // collider that happened to trigger the action.
+                using (new AttackContact.NativeScope(contact, point, hit))
+                    fsm.Fsm.ProcessEvent(damageEvent, contact.DamageSender);
+                var mod = ModEntry.Instance;
+                if (mod?.TryTraceContact() == true)
+                    mod.Log($"ORIGIN_GEO frame={Time.frameCount} projectile={contact.ProjectileId} hitsBefore={before} hitsAfter={hits.Value}");
+                return hits.Value < before;
+            }
+            finally
+            {
+                if (hits.Value >= before) history.Forget(identity);
+            }
         }
 
         internal static Component FindOffensiveRollReceiver(Collider2D collider, AttackContact contact)
         {
             var rock = collider.GetComponentInParent<GeoRock>();
-            if (rock != null)
-            {
-                var fsm = GeoRockDamageFsm(rock);
-                return fsm != null && TriggerDamageFsm(collider, default, contact, null, default,
-                    probe: true, onlyFsm: fsm) != null ? rock : null;
-            }
+            if (rock != null) return FindGeoNailEvent(rock, out _, out _) != null ? rock : null;
             return (Component)collider.GetComponentInParent<Breakable>() ??
                 (Component)collider.GetComponentInParent<BreakablePole>() ??
                 (Component)collider.GetComponentInParent<BreakableObject>() ??
@@ -405,7 +433,7 @@ namespace CupheadHallownest
 
         private static PlayMakerFSM TriggerDamageFsm(Collider2D collider, Vector2 position, AttackContact contact,
                                              ImpactHistory history, HitInstance hit, int entityId = 0, bool probe = false,
-                                             bool declaredNailOnly = false, PlayMakerFSM onlyFsm = null)
+                                             bool declaredNailOnly = false)
         {
             var machines = contact.CandidateFsms;
             try
@@ -415,7 +443,7 @@ namespace CupheadHallownest
                     node.GetComponents(machines);
                     foreach (var fsm in machines)
                     {
-                        if (fsm == null || !fsm.isActiveAndEnabled || (onlyFsm != null && fsm != onlyFsm)) continue;
+                        if (fsm == null || !fsm.isActiveAndEnabled) continue;
                         var state = fsm.Fsm.ActiveState;
                         int identity = entityId != 0 ? entityId : fsm.GetInstanceID();
                         if (state == null || (!probe && history.Contains(identity))) continue;
@@ -450,7 +478,7 @@ namespace CupheadHallownest
                                 if (!taggedNail && tag != null && !tag.IsNone && !string.IsNullOrEmpty(tag.Value)) continue;
                                 // These receivers read their Damager from the native action.
                                 // A bare event leaves that value unset and fails the Nail check.
-                                bool nativeReceiver = onlyFsm != null || fsmName == "soul_totem";
+                                bool nativeReceiver = fsmName == "soul_totem";
                                 if ((probe || declaredNailOnly) && !taggedNail && !nativeReceiver) continue;
                                 if ((probe || declaredNailOnly) && damage.fsmName?.Value != "damages_enemy") continue;
                                 if (probe || DispatchDamageFsm(fsm, state, collider, position, contact, history,

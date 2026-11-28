@@ -23,13 +23,24 @@ public sealed class PlayMakerFSM : MonoBehaviour
 
 namespace HutongGames.PlayMaker
 {
-    public sealed class Fsm { public FsmState ActiveState; }
+    public sealed class Fsm
+    {
+        public FsmState ActiveState;
+        internal Action<FsmEvent, FsmEventData> OnProcessEvent;
+        public void ProcessEvent(FsmEvent evt, FsmEventData sender) => OnProcessEvent?.Invoke(evt, sender);
+    }
     public sealed class FsmState
     {
         public ActionState[] Actions = Array.Empty<ActionState>();
         public FsmTransition[] Transitions = Array.Empty<FsmTransition>();
     }
-    public sealed class FsmTransition { public string EventName; }
+    public sealed class FsmTransition
+    {
+        public string EventName;
+        public FsmEvent FsmEvent => new FsmEvent { Name = EventName };
+    }
+    public sealed class FsmEvent { public string Name; }
+    public sealed class FsmEventData { public Fsm SentByFsm; public GameObject SentByGameObject; }
     public abstract class ActionState { public bool Enabled = true; }
     public sealed class FsmVariables
     {

@@ -2173,6 +2173,14 @@ namespace CupheadHallownest
             Check(Roll(small) && Roll(large) && !Roll(extraCollider) && small.Enemy.hp == 492 &&
                 large.Enemy.hp == 492 && m.Meter.Value == 40f, "both enemy sizes take exactly eight once with no meter");
 
+            var enemyBody = new GameObject("enemy body");
+            var health = enemyBody.AddComponent<HealthManager>();
+            var child = new GameObject("enemy contact");
+            child.transform.SetParent(enemyBody.transform, false);
+            var secondaryResponder = child.AddComponent<Breakable>();
+            Check(Roll(child.AddComponent<Collider2D>()) && health.hp == 492 && !secondaryResponder.isBroken,
+                "a nearer scene responder cannot swallow the selected enemy's eight damage");
+
             var prop = new GameObject("Breakable");
             var propCollider = prop.AddComponent<Collider2D>();
             var breakable = prop.AddComponent<Breakable>();
@@ -2191,33 +2199,42 @@ namespace CupheadHallownest
                 fsm.FsmName = geo ? "Geo Rock" : "soul_totem";
                 var hits = new FsmInt("Hits") { Value = 2 };
                 if (geo) fsm.FsmVariables.IntVariables = new[] { hits };
-                var waiting = fsm.Fsm.ActiveState = State("HIT");
+                var waiting = fsm.Fsm.ActiveState = State(geo ? "TAKE DAMAGE" : "HIT");
                 bool ready = false;
                 int reactions = 0;
-                waiting.Actions = new HutongGames.PlayMaker.ActionState[]
+                void ReceiveNail(GameObject sender)
                 {
-                    new ReceivedDamage
+                    if (!ready) return;
+                    var variables = PlayMakerFSM.FindFsmOnGameObject(sender, "damages_enemy").FsmVariables;
+                    Check(sender.tag == "Nail Attack" && variables.FindFsmInt("damageDealt").Value == 8 &&
+                        variables.FindFsmInt("attackType").Value == (int)AttackTypes.Nail, "native Nail payload");
+                    reactions++;
+                    if (geo) hits.Value--;
+                    else fsm.Fsm.ActiveState = State();
+                }
+                if (geo)
+                    fsm.Fsm.OnProcessEvent = (evt, sender) =>
                     {
-                        fsmName = new FsmString { Value = "damages_enemy" },
-                        collideTag = new FsmString { Value = "" },
-                        sendEvent = new object(),
-                        OnContact = carrier =>
+                        Check(evt.Name == "TAKE DAMAGE" && sender.SentByFsm == m.SuperContact.Fsm.Fsm,
+                            "Geo's GetEventSender resolves the native attack carrier");
+                        ReceiveNail(sender.SentByGameObject);
+                    };
+                else
+                    waiting.Actions = new HutongGames.PlayMaker.ActionState[]
+                    {
+                        new ReceivedDamage
                         {
-                            if (!ready) return;
-                            var variables = PlayMakerFSM.FindFsmOnGameObject(carrier.gameObject, "damages_enemy").FsmVariables;
-                            Check(carrier.gameObject.tag == "Nail Attack" && variables.FindFsmInt("damageDealt").Value == 8 &&
-                                variables.FindFsmInt("attackType").Value == (int)AttackTypes.Nail, "native Nail payload");
-                            reactions++;
-                            if (geo) hits.Value--;
-                            else fsm.Fsm.ActiveState = State();
+                            fsmName = new FsmString { Value = "damages_enemy" },
+                            collideTag = new FsmString { Value = "" },
+                            sendEvent = new object(),
+                            OnContact = carrier => ReceiveNail(carrier.gameObject)
                         }
-                    }
-                };
+                    };
                 Check(CupheadCombatSystem.FindOffensiveRollReceiver(collider, m.SuperContact) == ((Component)rock ?? fsm) &&
                     !Roll(collider) && reactions == 0, "probe and refused event leave Geo and Soul ready for another contact");
                 ready = true;
                 Check(Roll(collider) && !Roll(collider) && reactions == 1 && fsm.Events.Count == 0,
-                    "Geo and Soul use the declared damage callback exactly once");
+                    "Geo and Soul use their native damage paths exactly once");
             }
         }
 

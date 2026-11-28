@@ -523,6 +523,13 @@ namespace CupheadHallownest
                 var kind = ParryGeometry.Classify(marked && shroom == null, markedProjectile, shroom != null, spike,
                     enemy, immune,
                     mod.Charms.CanUseWhetstone(health != null), downwardPogo);
+                if (manual && kind == ParryTargetKind.Whetstone)
+                {
+                    Vector2 axePoint = col.ClosestPoint(visual.Center);
+                    if ((axePoint - visual.Center).sqrMagnitude >= visual.LimitSquared ||
+                        !CupheadCombatSystem.HasLineOfSight(visual.Center, axePoint))
+                        kind = downwardPogo ? ParryTargetKind.NativeHealth : ParryTargetKind.None;
+                }
                 int identity = entity.GetInstanceID();
                 Vector2 rollPoint = default;
                 if ((manual || contacts.Any) && shroom == null && !spike &&
