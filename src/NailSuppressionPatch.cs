@@ -111,7 +111,7 @@ namespace CupheadHallownest
     {
         private static bool Prefix(HeroController __instance)
         {
-            if (!ModEntry.Applies(__instance) || (!ModEntry.Instance.EquipmentCapturesInput &&
+            if (!ModEntry.Applies(__instance) || (!ModEntry.Instance.EquipmentCapturesMovement &&
                 ModEntry.Instance.Visual?.HoldBenchExitInput() != true)) return true;
             __instance.move_input = 0f;
             __instance.vertical_input = 0f;

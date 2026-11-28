@@ -59,10 +59,12 @@ namespace CupheadHallownest
         private ConfigEntry<CupheadCharm> charm;
         private bool usingB, open, help;
         private bool releasePending;
+        private int closedFrame;
         private HeroActions capturedActions;
         private bool actionsWereEnabled;
         private int focusedCard;
         internal bool CapturesInput => open || releasePending;
+        internal bool CapturesMovement => open;
         private float nextStats;
         private string stats;
         private string panelTitle;
@@ -145,7 +147,9 @@ namespace CupheadHallownest
             var pad = InputManager.ActiveDevice;
             if (releasePending)
             {
-                if (!NavigationHeld(pad) && !CombatKeysHeld()) Close();
+                // Give InControl a full frame to sample the re-enabled actions.
+                if (Time.frameCount > closedFrame + 1 && !CardButtonsHeld(pad) &&
+                    !CombatKeysHeld() && !NativeActionsActive()) Close();
                 return;
             }
             if (Input.GetKeyDown(KeyCode.F1)) help = !help;
@@ -160,7 +164,7 @@ namespace CupheadHallownest
                 if (capturedActions != null)
                 {
                     actionsWereEnabled = capturedActions.Enabled;
-                    capturedActions.Reset();
+                    capturedActions.ClearInputState();
                     capturedActions.Enabled = false;
                 }
                 mod.Parry?.ResetScene();
@@ -183,34 +187,48 @@ namespace CupheadHallownest
                 ChangeSelection(focusedCard, 1);
         }
 
-        private static bool NavigationHeld(InputDevice pad) =>
-            Input.GetKey(KeyCode.Return) || Input.GetKey(KeyCode.UpArrow) || Input.GetKey(KeyCode.DownArrow) ||
-            Input.GetKey(KeyCode.LeftArrow) || Input.GetKey(KeyCode.RightArrow) || Input.GetKey(KeyCode.Escape) ||
-            (pad != null && (pad.Action1.IsPressed || pad.Action2.IsPressed || pad.Action3.IsPressed || pad.Action4.IsPressed ||
-                Mathf.Abs(pad.DPad.X) > .25f || Mathf.Abs(pad.DPad.Y) > .25f ||
-                Mathf.Abs(pad.LeftStick.X) > .25f || Mathf.Abs(pad.LeftStick.Y) > .25f));
+        private static bool CardButtonsHeld(InputDevice pad) =>
+            Input.GetKey(KeyCode.Return) || Input.GetKey(KeyCode.Escape) ||
+            (pad != null && (pad.Action1.IsPressed || pad.Action2.IsPressed ||
+                pad.Action3.IsPressed || pad.Action4.IsPressed));
 
         private bool CombatKeysHeld()
         {
             var keys = mod.Inputs;
             return Input.GetKey(keys.KeyJump) || Input.GetKey(KeyCode.Space) || Input.GetKey(keys.KeyShoot) ||
                 Input.GetKey(keys.KeyDash) || Input.GetKey(keys.KeyEX) || Input.GetKey(keys.KeySuper) ||
-                Input.GetKey(keys.KeyHeal) || Input.GetKey(keys.KeySwitchWeapon) || Input.GetKey(keys.KeyLockAim);
+                Input.GetKey(keys.KeyHeal) || Input.GetKey(keys.KeySwitchWeapon) || Input.GetKey(keys.KeyLockAim) ||
+                Input.GetKey(keys.KeyLockAimAlt) || Input.GetKey(KeyCode.LeftControl);
         }
+
+        private bool NativeActionsActive() =>
+            ActionActive(capturedActions?.jump) || ActionActive(capturedActions?.attack) ||
+            ActionActive(capturedActions?.dash) || ActionActive(capturedActions?.cast) ||
+            ActionActive(capturedActions?.superDash) || ActionActive(capturedActions?.dreamNail);
+
+        private static bool ActionActive(PlayerAction action) =>
+            action != null && (action.IsPressed || action.WasReleased);
 
         private void BeginClose()
         {
+            RestoreCapturedActions();
             open = false;
             releasePending = true;
+            closedFrame = Time.frameCount;
         }
 
         internal void Close()
         {
+            if (open) RestoreCapturedActions();
             open = releasePending = false;
-            if (capturedActions == null) return;
-            capturedActions.Reset();
-            capturedActions.Enabled = actionsWereEnabled;
             capturedActions = null;
+        }
+
+        private void RestoreCapturedActions()
+        {
+            if (capturedActions == null) return;
+            capturedActions.ClearInputState();
+            capturedActions.Enabled = actionsWereEnabled;
         }
 
         private void OnDisable() => Close();

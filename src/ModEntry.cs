@@ -32,6 +32,7 @@ namespace CupheadHallownest
         internal CupheadInputController Inputs;
         private EquipmentPanel equipment;
         internal bool EquipmentCapturesInput => equipment?.CapturesInput == true;
+        internal bool EquipmentCapturesMovement => equipment?.CapturesMovement == true;
         internal UIManager UI;
         internal CupheadCharmSystem Charms;
 
