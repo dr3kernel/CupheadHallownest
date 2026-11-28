@@ -20,10 +20,11 @@ public sealed class HealthManager : MonoBehaviour, IHitResponder
     public bool isDead, IsInvincible;
     public int hp = 500;
     public int Id;
+    internal bool Evading { get; set; }
     internal Action OnHit { get; set; }
     public void Hit(HitInstance hit)
     {
-        if (IsInvincible && !hit.IgnoreInvulnerable) return;
+        if (Evading || (IsInvincible && !hit.IgnoreInvulnerable)) return;
         hp -= hit.DamageDealt;
         CupheadHallownest.FixtureCombat.Hits.Add((Id, hit.DamageDealt, hit.AttackType));
         OnHit?.Invoke();
@@ -41,7 +42,13 @@ public struct HitInstance
     public bool CircleDirection, IgnoreInvulnerable;
 }
 
-public sealed class Breakable : MonoBehaviour { public bool isBroken; }
+public sealed class Breakable : MonoBehaviour, IHitResponder
+{
+    public bool isBroken;
+    internal bool RefuseHit { get; set; }
+    public void Hit(HitInstance hit) { if (!RefuseHit) isBroken = true; }
+}
+public sealed class BreakablePole : MonoBehaviour { }
 public sealed class BreakableObject : MonoBehaviour { }
 public sealed class BreakablePoleSimple : MonoBehaviour { }
 public sealed class BreakableInfectedVine : MonoBehaviour { }

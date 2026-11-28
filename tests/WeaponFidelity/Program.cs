@@ -131,6 +131,7 @@ namespace CupheadHallownest
             Run("fatal activation is latched across scene and config changes", FatalActivation);
             Run("matching FSM action receives one scoped Nail carrier", NativeAction);
             Run("Native contact routing preserves breakables and Whetstone respects enemy immunity", ParryNativeContacts);
+            Run("Offensive roll retries refused HP, Geo and Soul contacts without duplicate damage", OffensiveRollConfirmation);
             Run("Equipment capture clears Cuphead combat commands until release", EquipmentCapture);
             Run("Ground P. Sugar presents a roll only after Dash and releases to Idle", GroundSugarPose);
             Run("two colliders dispatch independently per projectile without bypassing immunity", Immunity);
@@ -2067,19 +2068,21 @@ namespace CupheadHallownest
                         strikes++;
                         Check(PlayMakerFSM.FindFsmOnGameObject(carrier.gameObject, "damages_enemy").FsmVariables
                             .FindFsmInt("damageDealt").Value == 8, "native contact preserves the receiver payload");
+                        fsm.Fsm.ActiveState = State();
                     }
                 }
             };
             var history = new ImpactHistory(4);
             var slap = CupheadCombatSystem.CreateHit(m.Hero, ParryGeometry.OffensiveRollDamage, AttackTypes.Nail, Vector2.up);
-            Check(CupheadCombatSystem.HasOffensiveRollReceiver(collider, m.SuperContact, history) && strikes == 0,
+            Check(CupheadCombatSystem.FindOffensiveRollReceiver(collider, m.SuperContact) == fsm && strikes == 0,
                 "network of native contracts is only probed before contact");
             Check(CupheadCombatSystem.HitCupheadContact(m.Hero, collider, Vector2.zero, m.SuperContact, history, slap, false, offensiveRoll: true) &&
                   !CupheadCombatSystem.HitCupheadContact(m.Hero, collider, Vector2.zero, m.SuperContact, history, slap, false, offensiveRoll: true) &&
                   strikes == 1, "the native contact router dispatches an eligible breakable once");
             ((ReceivedDamage)state.Actions[0]).collideTag.Value = "";
+            fsm.Fsm.ActiveState = state;
             history.Clear();
-            Check(!CupheadCombatSystem.HasOffensiveRollReceiver(collider, m.SuperContact, history) &&
+            Check(CupheadCombatSystem.FindOffensiveRollReceiver(collider, m.SuperContact) == null &&
                 !CupheadCombatSystem.HitCupheadContact(m.Hero, collider, Vector2.zero, m.SuperContact, history, slap, false, offensiveRoll: true) &&
                 strikes == 1, "generic trigger is neither classified nor activated by an offensive roll");
 
@@ -2098,6 +2101,76 @@ namespace CupheadHallownest
             target.Enemy.IsInvincible = false;
             Check(CupheadCombatSystem.HitCupheadContact(m.Hero, target, Vector2.zero, m.SuperContact, history, axe, false) &&
                   target.Enemy.hp == 484 && m.Meter.Value == 40f, "accepted enemy contact applies 16 damage without projectile meter");
+        }
+
+        private static void OffensiveRollConfirmation()
+        {
+            var m = Fixture();
+            var history = new ImpactHistory(4);
+            var hit = CupheadCombatSystem.CreateHit(m.Hero, ParryGeometry.OffensiveRollDamage, AttackTypes.Nail, Vector2.up);
+            bool Roll(Collider2D col) => CupheadCombatSystem.HitCupheadContact(m.Hero, col, Vector2.zero,
+                m.SuperContact, history, hit, false, offensiveRoll: true);
+
+            var small = Target(1, 1);
+            var large = Target(2, 4);
+            large.bounds.extents = new Vector3(3, 2, 0);
+            var extraCollider = large.gameObject.AddComponent<Collider2D>();
+            small.Enemy.IsInvincible = true;
+            Check(!Roll(small) && small.Enemy.hp == 500, "invulnerability refuses the roll");
+            small.Enemy.IsInvincible = false;
+            large.Enemy.Evading = true;
+            Check(!Roll(large) && large.Enemy.hp == 500, "temporarily evading HP does not confirm contact");
+            large.Enemy.Evading = false;
+            large.Enemy.OnHit = () => Check(!Roll(extraCollider), "in-flight HP contact is reserved across colliders");
+            Check(Roll(small) && Roll(large) && !Roll(extraCollider) && small.Enemy.hp == 492 &&
+                large.Enemy.hp == 492 && m.Meter.Value == 40f, "both enemy sizes take exactly eight once with no meter");
+
+            var prop = new GameObject("Breakable");
+            var propCollider = prop.AddComponent<Collider2D>();
+            var breakable = prop.AddComponent<Breakable>();
+            breakable.RefuseHit = true;
+            Check(CupheadCombatSystem.FindOffensiveRollReceiver(propCollider, m.SuperContact) == breakable &&
+                !Roll(propCollider), "intact destructible does not confirm a refused hit");
+            breakable.RefuseHit = false;
+            Check(Roll(propCollider) && breakable.isBroken && !Roll(propCollider), "confirmed break is deduplicated");
+
+            foreach (bool geo in new[] { true, false })
+            {
+                var propObject = new GameObject(geo ? "Geo Rock" : "Soul Totem");
+                var collider = propObject.AddComponent<Collider2D>();
+                var rock = geo ? propObject.AddComponent<GeoRock>() : null;
+                var fsm = propObject.AddComponent<PlayMakerFSM>();
+                fsm.FsmName = geo ? "Geo Rock" : "soul_totem";
+                var hits = new FsmInt("Hits") { Value = 2 };
+                if (geo) fsm.FsmVariables.IntVariables = new[] { hits };
+                var waiting = fsm.Fsm.ActiveState = State("HIT");
+                bool ready = false;
+                int reactions = 0;
+                waiting.Actions = new HutongGames.PlayMaker.ActionState[]
+                {
+                    new ReceivedDamage
+                    {
+                        fsmName = new FsmString { Value = "damages_enemy" },
+                        collideTag = new FsmString { Value = "" },
+                        sendEvent = new object(),
+                        OnContact = carrier =>
+                        {
+                            if (!ready) return;
+                            var variables = PlayMakerFSM.FindFsmOnGameObject(carrier.gameObject, "damages_enemy").FsmVariables;
+                            Check(carrier.gameObject.tag == "Nail Attack" && variables.FindFsmInt("damageDealt").Value == 8 &&
+                                variables.FindFsmInt("attackType").Value == (int)AttackTypes.Nail, "native Nail payload");
+                            reactions++;
+                            if (geo) hits.Value--;
+                            else fsm.Fsm.ActiveState = State();
+                        }
+                    }
+                };
+                Check(CupheadCombatSystem.FindOffensiveRollReceiver(collider, m.SuperContact) == ((Component)rock ?? fsm) &&
+                    !Roll(collider) && reactions == 0, "probe and refused event leave Geo and Soul ready for another contact");
+                ready = true;
+                Check(Roll(collider) && !Roll(collider) && reactions == 1 && fsm.Events.Count == 0,
+                    "Geo and Soul use the declared damage callback exactly once");
+            }
         }
 
         private static void Immunity()

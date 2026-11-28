@@ -123,8 +123,10 @@ static partial class AthenaRules
                 ParryGeometry.WithOffensiveRoll(ParryTargetKind.NativeShroom, true, true) == ParryTargetKind.NativeShroom &&
                 ParryGeometry.WithOffensiveRoll(ParryTargetKind.Whetstone, true, true) == ParryTargetKind.Whetstone &&
                 ParryGeometry.RewardMultiplier(ParryTargetKind.OffensiveRoll) == 0f &&
-                ParryGeometry.UsesVisualSpace(hybrid, ParryTargetKind.OffensiveRoll),
-                "manual offensive roll leaves marked targets, native bounce and Whetstone separate");
+                !ParryGeometry.UsesVisualSpace(hybrid, ParryTargetKind.OffensiveRoll) &&
+                !ParryGeometry.UsesVisualSpace(ParryGeometryProfile.Original, ParryTargetKind.OffensiveRoll) &&
+                Near(ParryGeometry.OffensiveRollRadius, 1.60f),
+                "manual offensive roll uses physical reach across profiles and preserves other contacts");
         Require(ParryGeometry.UsesVisualSpace(hybrid, ParryTargetKind.Marked) &&
                 ParryGeometry.UsesVisualSpace(hybrid, ParryTargetKind.Turret) &&
                 ParryGeometry.UsesVisualSpace(hybrid, ParryTargetKind.Whetstone) &&

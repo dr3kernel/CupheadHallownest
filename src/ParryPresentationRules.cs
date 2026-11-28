@@ -14,7 +14,8 @@ namespace CupheadHallownest
 
         internal static bool UsesVisualSpace(ParryGeometryProfile profile, ParryTargetKind target)
         {
-            return profile == ParryGeometryProfile.Original || !IsProgressionPogo(target);
+            return target != ParryTargetKind.OffensiveRoll &&
+                (profile == ParryGeometryProfile.Original || !IsProgressionPogo(target));
         }
 
         internal static bool IsProgressionPogo(ParryTargetKind target) =>
@@ -22,6 +23,7 @@ namespace CupheadHallownest
             target == ParryTargetKind.NativeShroom;
 
         internal const int OffensiveRollDamage = 8;
+        internal const float OffensiveRollRadius = 1.60f;
 
         internal static ParryTargetKind WithOffensiveRoll(ParryTargetKind kind, bool manual, bool eligible)
         {

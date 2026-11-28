@@ -21,6 +21,7 @@ namespace CupheadHallownest
         private bool wasGrounded, wasDashing;
         private float groundSugarUntil = -1f;
         private readonly ParryContactHistory contacts = new ParryContactHistory();
+        private int refusedRollCount;
         private int lastEdgeFrame = -1;
         private string phase;
 #if ATHENA_VERIFICATION
@@ -44,6 +45,7 @@ namespace CupheadHallownest
                 AccessTools.Method(typeof(HeroController), "CancelDoubleJump", Type.EmptyTypes));
 
         private static Collider2D[] ParryBuffer = new Collider2D[16];
+        private static int[] RefusedRollIds = new int[ParryBuffer.Length];
 
         internal bool PoseActive => Time.time < poseUntil;
         internal bool GroundSugarActive => groundSugarUntil > Time.time;
@@ -60,6 +62,7 @@ namespace CupheadHallownest
             internal BounceShroom Shroom;
             internal DamageHero ProjectileDamage;
             internal HealthManager Enemy;
+            internal int Identity;
             internal ParryTargetKind Kind;
             internal Reach Reach;
             internal Vector2 ContactPoint;
@@ -227,6 +230,7 @@ namespace CupheadHallownest
 
             bool nativeJump = CanWallJump(hero) || CanJump(hero);
             bool doubleJump = !nativeJump && CanDoubleJump(hero);
+            refusedRollCount = 0;
             bool target = doubleJump && FindParryTarget(manual: true).Found;
             if (!engine.TryStart(Time.time, nativeJump, doubleJump, target, mod.Charms.HasPSugar)) return true;
             BeginPose();
@@ -261,7 +265,7 @@ namespace CupheadHallownest
                     CancelHitStop();
                 return;
             }
-            if (engine.IsFrozen) return;
+            if (engine.IsFrozen || DispatchingParryDamage) return;
             var state = hero.cState;
 #if ATHENA_VERIFICATION
             if (sampleBounce)
@@ -314,26 +318,42 @@ namespace CupheadHallownest
             }
             bool preview = !engine.CanCheckContact && mod.HighlightParryTargets.Value && now >= nextPreview;
             if (!engine.CanCheckContact && !contacts.Any && !preview) return;
+            refusedRollCount = 0;
             var target = FindParryTarget(engine.ManualWindow);
             if (preview)
             {
                 nextPreview = Time.time + ParryRules.WindowSeconds;
                 if (target.Found) mod.Effects?.PreviewParryTarget(target.ContactPoint, mod.Visual);
             }
-            if (!engine.CanCheckContact || !target.Found) return;
-            string targetName = target.Entity.name;
-            Vector3 origin = target.Entity.transform.position;
-            if (target.Turret == null) contacts.Remember(target.Entity.GetInstanceID());
-            bool offensive = target.Kind == ParryTargetKind.OffensiveRoll;
-            if ((offensive || target.Kind == ParryTargetKind.Whetstone) && !Strike(target, offensive)) return;
-            if (engine.ObserveContact(now, true, mod.Charms.HasPSugar, offensive || ParryGeometry.IsProgressionPogo(target.Kind)) ==
-                ParryOutcome.Hit) ApplyParry(target, targetName, origin);
+            while (engine.CanCheckContact && target.Found)
+            {
+                string targetName = target.Entity.name;
+                Vector3 origin = target.Entity.transform.position;
+                bool offensive = target.Kind == ParryTargetKind.OffensiveRoll;
+                if (!offensive && target.Turret == null) contacts.Remember(target.Identity);
+                if (target.Kind == ParryTargetKind.Whetstone && !Strike(target, false)) return;
+                if (offensive)
+                {
+                    if (!Strike(target, true))
+                    {
+                        if (refusedRollCount == RefusedRollIds.Length) return;
+                        RefusedRollIds[refusedRollCount++] = target.Identity;
+                        target = FindParryTarget(engine.ManualWindow);
+                        continue;
+                    }
+                    contacts.Remember(target.Identity);
+                }
+                if (engine.ObserveContact(now, true, mod.Charms.HasPSugar,
+                    offensive || ParryGeometry.IsProgressionPogo(target.Kind)) == ParryOutcome.Hit)
+                    ApplyParry(target, targetName, origin);
+                break;
+            }
         }
 
         private bool Strike(Target target, bool offensive)
         {
-            int damage = offensive ? ParryGeometry.OffensiveRollDamage : CupheadCharmSystem.WhetstoneDamage;
-            var hit = CupheadCombatSystem.CreateHit(hero, damage, AttackTypes.Nail, Vector2.up);
+            var hit = offensive ? OffensiveRollHit(target.Reach, target.Collider, target.ContactPoint) :
+                CupheadCombatSystem.CreateHit(hero, CupheadCharmSystem.WhetstoneDamage, AttackTypes.Nail, Vector2.up);
             hit.MagnitudeMultiplier = 1f;
             int previousHp = target.Enemy != null ? target.Enemy.hp : 0;
             slapHits.Clear();
@@ -343,7 +363,7 @@ namespace CupheadHallownest
                 var point = new Vector3(target.ContactPoint.x, target.ContactPoint.y, target.Entity.transform.position.z);
                 bool dispatched = CupheadCombatSystem.HitCupheadContact(hero, target.Collider,
                     point, mod.SuperContact, slapHits, hit, false, offensiveRoll: offensive);
-                return dispatched && (target.Enemy == null || target.Enemy.hp < previousHp);
+                return dispatched && (offensive || target.Enemy == null || target.Enemy.hp < previousHp);
             }
             finally { DispatchingParryDamage = false; }
         }
@@ -405,6 +425,16 @@ namespace CupheadHallownest
             (Vector2)hero.transform.position + new Vector2(0f, ParryGeometry.CenterPixels * mod.MotionScale),
             ParryGeometry.LegacyRadius(mod.ParryRadiusWorld.Value));
 
+        private Reach OffensiveRollReach() => new Reach(body.bounds.center, ParryGeometry.OffensiveRollRadius);
+
+        private HitInstance OffensiveRollHit(Reach reach, Collider2D collider, Vector2 point)
+        {
+            Vector2 direction = point - reach.Center;
+            if (direction.sqrMagnitude == 0f) direction = (Vector2)collider.bounds.center - reach.Center;
+            if (direction.sqrMagnitude == 0f) direction = Vector2.up;
+            return CupheadCombatSystem.CreateHit(hero, ParryGeometry.OffensiveRollDamage, AttackTypes.Nail, direction);
+        }
+
         private void CompleteBounce()
         {
             if (!engine.CompleteRecovery()) return;
@@ -429,7 +459,8 @@ namespace CupheadHallownest
             }
             hero.ResetAirMoves();
             if (!progressionPogo) AirDashed(hero) = hadAirDash;
-            var reach = ParryGeometry.UsesVisualSpace(mod.ParryGeometryMode.Value, kind) ? VisualReach() : CompatibilityReach();
+            var reach = kind == ParryTargetKind.OffensiveRoll ? OffensiveRollReach() :
+                ParryGeometry.UsesVisualSpace(mod.ParryGeometryMode.Value, kind) ? VisualReach() : CompatibilityReach();
             mod.TraceParry("bounce", reach.Center, VisualFeet(), reach.Radius,
                 motion != null ? motion.velocity.y : 0f, kind, default);
 #if ATHENA_VERIFICATION
@@ -444,6 +475,7 @@ namespace CupheadHallownest
             var profile = mod.ParryGeometryMode.Value;
             var visual = VisualReach();
             var native = CompatibilityReach();
+            var roll = OffensiveRollReach();
             var query = visual;
             if (profile != ParryGeometryProfile.Original)
             {
@@ -452,10 +484,15 @@ namespace CupheadHallownest
                 query = new Reach(visual.Center, Mathf.Max(visual.Radius,
                     Vector2.Distance(visual.Center, native.Center) + native.Radius));
             }
+            if (manual || contacts.Any)
+                query = new Reach(query.Center, Mathf.Max(query.Radius, Vector2.Distance(query.Center, roll.Center) + roll.Radius));
 
             int count;
             while ((count = Physics2D.OverlapCircleNonAlloc(query.Center, query.Radius, ParryBuffer)) == ParryBuffer.Length)
+            {
                 Array.Resize(ref ParryBuffer, ParryBuffer.Length * 2);
+                Array.Resize(ref RefusedRollIds, ParryBuffer.Length);
+            }
 
             Target best = default;
             float bestFraction = 1f;
@@ -486,13 +523,31 @@ namespace CupheadHallownest
                 var kind = ParryGeometry.Classify(marked && shroom == null, markedProjectile, shroom != null, spike,
                     enemy, immune,
                     mod.Charms.CanUseWhetstone(health != null), downwardPogo);
-                if (manual && !immune && shroom == null && !spike &&
+                int identity = entity.GetInstanceID();
+                Vector2 rollPoint = default;
+                if ((manual || contacts.Any) && shroom == null && !spike &&
                     (kind == ParryTargetKind.None || kind == ParryTargetKind.NativeHealth))
                 {
-                    // Native HP barriers can participate when exposed through their
-                    // own HealthManager receiver, just like a nail hit.
-                    bool eligible = health != null || CupheadCombatSystem.HasOffensiveRollReceiver(col, mod.SuperContact, slapHits);
-                    kind = ParryGeometry.WithOffensiveRoll(kind, manual, eligible);
+                    rollPoint = col.ClosestPoint(roll.Center);
+                    if ((rollPoint - roll.Center).sqrMagnitude <= roll.LimitSquared)
+                    {
+                        var rollHealth = health ?? CupheadCombatSystem.FindEnemyBody(col);
+                        var receiver = (Component)rollHealth ?? CupheadCombatSystem.FindOffensiveRollReceiver(col, mod.SuperContact);
+                        if (receiver != null)
+                        {
+                            int receiverId = receiver.GetInstanceID();
+                            if (contacts.See(receiverId)) continue;
+                            if (manual && Array.IndexOf(RefusedRollIds, receiverId, 0, refusedRollCount) < 0 &&
+                                (rollHealth == null || !rollHealth.IsInvincible || !rollHealth.IsBlockingByDirection(
+                                    DirectionUtils.GetCardinalDirection(OffensiveRollHit(roll, col, rollPoint).Direction), AttackTypes.Nail)) &&
+                                CupheadCombatSystem.HasLineOfSight(roll.Center, rollPoint))
+                            {
+                                identity = receiverId;
+                                entity = receiver.gameObject;
+                                kind = ParryGeometry.WithOffensiveRoll(kind, manual, true);
+                            }
+                        }
+                    }
                 }
                 if (kind == ParryTargetKind.None) continue;
                 if (hero.cState.onGround && (ParryGeometry.IsProgressionPogo(kind) ||
@@ -504,19 +559,22 @@ namespace CupheadHallownest
                     var nonBouncer = col.GetComponentInParent<NonBouncer>();
                     if (nonBouncer != null && nonBouncer.active) continue;
                 }
-                var reach = ParryGeometry.UsesVisualSpace(profile, kind) ? visual : native;
-                Vector2 point = col.ClosestPoint(reach.Center);
+                bool offensive = kind == ParryTargetKind.OffensiveRoll;
+                var reach = offensive ? roll :
+                    ParryGeometry.UsesVisualSpace(profile, kind) ? visual : native;
+                Vector2 point = offensive ? rollPoint : col.ClosestPoint(reach.Center);
                 float fraction = (point - reach.Center).sqrMagnitude / reach.LimitSquared;
-                if (fraction >= 1f || contacts.See(entity.GetInstanceID())) continue;
+                if ((!offensive && fraction >= 1f) || contacts.See(identity)) continue;
                 int priority = ParryGeometry.ContactPriority(kind);
                 int bestPriority = ParryGeometry.ContactPriority(best.Kind);
                 if ((best.Found && (priority < bestPriority || (priority == bestPriority && fraction >= bestFraction))) ||
-                    !CupheadCombatSystem.HasLineOfSight(reach.Center, point)) continue;
+                    (!offensive && !CupheadCombatSystem.HasLineOfSight(reach.Center, point))) continue;
                 bestFraction = fraction;
                 best = new Target
                 {
                     Collider = col,
                     Entity = entity,
+                    Identity = identity,
                     Shroom = shroom,
                     ProjectileDamage = kind == ParryTargetKind.MarkedProjectile ? hazard : null,
                     Enemy = health,
