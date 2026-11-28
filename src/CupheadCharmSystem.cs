@@ -1,4 +1,5 @@
 using System;
+using BepInEx.Configuration;
 using UnityEngine;
 using HarmonyLib;
 
@@ -20,6 +21,9 @@ namespace CupheadHallownest
     internal sealed class CupheadCharmSystem
     {
         private readonly ModEntry mod;
+        private readonly ConfigEntry<bool> hideDuringSmokeBombDash;
+        private readonly Sprite[] dashSmoke;
+        private readonly float dashSmokeScale;
         private CupheadCharm activeCharm = CupheadCharm.SmokeBomb; // Default to signature Smoke Bomb
         private HeartRingParries heartRing;
         private int bonusHpApplied;
@@ -45,10 +49,22 @@ namespace CupheadHallownest
         internal bool ProtectsDash(HeroController hero) =>
             HasSmokeBomb && hero != null && hero.cState != null && hero.cState.dashing;
 
+        internal bool HideDuringSmokeBombDash => HasSmokeBomb && hideDuringSmokeBombDash.Value;
+
         internal CupheadCharmSystem(ModEntry m)
         {
             mod = m;
+            hideDuringSmokeBombDash = mod.Config.Bind("OriginalVisual", "HideDuringSmokeBombDash", false,
+                "Hide Cuphead during Smoke Bomb dash when its smoke effect is available.");
+            dashSmoke = mod.Atlas.TrySequence("dashbomb_smoke_a");
+            if (dashSmoke != null) dashSmokeScale = mod.Atlas.ScaleSequence(dashSmoke, DashSmokeWorldSize);
         }
+
+        private const float DashSmokeWorldSize = 1.50f;
+
+        internal bool SpawnDashSmoke(Vector3 point) => HasSmokeBomb && dashSmoke != null &&
+            mod.FXPool.Spawn(point, dashSmoke, 0f, dashSmokeScale, DashSmokeWorldSize,
+                false, false, "smoke-bomb-dash");
 
         internal void ResetScene()
         {

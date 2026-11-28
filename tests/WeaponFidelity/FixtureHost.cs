@@ -276,11 +276,11 @@ namespace CupheadHallownest
             {
                 Duration = duration;
                 framesPerSecond = name == "parry_axe" || name == "parry" ? ParryArt.ActionFramesPerSecond : 24f;
-                Frames = new Sprite[8];
+                Frames = new Sprite[name == "dash_ground" || name == "dash_air" ? 6 : 8];
                 for (int i = 0; i < Frames.Length; i++)
                     Frames[i] = new Sprite { name = name + ":" + i };
             }
-            internal int SampleIndex(float age) => Math.Min(7, (int)(Math.Max(0f, age) * framesPerSecond));
+            internal int SampleIndex(float age) => Math.Min(Frames.Length - 1, (int)(Math.Max(0f, age) * framesPerSecond));
             internal Sprite Sample(float age) => Frames[SampleIndex(age)];
         }
 
@@ -293,6 +293,7 @@ namespace CupheadHallownest
             {
                 float duration = key == "super_invincible" ? 32f / 24f :
                     key == "parry_axe" || key == "parry" ? ParryArt.ActionDuration(ParryArt.PoseFrames) :
+                    key == "dash_ground" || key == "dash_air" ? CupheadMotor.DashSeconds :
                     key.StartsWith("shoot_", StringComparison.Ordinal) ? .125f : .3333f;
                 result = new Clip(key, duration);
                 clips.Add(key, result);
@@ -372,7 +373,16 @@ namespace CupheadHallownest
         internal void CommitOriginalDamage(int delta) => originalDamageCarry.Commit(delta);
         internal CupheadCharm ActiveCharm => CupheadCharm.SmokeBomb;
         internal string GetDisplayName() => "Smoke Bomb";
-        internal bool ProtectsDash(HeroController hero) => false;
+        internal bool ProtectsDash(HeroController hero) => hero.cState.dashing;
+        internal bool HideDuringSmokeBombDash { get; set; }
+        internal bool DashSmokeAvailable { get; set; } = true;
+        internal int DashSmokeCount { get; private set; }
+        internal bool SpawnDashSmoke(Vector3 point)
+        {
+            if (!DashSmokeAvailable) return false;
+            DashSmokeCount++;
+            return true;
+        }
         internal void CycleCharm() { }
         internal bool HasWeaponPenalty => false;
         internal int WeaponDamage(int damage, out int remainder) { remainder = 0; return damage; }

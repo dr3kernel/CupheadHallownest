@@ -91,14 +91,12 @@ namespace CupheadHallownest
                 new float[] { 0.0f, 0.0417f, 0.0833f },
                 new string[] { "cuphead_duck_shoot_0001", "cuphead_duck_shoot_0003", "cuphead_duck_shoot_0002" });
 
-            // DASH
-            // Clips 121/123 keep six authored exposures at 24 FPS.
-            Add(atlas, "dash_ground", CupheadMotor.DashSeconds, false,
-                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f },
+            // Cuphead body tracks from ground clip 123 and air clip 121.
+            var dashTimes = new[] { 0f, 1f / 24f, 2f / 24f, 3f / 24f, 4f / 24f, 5f / 24f };
+            Add(atlas, "dash_ground", CupheadMotor.DashSeconds, false, dashTimes,
                 new string[] { "cuphead_dash_0001", "cuphead_dash_0002", "cuphead_dash_0003", "cuphead_dash_0004", "cuphead_dash_0005", "cuphead_dash_0006" });
 
-            Add(atlas, "dash_air", CupheadMotor.DashSeconds, false,
-                new float[] { 0.0f, 0.0417f, 0.0833f, 0.125f, 0.1667f, 0.2083f },
+            Add(atlas, "dash_air", CupheadMotor.DashSeconds, false, dashTimes,
                 new string[] { "cuphead_dash_air_0001", "cuphead_dash_air_0002", "cuphead_dash_air_0003", "cuphead_dash_air_0004", "cuphead_dash_air_0005", "cuphead_dash_air_0006" });
 
             // HIT / DAMAGE

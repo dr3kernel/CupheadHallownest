@@ -117,6 +117,7 @@ namespace CupheadHallownest
             Run("aim lock affects native horizontal speeds only on the ground", AimLockMotion);
             Run("source jump release preserves ascent and restores host fields", JumpReleaseMotion);
             Run("animation differentiates emission, free air, Parry, dash and cinematic drop", AirPoses);
+            Run("ground and air Dash keep the body visible at 24 FPS with optional Smoke Bomb hiding", DashPresentation);
             Run("HUD owns only its renderer flags and respects cache invalidation", HudPersistence);
             Run("missing and corrupt HUD assets fall back to numeric counters", HudFallback);
             Run("HUD shows fractional meter and reflects EX and Super spending", HudMeter);
@@ -2414,6 +2415,69 @@ namespace CupheadHallownest
             turret.LaunchTurret(Vector2.right);
             Near(turret.transform.position.y, realPosV.y, "turret launch origin matches instantaneous vertical oscillation");
             Near(turret.transform.position.x, realPosV.x, "turret launch origin matches instantaneous horizontal oscillation");
+        }
+
+        private static void DashPresentation()
+        {
+            foreach (bool grounded in new[] { true, false })
+            {
+                var m = Fixture();
+                var s = m.Hero.cState;
+                var body = m.Hero.GetComponent<Rigidbody2D>();
+                var renderer = (SpriteRenderer)ReplacementField.GetValue(m.Visual);
+                var pose = grounded ? "dash_ground" : "dash_air";
+                s.onGround = grounded;
+                s.facingRight = true;
+                body.velocity = grounded ? Vector2.right : Vector2.up;
+                m.Hero.move_input = grounded ? 1f : 0f;
+                m.Visual.Tick();
+                Check(StateIs(m, grounded ? "run" : "jump"), "Dash can start from running or rising");
+                var scale = renderer.transform.localScale;
+                m.Visual.PlayCustomState("super_invincible", false);
+                s.dashing = true;
+                float started = Time.time;
+                m.Visual.Tick();
+                for (int renderFrame = 0; renderFrame < 36; renderFrame++)
+                {
+                    Time.time = started + renderFrame / 120f + .0001f;
+                    Time.frameCount++;
+                    if (renderFrame == 10) s.onGround = !grounded;
+                    if (renderFrame == 15) s.facingRight = false;
+                    m.Visual.Tick();
+                    Check(StateIs(m, pose) && renderer.sprite.name == pose + ":" + Math.Min(renderFrame / 5, 5) &&
+                        renderer.enabled && renderer.transform.localScale.Equals(scale) &&
+                        m.Visual.FacingRight == s.facingRight && m.Charms.ProtectsDash(m.Hero),
+                        "visible authored frame and direction across Dash sample " + renderFrame);
+                }
+                Check(m.Charms.DashSmokeCount == 1, "pooled smoke is complementary and emitted once per Dash");
+                s.dashing = false;
+                s.onGround = grounded;
+                s.falling = !grounded;
+                body.velocity = grounded ? Vector2.right : -Vector2.up;
+                m.Visual.Tick();
+                Check(StateIs(m, grounded ? "run" : "jump_descend"), "Dash returns directly to running or falling");
+                s.onGround = true;
+                s.falling = false;
+                m.Hero.move_input = 0f;
+                body.velocity = Vector2.zero;
+                m.Visual.Tick();
+                Check(StateIs(m, "idle") && renderer.enabled, "Dash settles naturally to idle");
+            }
+
+            var smoke = Fixture();
+            var replacement = (SpriteRenderer)ReplacementField.GetValue(smoke.Visual);
+            smoke.Charms.HideDuringSmokeBombDash = true;
+            smoke.Hero.cState.dashing = true;
+            smoke.Visual.Tick();
+            Check(!replacement.enabled && smoke.Charms.DashSmokeCount == 1 &&
+                smoke.Charms.ProtectsDash(smoke.Hero), "opt-in disappearance uses smoke and leaves protection active");
+            smoke.Hero.cState.dashing = false;
+            smoke.Visual.Tick();
+            Check(replacement.enabled, "opt-in disappearance ends on native Dash release");
+            smoke.Charms.DashSmokeAvailable = false;
+            smoke.Hero.cState.dashing = true;
+            smoke.Visual.Tick();
+            Check(replacement.enabled && smoke.Charms.ProtectsDash(smoke.Hero), "an unavailable effect leaves the body visible");
         }
 
         private static void AerialSomersaultShootingAngles()

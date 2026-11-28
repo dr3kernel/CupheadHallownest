@@ -43,6 +43,9 @@ namespace CupheadHallownest
         private Vector2 fireDirection;
         private bool pendingSaveLoadIntro, playingSaveLoadIntro;
         private bool observedBench;
+        private string dashPose;
+        private float dashStartedAt;
+        private bool dashSmokeSpawned;
         private bool lastVisible = true;
         private Vector3 deathGhostOrigin;
         private float deathGhostStartedAt;
@@ -313,6 +316,7 @@ namespace CupheadHallownest
             healerFlashAt = -1f;
             pendingSaveLoadIntro = playingSaveLoadIntro = false;
             observedBench = false;
+            dashPose = null;
             parryPose = "parry";
             parryStartedFrame = -1;
             cinematicDropSeen = false;
@@ -343,6 +347,8 @@ namespace CupheadHallownest
             if (hero == null || original == null || child == null || replacement == null) return;
             var s = hero.cState;
             if (s == null) return;
+            bool dashing = !s.superDashing && (s.dashing || s.shadowDashing);
+            if (!dashing) dashPose = null;
             if (animCtrl == null) animCtrl = hero.GetComponent<HeroAnimationController>();
             string hkAnim = animCtrl?.animator?.CurrentClip?.name ?? "";
             bool atBench = hero.playerData?.atBench == true;
@@ -383,6 +389,7 @@ namespace CupheadHallownest
 
             if (PresentBench(s, hkAnim)) return;
 
+            if (dashing && customStateActive) RestoreDefaultState();
             if (customStateActive && customStateName == "super_invincible" && elapsed >= clip.Duration)
                 RestoreDefaultState();
 
@@ -424,7 +431,7 @@ namespace CupheadHallownest
             if (isDroppingCinematic && !s.onGround) cinematicDropSeen = true;
             bool falling = s.falling || (body != null && body.velocity.y < -0.1f) ||
                 hkAnim.IndexOf("Fall", StringComparison.OrdinalIgnoreCase) >= 0;
-            bool dashInProgress = s.dashing || s.shadowDashing || s.superDashing;
+            bool dashInProgress = dashing || s.superDashing;
             bool parry = mod.Parry != null && mod.Parry.PoseActive && !s.transitioning && !dashInProgress;
 
             bool isHardLanding = (hero != null && hero.hero_state == GlobalEnums.ActorStates.hard_landing) ||
@@ -437,7 +444,7 @@ namespace CupheadHallownest
             }
 
             string airPose = ParryRules.AirPose(isDroppingCinematic, parry, s.superDashing,
-                s.dashing || s.shadowDashing, isPhysicallyGrounded && mod.Parry?.GroundSugarActive != true,
+                false, isPhysicallyGrounded && mod.Parry?.GroundSugarActive != true,
                 s.wallSliding, falling);
 
             var game = GameManager.instance;
@@ -473,6 +480,19 @@ namespace CupheadHallownest
                 if (state != "hard_land") SetState("hard_land", false, true);
                 else if (elapsed >= clip.Duration) SetState("idle", true);
             }
+            else if (dashing)
+            {
+                if (dashPose == null)
+                {
+                    dashPose = s.onGround ? "dash_ground" : "dash_air";
+                    dashStartedAt = Time.time;
+                    Vector3 smokePoint = bodyCollider != null && bodyCollider.isActiveAndEnabled
+                        ? bodyCollider.bounds.center : hero.transform.position;
+                    dashSmokeSpawned = mod.Charms?.SpawnDashSmoke(smokePoint) == true;
+                }
+                SetState(dashPose, false);
+                elapsed = Mathf.Clamp(Time.time - dashStartedAt, 0f, clip.Duration);
+            }
             else if (playingSaveLoadIntro && (canPresentIntro || paused))
             {
                 if (elapsed >= clip.Duration)
@@ -487,7 +507,7 @@ namespace CupheadHallownest
                 cinematicDropSeen = false;
                 SetState("intro", false, true);
             }
-            else if (airPose == "parry" || airPose == "dash_air" || airPose == "dash_ground" || (!isPhysicallyGrounded && isDroppingCinematic))
+            else if (airPose == "parry" || airPose == "dash_air" || (!isPhysicallyGrounded && isDroppingCinematic))
             {
                 SetState(airPose == "parry" ? parryPose : airPose ?? "jump_descend", airPose == "jump_descend" || s.superDashing);
             }
@@ -656,8 +676,8 @@ namespace CupheadHallownest
 
             MatchNativeSorting();
 
-            // Cuphead is visible during all active states, alive or ghost
-            bool visible = s.dead || s.hazardDeath || mod.Charms?.ProtectsDash(hero) != true;
+            bool visible = dashPose == null || state != dashPose || !dashSmokeSpawned ||
+                mod.Charms?.HideDuringSmokeBombDash != true;
             replacement.enabled = visible;
             if (s.dead || s.hazardDeath) healerFlashAt = -1f;
             int flashFrame = healerFlashAt < 0f || Time.time < healerFlashAt || mod.Super?.IsInvincible == true
