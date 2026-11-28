@@ -16,6 +16,7 @@ namespace CupheadHallownest
         private BounceShroom pendingShroom;
         private ParryTargetKind pendingKind;
         private float poseUntil = -1f;
+        private float nextPreview;
         private int hitStopScene;
         private bool wasGrounded, wasDashing;
         private readonly ParryContactHistory contacts = new ParryContactHistory();
@@ -62,7 +63,6 @@ namespace CupheadHallownest
             internal GameObject Entity;
             internal BounceShroom Shroom;
             internal HealthManager Enemy;
-            internal bool ConsumableProjectile;
             internal ParryTargetKind Kind;
             internal Reach Reach;
             internal Vector2 ContactPoint;
@@ -115,6 +115,7 @@ namespace CupheadHallownest
             engine.Reset();
             contacts.Clear();
             poseUntil = -1f;
+            nextPreview = 0f;
             lastEdgeFrame = -1;
             sourceBounce = false;
             wasGrounded = hero != null && hero.cState != null && hero.cState.onGround;
@@ -301,8 +302,14 @@ namespace CupheadHallownest
             }
 
             engine.ObserveSugarBoundary(mod.Charms != null && mod.Charms.HasPSugar, leftGround, endedDash);
-            if (!engine.CanCheckContact && !contacts.Any) return;
+            bool preview = !engine.CanCheckContact && mod.HighlightParryTargets.Value && Time.time >= nextPreview;
+            if (!engine.CanCheckContact && !contacts.Any && !preview) return;
             var target = FindParryTarget();
+            if (preview)
+            {
+                nextPreview = Time.time + ParryRules.WindowSeconds;
+                if (target.Found) mod.Effects?.PreviewParryTarget(target.ContactPoint, mod.Visual);
+            }
             bool manual = engine.ManualWindow;
             var outcome = engine.ObserveContact(Time.time, target.Found);
             if (outcome == ParryOutcome.Miss)
@@ -349,7 +356,6 @@ namespace CupheadHallownest
                 finally { DispatchingParryDamage = false; }
                 if (axe && dispatched)
                     whetstone = mod.Charms.ConsumeWhetstone(target.Enemy == null || target.Enemy.hp < previousHp);
-                if (target.ConsumableProjectile && target.Entity != null) target.Entity.SetActive(false);
             }
 
             if (!engine.RecoveryPending || !Eligible())
@@ -480,9 +486,7 @@ namespace CupheadHallownest
                     Enemy = health,
                     Kind = kind,
                     Reach = reach,
-                    ContactPoint = point,
-                    ConsumableProjectile = marked && health == null && pogoHazard &&
-                                           hazard.hazardType == (int)GlobalEnums.HazardType.NON_HAZARD
+                    ContactPoint = point
                 };
             }
             contacts.EndScan();

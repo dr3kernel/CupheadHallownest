@@ -339,7 +339,7 @@ namespace CupheadHallownest
     }
 
 
-    internal enum ParryEffectKind { None, Spark, Aura }
+    internal enum ParryEffectKind { None, Spark, Aura, Preview }
 
 #if !ORIGIN_PRODUCTION_POOL
     internal sealed class VisualFXPool

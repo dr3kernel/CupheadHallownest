@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace CupheadHallownest
 {
-    internal enum ParryEffectKind { None, Spark, Aura }
+    internal enum ParryEffectKind { None, Spark, Aura, Preview }
 
     internal sealed class CupheadEffectsSystem : System.IDisposable
     {
@@ -57,6 +57,14 @@ namespace CupheadHallownest
             if (!SpawnAuraLayer(visual, auraA, 1, "parry-aura-a") ||
                 !SpawnAuraLayer(visual, auraB, 2, "parry-aura-b"))
                 pool.DespawnParry(auraOnly: true);
+        }
+
+        internal void PreviewParryTarget(Vector2 point, CupheadAnimationSystem visual)
+        {
+            if (visual == null || auraA == null) return;
+            float scale = visual.PixelScale * auraA[0].pixelsPerUnit;
+            pool.Spawn(point, auraA, 0f, scale, atlas.SequenceExtent(auraA) * scale,
+                false, false, "parry-target", ParryEffectKind.Preview);
         }
 
         private bool SpawnAuraLayer(CupheadAnimationSystem visual, Sprite[] frames, int order, string origin)

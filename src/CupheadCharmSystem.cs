@@ -31,6 +31,7 @@ namespace CupheadHallownest
         internal int PreviewOriginalDamage(int milliDamage, out int delta) =>
             originalDamageCarry.Preview(milliDamage, HasTwinHeart ? 90 : HasHeart ? 95 : 100, out delta);
         internal void CommitOriginalDamage(int delta) => originalDamageCarry.Commit(delta);
+        internal void ResetOriginalDamage() => originalDamageCarry = default;
 
         internal CupheadCharm ActiveCharm => activeCharm;
 

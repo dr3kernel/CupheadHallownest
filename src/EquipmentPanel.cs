@@ -30,6 +30,7 @@ namespace CupheadHallownest
             if (slot == activeSlot && appliedSuper == mod.Super) return;
             if (slot != activeSlot)
             {
+                mod.Charms.ResetOriginalDamage();
                 slot = activeSlot;
                 usingB = false;
                 open = false;

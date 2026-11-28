@@ -290,6 +290,7 @@ namespace CupheadHallownest
                 hero.hero_state != GlobalEnums.ActorStates.no_input)
             {
                 observedBench = false;
+                if (!mod.Animations.HasClip("bench_recovery")) return false;
                 benchRecoveryStart = Time.time;
                 pendingSaveLoadIntro = playingSaveLoadIntro = false;
                 ResetEmission();

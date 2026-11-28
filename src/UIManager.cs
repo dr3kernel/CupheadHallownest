@@ -151,35 +151,37 @@ namespace CupheadHallownest
                 ownedRenderers.RemoveAt(i);
             }
             // Keep discovery limited to the three counters the mod actually displays.
-            SuppressSubtree(health, preserveHealthEffects: true);
-            SuppressSubtree(soul);
+            SuppressSubtree(health, preserveAcquisitionEffects: true);
+            SuppressSubtree(soul, preserveAcquisitionEffects: true);
             SuppressSubtree(geo);
         }
 
         private static bool InSubtree(Transform t, Transform root) => root != null && (t == root || t.IsChildOf(root));
 
-        private void SuppressSubtree(Transform root, bool preserveHealthEffects = false)
+        private void SuppressSubtree(Transform root, bool preserveAcquisitionEffects = false)
         {
             if (root == null) return;
             root.GetComponentsInChildren(true, discoveredRenderers);
             foreach (var renderer in discoveredRenderers)
             {
                 if (renderer == null || renderer.forceRenderingOff) continue;
-                if (preserveHealthEffects && IsHealthEffect(renderer.transform, root)) continue;
+                if (preserveAcquisitionEffects && IsContextEffect(renderer.transform, root)) continue;
                 renderer.forceRenderingOff = true;
                 if (!ownedRenderers.Contains(renderer)) ownedRenderers.Add(renderer);
             }
             discoveredRenderers.Clear();
         }
 
-        private static bool IsHealthEffect(Transform leaf, Transform root)
+        private static bool IsContextEffect(Transform leaf, Transform root)
         {
             for (var node = leaf; node != null && node != root; node = node.parent)
             {
                 string name = node.name;
                 if (name.StartsWith("Max Up", StringComparison.Ordinal) ||
                     name.StartsWith("Low Health", StringComparison.Ordinal) ||
-                    name == "Fury Particle" || name == "Hive Recovery Blob" || name == "Idle Hive")
+                    name == "Fury Particle" || name == "Hive Recovery Blob" || name == "Idle Hive" ||
+                    name == "Particle Fill" || (name == "Flash" && node.parent != null &&
+                        node.parent.name.StartsWith("Vessel ", StringComparison.Ordinal)))
                     return true;
             }
             return false;
@@ -369,8 +371,7 @@ namespace CupheadHallownest
                 GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1f));
 
                 if (showHealth) DrawOriginalHP(hero);
-                else if (exclusive) GUI.Label(new Rect(HealthX, RowY, 158f, 30f),
-                    "HP " + hero.playerData.health + " / " + hero.playerData.CurrentMaxHealth, StatusStyle());
+                else if (exclusive) DrawNumericHealth(hero);
                 DrawOriginalCards(mod.Meter);
                 DrawOriginalWeaponIcon();
                 DrawCharm();
@@ -394,7 +395,21 @@ namespace CupheadHallownest
         }
 
         private string specialHealthLabel;
+        private string numericHealthLabel;
+        private (int Current, int Maximum) lastNumericHealth;
         private (int Blue, bool Joni, bool Hive, bool Bound) lastSpecialHealth;
+
+        private void DrawNumericHealth(HeroController hero)
+        {
+            var health = (hero.playerData.health, hero.playerData.CurrentMaxHealth);
+            if (numericHealthLabel == null || !lastNumericHealth.Equals(health))
+            {
+                lastNumericHealth = health;
+                numericHealthLabel = "HP " + health.health + " / " + health.CurrentMaxHealth;
+            }
+            GUI.Label(new Rect(HealthX, RowY, 158f, 30f), numericHealthLabel, StatusStyle());
+        }
+
         private void DrawSpecialHealth(HeroController hero)
         {
             var data = hero.playerData;

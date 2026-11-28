@@ -37,6 +37,7 @@ namespace CupheadHallownest
         internal ConfigEntry<float> VisualSize, VisualY, ParryRadiusWorld;
         internal ConfigEntry<ParryGeometryProfile> ParryGeometryMode;
         internal ConfigEntry<ParryAuraVariant> ParryAura;
+        internal ConfigEntry<bool> HighlightParryTargets;
         internal ConfigEntry<bool> SourceMovement, SourceJumpHold, OriginGravity, TraceOriginFrames;
         internal ConfigEntry<bool> AutoActivate;
         internal ConfigEntry<bool> EnableDiagnostics;
@@ -104,6 +105,8 @@ namespace CupheadHallownest
                     "Legacy world-space radius for adapted targets, or for all targets in Compatibility mode.");
                 ParryGeometryMode = Config.Bind("Combat", "ParryGeometry", ParryGeometryProfile.OriginWithProgression,
                     "OriginWithProgression uses the original geometry for marked targets, P. Turret and Whetstone. Compatibility keeps legacy geometry. Original uses visual geometry for every target.");
+                HighlightParryTargets = Config.Bind("OriginalVisual", "HighlightParryTargets", false,
+                    "Show a pooled preview on a reachable candidate during airborne play.");
                 ParryAura = Config.Bind("OriginalVisual", "ParryAuraVariant", ParryAuraVariant.Composite,
                     "Composite layers A and B together. Disabled keeps the aura off. Existing A/B values now enable the composite.");
                 VisualSize = Config.Bind("OriginalVisual", "SizeMultiplier", 1f, "Scale multiplier for Cuphead sprite visual.");

@@ -49,8 +49,7 @@ namespace CupheadHallownest
                     !Enum.IsDefined(typeof(KeyCode), keys[i]) || keys[i] == KeyCode.None ||
                     keys[i] == KeyCode.UpArrow || keys[i] == KeyCode.DownArrow ||
                     keys[i] == KeyCode.LeftArrow || keys[i] == KeyCode.RightArrow ||
-                    entries[i].Trim().Equals("F1", StringComparison.OrdinalIgnoreCase) ||
-                    entries[i].Trim().Equals("F2", StringComparison.OrdinalIgnoreCase)) return false;
+                    keys[i].ToString() == "F1" || keys[i].ToString() == "F2") return false;
                 for (int j = 0; j < i; j++) if (keys[j] == keys[i]) return false;
             }
             KeyJump = keys[0]; KeyShoot = keys[1]; KeyDash = keys[2]; KeyEX = keys[3];

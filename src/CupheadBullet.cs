@@ -1105,6 +1105,7 @@ namespace CupheadHallownest
         {
             frames = fxFrames;
             ParryKind = parry;
+            sr.color = parry == ParryEffectKind.Preview ? new Color(1f, .45f, .75f, 1f) : Color.white;
             attachment = visual;
             attachmentOrder = order;
             if (attachment != null) FollowAttachment();
