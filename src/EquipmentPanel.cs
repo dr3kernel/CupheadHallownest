@@ -57,7 +57,9 @@ namespace CupheadHallownest
         private ConfigEntry<Weapon> shotA, shotB;
         private ConfigEntry<SuperType> super;
         private ConfigEntry<CupheadCharm> charm;
-        private bool usingB, open, help;
+        private ConfigEntry<bool> useShotB;
+        private bool open, help;
+        private bool UsingB => useShotB.Value;
         private bool releasePending;
         private int closedFrame;
         private HeroActions capturedActions;
@@ -90,7 +92,6 @@ namespace CupheadHallownest
                 mod.Charms.ResetOriginalDamage();
                 slot = activeSlot;
                 panelTitle = "Equipamento · perfil " + slot;
-                usingB = false;
                 Close();
                 try
                 {
@@ -112,6 +113,7 @@ namespace CupheadHallownest
         {
             shotA = file.Bind("Equipment", "ShotA", Weapon.Peashooter);
             shotB = file.Bind("Equipment", "ShotB", Weapon.Spread);
+            useShotB = file.Bind("Equipment", "UseShotB", false);
             super = file.Bind("Equipment", "Super", SuperType.SuperI_EnergyBeam);
             charm = file.Bind("Equipment", "Charm", CupheadCharm.SmokeBomb);
             if (!mod.Weapons.HasWeapon(shotA.Value)) shotA.Value = Weapon.Peashooter;
@@ -124,14 +126,15 @@ namespace CupheadHallownest
         internal void Swap()
         {
             if (file == null) return;
-            usingB = !usingB;
-            mod.Weapons.SelectWeapon(usingB ? shotB.Value : shotA.Value, true);
+            useShotB.Value = !UsingB;
+            mod.Weapons.SelectWeapon(UsingB ? shotB.Value : shotA.Value, true);
+            SaveEquipment();
         }
 
         private void Apply(bool notify)
         {
             if (file == null) return;
-            mod.Weapons.SelectWeapon(usingB ? shotB.Value : shotA.Value, notify);
+            mod.Weapons.SelectWeapon(UsingB ? shotB.Value : shotA.Value, notify);
             mod.Super?.SelectSuper(super.Value);
             mod.Charms.SelectCharm(charm.Value);
         }
@@ -170,7 +173,7 @@ namespace CupheadHallownest
                 mod.Parry?.ResetScene();
                 mod.Weapons.Suspend();
                 open = true;
-                focusedCard = usingB ? 1 : 0;
+                focusedCard = UsingB ? 1 : 0;
                 changedCard = -1;
                 return;
             }
@@ -276,11 +279,11 @@ namespace CupheadHallownest
                 Weapon a = shotA.Value, b = shotB.Value;
                 SuperType selectedSuper = super.Value;
                 CupheadCharm selectedCharm = charm.Value;
-                if (DrawCard(0, usingB ? "Shot-A" : "Shot-A · em uso", WeaponNames[(int)a],
-                    WeaponDescriptions[(int)a], new CardIcon(mod.UI?.GetWeaponIcon(a)), !usingB))
+                if (DrawCard(0, UsingB ? "Shot-A" : "Shot-A · em uso", WeaponNames[(int)a],
+                    WeaponDescriptions[(int)a], new CardIcon(mod.UI?.GetWeaponIcon(a)), !UsingB))
                     ChangeSelection(0, 1);
-                if (DrawCard(1, usingB ? "Shot-B · em uso" : "Shot-B", WeaponNames[(int)b],
-                    WeaponDescriptions[(int)b], new CardIcon(mod.UI?.GetWeaponIcon(b)), usingB))
+                if (DrawCard(1, UsingB ? "Shot-B · em uso" : "Shot-B", WeaponNames[(int)b],
+                    WeaponDescriptions[(int)b], new CardIcon(mod.UI?.GetWeaponIcon(b)), UsingB))
                     ChangeSelection(1, 1);
                 if (DrawCard(2, "Super", mod.Super.GetDisplayName(), SuperDescriptions[(int)selectedSuper],
                     superIcons[(int)selectedSuper]))
@@ -411,6 +414,11 @@ namespace CupheadHallownest
             changedCard = index;
             changedAt = Time.unscaledTime;
             CupheadAudioSystem.Play("sfx_player_weapon_swap");
+            SaveEquipment();
+        }
+
+        private void SaveEquipment()
+        {
             try { file.Save(); }
             catch (Exception error) { mod.Log("CH_EQUIPMENT_SAVE_FAILED " + error.Message); }
         }

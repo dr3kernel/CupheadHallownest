@@ -43,7 +43,6 @@ namespace CupheadHallownest
         private Vector2 fireDirection;
         private bool pendingSaveLoadIntro, playingSaveLoadIntro;
         private bool observedBench;
-        private float benchRecoveryStart = -1f;
         private bool lastVisible = true;
         private Vector3 deathGhostOrigin;
         private float deathGhostStartedAt;
@@ -271,36 +270,42 @@ namespace CupheadHallownest
 
         internal void QueueSaveLoadIntro() => pendingSaveLoadIntro = true;
 
-        internal bool HoldBenchExitInput()
+        private bool PresentBench(HeroControllerStates s, string nativeClip)
         {
             var game = GameManager.instance;
-            var s = hero.cState;
-            if (game == null || s == null || game.IsInSceneTransition || game.IsLoadingSceneTransition ||
+            if (game == null || game.IsInSceneTransition || game.IsLoadingSceneTransition ||
                 s.transitioning || s.dead || s.hazardDeath || s.hazardRespawning)
             {
                 observedBench = false;
-                benchRecoveryStart = -1f;
                 return false;
             }
-            if (hero.playerData?.atBench == true)
-            {
-                observedBench = true;
-                benchRecoveryStart = -1f;
-                return false;
-            }
-            if (observedBench && !game.isPaused && hero.acceptingInput && !hero.controlReqlinquished &&
-                hero.hero_state != GlobalEnums.ActorStates.no_input)
+            bool seated = hero.playerData?.atBench == true;
+            bool nativeControl = hero.controlReqlinquished || !hero.acceptingInput;
+            if (!seated && (!observedBench || !nativeControl))
             {
                 observedBench = false;
-                if (!mod.Animations.HasClip("bench_recovery")) return false;
-                benchRecoveryStart = Time.time;
-                pendingSaveLoadIntro = playingSaveLoadIntro = false;
+                return false;
+            }
+            if (customStateActive) RestoreDefaultState();
+            if (!observedBench)
+            {
+                observedBench = true;
+                playingSaveLoadIntro = false;
                 ResetEmission();
             }
-            if (benchRecoveryStart < 0f) return false;
-            if (Time.time - benchRecoveryStart < mod.Animations.Get("bench_recovery").Duration) return true;
-            benchRecoveryStart = -1f;
-            return false;
+            bool sitting = seated && nativeClip == "Sit";
+            bool standing = !seated && (nativeClip == "Get Off" || nativeClip == "Wake");
+            SetState(sitting ? "bench_sit" : standing ? "bench_recovery" : "bench_rest", !sitting && !standing);
+            if (sitting || standing)
+            {
+                var animator = animCtrl.animator;
+                int lastFrame = (animator.CurrentClip.frames?.Length ?? 0) - 1;
+                float progress = lastFrame > 0 ? Mathf.Clamp01((float)animator.CurrentFrame / lastFrame) : 1f;
+                elapsed = clip.Duration * (standing ? 1f - progress : progress);
+            }
+            PresentFrame(clip.Sample(elapsed));
+            UpdateTransformAndVisibility(s, Vector2.zero);
+            return true;
         }
 
         internal void ResetScene()
@@ -308,7 +313,6 @@ namespace CupheadHallownest
             healerFlashAt = -1f;
             pendingSaveLoadIntro = playingSaveLoadIntro = false;
             observedBench = false;
-            benchRecoveryStart = -1f;
             parryPose = "parry";
             parryStartedFrame = -1;
             cinematicDropSeen = false;
@@ -339,7 +343,8 @@ namespace CupheadHallownest
             if (hero == null || original == null || child == null || replacement == null) return;
             var s = hero.cState;
             if (s == null) return;
-            bool benchExitHold = HoldBenchExitInput();
+            if (animCtrl == null) animCtrl = hero.GetComponent<HeroAnimationController>();
+            string hkAnim = animCtrl?.animator?.CurrentClip?.name ?? "";
             bool atBench = hero.playerData?.atBench == true;
 
             if (parryFrame.Frozen)
@@ -376,6 +381,8 @@ namespace CupheadHallownest
                 else elapsed = Mathf.Min(elapsed, clip.Duration);
             }
 
+            if (PresentBench(s, hkAnim)) return;
+
             if (customStateActive && customStateName == "super_invincible" && elapsed >= clip.Duration)
                 RestoreDefaultState();
 
@@ -403,15 +410,9 @@ namespace CupheadHallownest
 
             bool crouching = IsCrouching(s);
 
-            if (animCtrl == null && hero != null) animCtrl = hero.GetComponent<HeroAnimationController>();
-            string hkAnim = "";
-            if (animCtrl != null && animCtrl.animator != null && animCtrl.animator.CurrentClip != null)
-            {
-                hkAnim = animCtrl.animator.CurrentClip.name;
-            }
-
-            bool isNativePowerup = hkAnim.IndexOf("Get", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                  hkAnim.IndexOf("Power", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool isNativePowerup = hkAnim != "Get Off" &&
+                (hkAnim.IndexOf("Get", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 hkAnim.IndexOf("Power", StringComparison.OrdinalIgnoreCase) >= 0);
             if (!isNativePowerup)
             {
                 powerupPlayed = false;
@@ -471,15 +472,6 @@ namespace CupheadHallownest
             {
                 if (state != "hard_land") SetState("hard_land", false, true);
                 else if (elapsed >= clip.Duration) SetState("idle", true);
-            }
-            else if (atBench)
-            {
-                SetState("bench_rest", true);
-            }
-            else if (benchExitHold)
-            {
-                SetState("bench_recovery", false);
-                elapsed = Time.time - benchRecoveryStart;
             }
             else if (playingSaveLoadIntro && (canPresentIntro || paused))
             {

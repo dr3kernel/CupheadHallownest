@@ -177,7 +177,9 @@ namespace CupheadHallownest
                 new string[] { "cuphead_aim_diagonal_down_0001", "cuphead_aim_diagonal_down_0002", "cuphead_aim_diagonal_down_0003", "cuphead_aim_diagonal_down_0004", "cuphead_aim_diagonal_down_0005", "cuphead_aim_diagonal_down_0005", "cuphead_aim_diagonal_down_0004", "cuphead_aim_diagonal_down_0003", "cuphead_aim_diagonal_down_0002", "cuphead_aim_diagonal_down_0001", "cuphead_aim_diagonal_down_0001" });
 
             AddParry(atlas);
+            clips.Add("bench_sit", clips["duck_transition_in"]);
             clips.Add("bench_rest", clips["duck_idle"]);
+            clips.Add("bench_recovery", clips["bench_sit"]);
 
             var beamBody = atlas.ReadParryFrames("cuphead_super_beam_", 23, new List<string>());
             if (beamBody != null)
@@ -219,7 +221,6 @@ namespace CupheadHallownest
                 for (int i = 0; i < introTimes.Length; i++) introTimes[i] = i / 24f;
                 clips.Add("intro", new Clip(introSeq, introTimes, introSeq.Length / 24f, false));
                 clips.Add("hard_land", new Clip(introSeq, introTimes, introSeq.Length / 24f, false));
-                clips.Add("bench_recovery", clips["hard_land"]);
             }
             catch { }
 

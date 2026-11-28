@@ -149,7 +149,7 @@ namespace CupheadHallownest
             Run("landing from high fall immediately breaks sphere into hard land without delay", LandingFromHighFallBreaksSphereImmediately);
             Run("all nine weapons and EX compensate runtime PPU without changing their authored scale", AllWeaponsProjectilesRenderAtAuthenticPixelScale);
             Run("spawn intro waits for scene and bench control and plays once", SaveLoadIntroWaitsForNativeControl);
-            Run("bench recovery shares hard land timing and holds input through its last frame", BenchExitIdle);
+            Run("bench poses follow native frames and movement resumes on native release", BenchExitIdle);
             Run("movement, jump, dash and real emission cancel the spawn intro", SpawnIntroInterruptions);
             Run("Whetstone keeps its own body frame through hit-stop and leaves bench poses behind", WhetstonePresentation);
             Run("keyboard routes A to Soul healing, V to EX and B to Super", KeyboardHealExAndSuper);
@@ -2690,27 +2690,58 @@ namespace CupheadHallownest
         private static void BenchExitIdle()
         {
             var m = Fixture();
+            var animator = m.Hero.animCtrl.animator;
+            var original = m.Hero.GetComponent<MeshRenderer>();
+            m.Visual.PlayCustomState("super_ghost_intro", true);
             m.Hero.playerData.atBench = true;
             m.Hero.cState.onGround = false;
             m.Hero.controlReqlinquished = true;
+            m.Hero.acceptingInput = false;
+            animator.CurrentClip.name = "Sit";
+            m.Visual.Tick();
+            Check(StateIs(m, "bench_sit") && CurrentSprite(m).name == "bench_sit:0" && !m.Visual.HasCustomState,
+                "sit starts in the standing pose and replaces the previous visual override");
+            animator.CurrentFrame = 7;
+            m.Visual.Tick();
+            Check(CurrentSprite(m).name == "bench_sit:7", "sit advances with the native animation frame");
+            animator.CurrentClip.name = "Sit Idle";
             m.Visual.Tick();
             Check(StateIs(m, "bench_rest") && !m.Inputs.IsInputAllowed(), "bench uses crouch art even with the collider off");
+
             m.Hero.playerData.atBench = false;
-            Time.time = 8;
-            Check(!m.Visual.HoldBenchExitInput(), "native handoff still owns departure");
-            m.Hero.controlReqlinquished = false;
+            animator.CurrentClip.name = "Get Off";
+            animator.CurrentFrame = 0;
+            m.Visual.Tick();
+            Check(StateIs(m, "bench_recovery") && CurrentSprite(m).name == "bench_recovery:7" &&
+                !m.Inputs.IsInputAllowed(), "recovery starts seated while the bench still owns control");
+            animator.CurrentFrame = 7;
+            m.Visual.Tick();
+            Check(CurrentSprite(m).name == "bench_recovery:0" && original.forceRenderingOff,
+                "recovery ends standing while the Knight stays hidden");
+            m.Hero.RegainControl();
+            m.Hero.AcceptInput();
             m.Hero.cState.onGround = true;
+            m.Hero.move_input = 1f;
+            m.Hero.GetComponent<Rigidbody2D>().velocity = Vector2.right;
             m.Visual.Tick();
-            float duration = m.Animations.Get("hard_land").Duration;
-            Time.time = 8f + duration - .01f;
+            Check(StateIs(m, "run") && m.Inputs.IsInputAllowed() && original.forceRenderingOff,
+                "movement resumes in the release frame even with a stale Get Off clip");
+            m.Weapons.TryShoot(m.Hero);
+            Check(m.Trace.Count == 1, "combat commands also resume on native release");
+
+            m.Hero.playerData.atBench = true;
+            m.Hero.controlReqlinquished = true;
             m.Visual.Tick();
-            m.Weapons.TryShoot(m.Hero);
-            Check(StateIs(m, "bench_recovery") && !m.Inputs.IsInputAllowed() && m.Trace.Count == 0, "the recovery owns input until its last frame");
-            Time.time = 8f + duration + .0001f;
-            Check(m.Inputs.IsInputAllowed() && m.Hero.acceptingInput && !m.Hero.controlReqlinquished,
-                "expiration releases the local gate and leaves native control intact");
-            m.Weapons.TryShoot(m.Hero);
-            Check(m.Trace.Count == 1, "controls resume when the animation finishes");
+            m.Hero.playerData.atBench = false;
+            animator.CurrentClip.name = "Wake";
+            m.Visual.Tick();
+            Check(StateIs(m, "bench_recovery"), "getting up from sleep uses the same stand animation");
+            m.Hero.cState.transitioning = true;
+            m.Visual.Tick();
+            m.Hero.cState.transitioning = false;
+            m.Visual.Tick();
+            Check(!StateIs(m, "bench_recovery") && original.forceRenderingOff,
+                "a scene handoff clears recovery even if a bench animation remains selected");
         }
 
         private static void FreeFire()

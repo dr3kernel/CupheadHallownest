@@ -53,7 +53,6 @@ namespace CupheadHallownest
         {
             if (!ModEntry.Applies(__instance) || ModEntry.Instance.Parry == null) return true;
             if (ModEntry.Instance.EquipmentCapturesInput) return false;
-            if (ModEntry.Instance.Visual?.HoldBenchExitInput() == true) return false;
             try
             {
                 var parry = ModEntry.Instance.Parry;
@@ -107,12 +106,11 @@ namespace CupheadHallownest
     }
 
     [HarmonyPatch(typeof(HeroController), "LookForInput")]
-    internal static class BenchExitMovementInputPatch
+    internal static class EquipmentMovementInputPatch
     {
         private static bool Prefix(HeroController __instance)
         {
-            if (!ModEntry.Applies(__instance) || (!ModEntry.Instance.EquipmentCapturesMovement &&
-                ModEntry.Instance.Visual?.HoldBenchExitInput() != true)) return true;
+            if (!ModEntry.Applies(__instance) || !ModEntry.Instance.EquipmentCapturesMovement) return true;
             __instance.move_input = 0f;
             __instance.vertical_input = 0f;
             return false;
@@ -160,8 +158,7 @@ namespace CupheadHallownest
         {
             if (!ModEntry.Applies(__instance)) return true;
             var mod = ModEntry.Instance;
-            if (!mod.EquipmentCapturesInput && mod.Visual?.HoldBenchExitInput() != true &&
-                mod.Inputs?.UsesCupheadChord(__originalMethod.Name) != true) return true;
+            if (!mod.EquipmentCapturesInput && mod.Inputs?.UsesCupheadChord(__originalMethod.Name) != true) return true;
             __result = false;
             return false;
         }

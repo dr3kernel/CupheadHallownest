@@ -69,8 +69,8 @@ public sealed class HeroAudioController : MonoBehaviour { }
 public sealed class HeroAnimationController : MonoBehaviour
 {
     public AnimationFixture animator;
-    public sealed class AnimationFixture { public AnimationClipFixture CurrentClip; }
-    public sealed class AnimationClipFixture { public string name; }
+    public sealed class AnimationFixture { public AnimationClipFixture CurrentClip; public int CurrentFrame; }
+    public sealed class AnimationClipFixture { public string name; public int[] frames = new int[8]; }
 }
 
 public sealed class HeroController : MonoBehaviour
