@@ -22,6 +22,12 @@ static partial class AthenaRules
             i++;
         }
         Require(i == ParryArt.PoseFrames, "Cuphead loads all eight documented pose indices");
+        var axe = map.RootElement.GetProperty("whetstone_axe_sprites");
+        Require(axe.GetArrayLength() == 8 && axe.GetArrayLength() == ParryArt.PoseFrames &&
+                ParryArt.ActionFramesPerSecond == 30, "Whetstone has eight body frames at 30 FPS");
+        for (int index = 0; index < axe.GetArrayLength(); index++)
+            Require(axe[index].GetString() == ParryArt.FrameName(ParryArt.WhetstonePosePrefix, index),
+                    "documented Whetstone body frame " + (index + 1));
 
         using var timing = Reference("PARRY_ANIMATION_TIMELINE.json");
         var clips = timing.RootElement.GetProperty("animation_clips");

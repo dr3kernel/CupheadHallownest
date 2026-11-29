@@ -2187,16 +2187,26 @@ namespace CupheadHallownest
             Check(CupheadCombatSystem.HitCupheadContact(m.Hero, target, Vector2.zero, m.SuperContact, history, slap, false, offensiveRoll: true) &&
                 !CupheadCombatSystem.HitCupheadContact(m.Hero, target, Vector2.zero, m.SuperContact, history, slap, false, offensiveRoll: true) &&
                 target.Enemy.hp == 492 && m.Meter.Value == 40f, "offensive roll accepts one hit and grants no meter");
-            target.Enemy.hp = 500;
-            history.Clear();
+
+            var enemyBody = new GameObject("Whetstone enemy");
+            var health = enemyBody.AddComponent<HealthManager>();
+            var child = new GameObject("Whetstone enemy contact");
+            child.transform.SetParent(enemyBody.transform, false);
+            var secondaryResponder = child.AddComponent<Breakable>();
+            var contact = child.AddComponent<Collider2D>();
+            var otherContact = enemyBody.AddComponent<Collider2D>();
             var axe = CupheadCombatSystem.CreateHit(m.Hero, 16, AttackTypes.Nail, Vector2.up);
-            target.Enemy.IsInvincible = true;
-            CupheadCombatSystem.HitCupheadContact(m.Hero, target, Vector2.zero, m.SuperContact, history, axe, false);
-            Check(target.Enemy.hp == 500, "Whetstone does not bypass immunity");
+            bool Strike(Collider2D col) => CupheadCombatSystem.HitCupheadContact(m.Hero, col, Vector2.zero,
+                m.SuperContact, history, axe, false, whetstoneTarget: health);
             history.Clear();
-            target.Enemy.IsInvincible = false;
-            Check(CupheadCombatSystem.HitCupheadContact(m.Hero, target, Vector2.zero, m.SuperContact, history, axe, false) &&
-                  target.Enemy.hp == 484 && m.Meter.Value == 40f, "accepted enemy contact applies 16 damage without projectile meter");
+            health.IsInvincible = true;
+            Strike(contact);
+            Check(health.hp == 500 && !secondaryResponder.isBroken, "Whetstone honors enemy immunity without hitting another receiver");
+            history.Clear();
+            health.IsInvincible = false;
+            Check(Strike(contact) && !Strike(otherContact) && health.hp == 484 &&
+                  !secondaryResponder.isBroken && m.Meter.Value == 40f,
+                  "Whetstone applies 16 damage once across colliders on the selected native receiver");
         }
 
         private static void OffensiveRollConfirmation()

@@ -189,12 +189,13 @@ namespace CupheadHallownest
                                                 AttackContact contact, ImpactHistory history, HitInstance hit, bool buildMeter,
                                                 bool rapidProjectile = false, PeashooterExPulses pulses = null,
                                                 float distance = 0f, float spacing = 0f, bool weaponDamage = false,
-                                       CycloneHits cyclone = null, RoundaboutExHits rebound = null, bool offensiveRoll = false)
+                                                CycloneHits cyclone = null, RoundaboutExHits rebound = null,
+                                                bool offensiveRoll = false, HealthManager whetstoneTarget = null)
         {
             try
             {
                 return HitTarget(hero, col, position, contact, history, hit, buildMeter, rapidProjectile, pulses,
-                    distance, spacing, weaponDamage, cyclone, rebound, offensiveRoll);
+                    distance, spacing, weaponDamage, cyclone, rebound, offensiveRoll, whetstoneTarget);
             }
             catch (Exception ex)
             {
@@ -207,7 +208,8 @@ namespace CupheadHallownest
                                        AttackContact contact, ImpactHistory history, HitInstance hit, bool buildMeter,
                                        bool rapidProjectile = false, PeashooterExPulses pulses = null,
                                        float distance = 0f, float spacing = 0f, bool weaponDamage = false,
-                                       CycloneHits cyclone = null, RoundaboutExHits rebound = null, bool offensiveRoll = false)
+                                       CycloneHits cyclone = null, RoundaboutExHits rebound = null,
+                                       bool offensiveRoll = false, HealthManager whetstoneTarget = null)
         {
             if (BelongsToHero(col, hero) || !col.isActiveAndEnabled) return false;
 
@@ -218,7 +220,7 @@ namespace CupheadHallownest
             }
 
             // Check for IHitResponder or HealthManager anywhere in hierarchy (parent, self, children)
-            var responder = col.GetComponentInParent<IHitResponder>();
+            IHitResponder responder = whetstoneTarget != null ? whetstoneTarget : col.GetComponentInParent<IHitResponder>();
             if (responder == null && !IsSolid(col)) responder = col.GetComponentInChildren<IHitResponder>();
             var health = (responder as HealthManager) ?? col.GetComponentInParent<HealthManager>();
             if (health == null && !IsSolid(col)) health = col.GetComponentInChildren<HealthManager>();

@@ -331,7 +331,17 @@ namespace CupheadHallownest
                 Vector3 origin = target.Entity.transform.position;
                 bool offensive = target.Kind == ParryTargetKind.OffensiveRoll;
                 if (!offensive && target.Turret == null) contacts.Remember(target.Identity);
-                if (target.Kind == ParryTargetKind.Whetstone && !Strike(target, false)) return;
+                if (target.Kind == ParryTargetKind.Whetstone)
+                {
+                    int receiverId = target.Enemy.GetInstanceID();
+                    if (!Strike(target, false))
+                    {
+                        target = FindParryTarget(engine.ManualWindow);
+                        continue;
+                    }
+                    // Keep the accepted receiver in history when the spent axe becomes a roll.
+                    contacts.Remember(receiverId);
+                }
                 if (offensive)
                 {
                     if (!Strike(target, true))
@@ -362,7 +372,8 @@ namespace CupheadHallownest
             {
                 var point = new Vector3(target.ContactPoint.x, target.ContactPoint.y, target.Entity.transform.position.z);
                 bool dispatched = CupheadCombatSystem.HitCupheadContact(hero, target.Collider,
-                    point, mod.SuperContact, slapHits, hit, false, offensiveRoll: offensive);
+                    point, mod.SuperContact, slapHits, hit, false, offensiveRoll: offensive,
+                    whetstoneTarget: offensive ? null : target.Enemy);
                 return dispatched && (offensive || target.Enemy == null || target.Enemy.hp < previousHp);
             }
             finally { DispatchingParryDamage = false; }
@@ -571,7 +582,8 @@ namespace CupheadHallownest
                     ParryGeometry.UsesVisualSpace(profile, kind) ? visual : native;
                 Vector2 point = offensive ? rollPoint : col.ClosestPoint(reach.Center);
                 float fraction = (point - reach.Center).sqrMagnitude / reach.LimitSquared;
-                if ((!offensive && fraction >= 1f) || contacts.See(identity)) continue;
+                if ((!offensive && fraction >= 1f) || contacts.See(identity) ||
+                    (kind == ParryTargetKind.Whetstone && contacts.See(health.GetInstanceID()))) continue;
                 int priority = ParryGeometry.ContactPriority(kind);
                 int bestPriority = ParryGeometry.ContactPriority(best.Kind);
                 if ((best.Found && (priority < bestPriority || (priority == bestPriority && fraction >= bestFraction))) ||
