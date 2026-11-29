@@ -25,7 +25,7 @@ namespace CupheadHallownest
         private AudioSource firingLoopSource;
         private readonly AudioSource turretLoopSource;
         private int turretLoopOwner;
-        private readonly AudioSource[] superSources = new AudioSource[2];
+        private readonly AudioSource[] superSources = new AudioSource[3];
         private int sourceIndex = 0;
         private const int PoolSize = 14;
 
@@ -361,7 +361,7 @@ namespace CupheadHallownest
 
 #if ATHENA_VERIFICATION
         internal static bool SuperAudioStopped => instance == null ||
-            (!instance.superSources[0].isPlaying && !instance.superSources[1].isPlaying);
+            Array.TrueForAll(instance.superSources, source => !source.isPlaying);
 #endif
         internal static void StopSuper()
         {

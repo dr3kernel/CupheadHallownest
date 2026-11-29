@@ -47,7 +47,7 @@ namespace CupheadHallownest
             EX("Peashooter", 1, 25, 1500);
             EX("Spread", 8, 4, 500);
             EX("Chaser", 4, 7, 1500);
-            EX("Lobber", 1, 28, 1600);
+            EX("Lobber", 1, 28, 1200);
             EX("Roundabout", 1, 5, 1000);
             EX("Charge", 1, 26, 0);
             EX("Crackshot", 1, 12, 200);
@@ -73,7 +73,7 @@ namespace CupheadHallownest
             Run("Roundabout return delivers calibrated damage through the native Nail contract", RoundaboutReturnDamage);
             Run("Crackshot emits a separate second-stage trace at 290 pixels", CrackshotStage);
             Run("Lobber basic and Twist-Up integrate at 50/120 Hz", FixedSteps);
-            Run("Lobber EX arms its fuse on ground and then damages the area", LobberFuse);
+            Run("Lobber EX detonates on first ground contact without an Arc fuse or bounce", LobberGroundImpact);
             Run("Lobber EX detonates once on enemy contact", LobberDirect);
             Run("vertical sweeps split at the apex and solve true query contact time", Apex);
             Run("Lobber collides and spends exactly two floor bounces at 50 and 120 Hz", LobberBounces);
@@ -83,6 +83,7 @@ namespace CupheadHallownest
             Run("Chaser angular ease and Crackshot acquisition cone use the handoff values", HandoffHoming);
             Run("Roundabout EX freezes itself and shares 35 damage across targets", ReboundPulses);
             Run("Roundabout EX decelerates outward and is caught on return", ReboundReturn);
+            Run("Roundabout EX samples the player's return destination at the turn", ReboundSamplesTurn);
             Run("a hit accepted before a native exception still spends one Rebound pulse", ReboundNativeException);
             Run("a normal hit accepted before a native exception terminates and credits meter", BasicNativeException);
             Run("a synchronous hit cannot consume a freshly recycled projectile", ReentrantImpact);
@@ -109,7 +110,7 @@ namespace CupheadHallownest
             Run("Energy Beam consumes full meter, blocks on terrain, releases pose and lock", Beam);
             Run("Super II ends after its time budget, or immediately on death", Invincibility);
             Run("pause preserves Super II budget and blocks protected firing pose", SuperPause);
-            Run("Giant Ghost approaches a visible target and cleans up on transition", Ghost);
+            Run("Giant Ghost steers with retained heading, pulses for 5.6 seconds and cleans up", Ghost);
             Run("Parry hit-stop delays regular shot, EX and Super activation", FrozenBlocks);
             Run("Parry hands native jump and dash replay off before buffered shot", BufferedShot);
             Run("airborne diagonal input uses directional aim; progression keeps its chord", Direction);
@@ -560,34 +561,24 @@ namespace CupheadHallownest
             Check(PositionAt("TwistUp", 50).y > .5f, "ascends");
         }
 
-        private static void LobberFuse()
+        private static void LobberGroundImpact()
         {
             var m = Fixture("Lobber");
             m.Weapons.TriggerEXShot(m.Hero);
-            for (int i = 0; i < 110; i++) Step(m, .02f);
-            Check(m.Pool.ActiveCount == 1, "free flight does not arm the fuse");
+            for (int i = 0; i < 20; i++) Step(m, .02f);
+            Check(m.Pool.ActiveCount == 1 && FixtureCombat.Hits.Count == 0, "flight is harmless before impact");
             var floor = Target(0, 0, true);
             var at = m.Pool.Active[0].transform.position;
+            var target = Target(1, at.x);
+            target.transform.position = target.Enemy.transform.position = at + new Vector3(.7f, .2f, 0);
+            Physics2D.Overlap = (origin, radius) => new[] { target, target };
             Physics2D.Cast = (origin, radius, direction, distance) => new[]
             {
                 new RaycastHit2D { collider = floor, distance = .02f, point = at, centroid = at, normal = Vector2.up }
             };
             Step(m, .02f);
-            var anchor = m.Pool.Active[0].transform.position;
-            floor.transform.position += new Vector3(.5f, 0f, 0f);
-            Step(m, .02f);
-            Near(m.Pool.Active[0].transform.position.x, anchor.x + .5f, "anchored projectile follows moving platform");
-            floor.enabled = false;
-            var target = Target(1, anchor.x + .5f);
-            target.transform.position = target.Enemy.transform.position = anchor + new Vector3(.7f, .2f, 0);
-            Physics2D.Overlap = (origin, radius) => new[] { target, target };
-            for (int i = 0; i < 97; i++) Step(m, .02f);
-            Check(m.Pool.ActiveCount == 1 && FixtureCombat.Hits.Count == 0, "no damage before the ground timer");
-            Near(m.Pool.Active[0].transform.position.y, anchor.y, "body stays on ground");
-            Near(m.Pool.Active[0].transform.position.x, anchor.x + .5f, "disabled anchor keeps the last position and fuse");
-            for (int i = 0; i < 4; i++) Step(m, .02f);
             Check(m.Pool.ActiveCount == 0 && FixtureCombat.Hits.Single() == (1, 28, AttackTypes.Spell),
-                "detonation applies one 28-damage Spell per enemy");
+                "first contact applies one explosion hit and recycles the projectile");
         }
 
         private static void LobberDirect()
@@ -794,6 +785,27 @@ namespace CupheadHallownest
                 furthest = Math.Max(furthest, rebound.transform.position.x);
             }
             Check(m.Pool.ActiveCount == 0 && rebound.transform.position.x < furthest - .5f, "returns and is caught");
+        }
+
+        private static void ReboundSamplesTurn()
+        {
+            var m = Fixture("Roundabout");
+            m.Weapons.TriggerEXShot(m.Hero);
+            var shot = m.Pool.Active.Single();
+            for (int i = 0; i < 20; i++) Step(m, .02f);
+            Vector2 turn = shot.transform.position;
+            Vector2 origin = m.Hero.transform.position;
+            Vector2 destination = origin + (origin - turn).normalized * (400f / 55f);
+            m.Hero.transform.position = new Vector3(0f, 6f, 0f);
+            m.Hero.Body.bounds.center = m.Hero.transform.position;
+            for (int i = 0; i < 20; i++) Step(m, .02f);
+            Vector2 halfway = (turn + destination) * .5f;
+            Near(shot.transform.position.x, halfway.x, "sine return halfway x");
+            Near(shot.transform.position.y, halfway.y, "mid-leg wheel keeps its sampled heading");
+            Check(m.Pool.ActiveCount == 1, "wheel stays active when the player misses the catch");
+            m.Hero.Body.bounds.center = shot.transform.position;
+            Step(m, .02f);
+            Check(m.Pool.ActiveCount == 0, "return can be caught when the player enters its radial reach");
         }
 
         private static void BasicNativeException()
@@ -1073,9 +1085,9 @@ namespace CupheadHallownest
             };
             m.Weapons.TriggerEXShot(m.Hero);
             Step(m, .02f);
-            Check(widths.Count == 4 && widths.Zip(widths.Skip(1), (a, b) => a < b).All(x => x),
+            Check(widths.Count == 8 && widths.Zip(widths.Skip(1), (a, b) => a < b).All(x => x),
                 "tapered lower and upper sections");
-            Near(widths[0] / widths[3], 81f / 180f, "narrow edge relative to wide edge");
+            Near(widths[0] / widths[7], 64.5f / 180f, "narrow edge relative to wide edge");
         }
 
         private static void SecondTurretParry()
@@ -1176,6 +1188,14 @@ namespace CupheadHallownest
             float angle = (375f * .2f + (185f - 375f) * .2f * .2f / (2f * 1.8f)) * Mathf.Deg2Rad;
             Near(delta.x, radius * Mathf.Cos(angle), "cyclone x(t)");
             Near(delta.y, radius * Mathf.Sin(angle), "cyclone y(t)");
+            for (int i = 10; i < 197; i++) Step(m, .02f);
+            Check(m.Pool.ActiveCount == 1, "native lifetime reaches four seconds without a distance cutoff");
+            var target = Target(1, 2f);
+            Physics2D.Cast = (at, size, heading, distance) => size > 0f ? new[] { Sample(target, 0f) } : null;
+            Step(m, .02f);
+            Check(FixtureCombat.Hits.Count == 1, "late hit starts a local freeze");
+            for (int i = 0; i < 4; i++) Step(m, .02f);
+            Check(m.Pool.ActiveCount == 0, "four-second lifetime still expires during local freeze");
         }
 
         private static void ImmunePulses(string weapon, int totalDamage, int pulseCount)
@@ -1272,7 +1292,7 @@ namespace CupheadHallownest
             m.Super.CycleSuper();
             m.Meter.Set(100);
             var target = Target(1, 4);
-            Physics2D.Overlap = (at, radius) => new[] { target };
+            Physics2D.Overlap = (at, radius) => throw new InvalidOperationException("Ghost must not search for enemies");
             Physics2D.OverlapBox = (at, size, angle) =>
             {
                 Near(at.y - m.Effects.GhostPoint.y, 175f * m.Visual.PixelScale, "ghost box follows the Cuphead node and collider offset");
@@ -1283,13 +1303,27 @@ namespace CupheadHallownest
             Check(m.Super.TriggerSuper() && m.Effects.GhostActive, "ghost begins");
             for (int i = 0; i < 130; i++) Step(m, .02f);
             Check(m.Effects.GhostAge < 0f && FixtureCombat.Hits.Count == 0, "summon stays harmless before animation event");
+            var start = m.Effects.GhostPoint;
+            Input.Held.Add(KeyCode.UpArrow);
+            for (int i = 0; i < 30; i++) Step(m, .02f);
+            Near(m.Effects.GhostPoint.x, start.x, "upward input wins over nearby enemies");
+            Check(m.Effects.GhostPoint.y > start.y && FixtureCombat.Hits.Any(h => h.Id == 1), "steering and damage start after the intro");
+            Input.Held.Clear();
+            var released = m.Effects.GhostPoint;
+            for (int i = 0; i < 10; i++) Step(m, .02f);
+            Near(m.Effects.GhostPoint.x, released.x, "neutral retains heading");
+            Check(m.Effects.GhostPoint.y > released.y, "ghost keeps moving in the previous direction");
+            for (int i = 0; i < 230; i++) Step(m, .02f);
+            Check(m.Super.IsExecuting && m.Effects.GhostActive, "ghost stays active through the fast phase");
             for (int i = 0; i < 20; i++) Step(m, .02f);
-            Check(m.Effects.GhostAge > 0f && m.Effects.GhostPoint.x > 2f &&
-                FixtureCombat.Hits.Any(h => h.Id == 1), "ghost advances and pulses");
-            int hits = FixtureCombat.Hits.Count;
+            Check(!m.Super.IsExecuting && !m.Effects.GhostActive && FixtureCombat.Hits.Count == 26 &&
+                FixtureCombat.Hits.Sum(h => h.Damage) == 132, "5.6-second window samples 5.1 damage at 0.22-second intervals");
+
+            m.Meter.Set(100);
+            Check(m.Super.TriggerSuper(), "ghost restarts");
             m.Hero.cState.transitioning = true;
             Step(m, .02f);
-            Check(!m.Super.IsExecuting && !m.Effects.GhostActive && FixtureCombat.Hits.Count == hits, "transition cleanup");
+            Check(!m.Super.IsExecuting && !m.Effects.GhostActive && FixtureCombat.Hits.Count == 26, "transition cleanup");
         }
 
         private static CupheadParryEngine BeginParry(ModEntry m)

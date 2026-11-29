@@ -253,7 +253,7 @@ namespace CupheadHallownest
             return new Aim(new Vector2(x, y).normalized, facingRight, crouching, state.onGround, locked);
         }
 
-        private Vector2 ReadDirectionalInput()
+        internal Vector2 ReadDirectionalInput()
         {
             bool left = Input.GetKey(KeyCode.LeftArrow), right = Input.GetKey(KeyCode.RightArrow);
             bool down = Input.GetKey(KeyCode.DownArrow), up = Input.GetKey(KeyCode.UpArrow);

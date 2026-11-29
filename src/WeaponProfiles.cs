@@ -72,8 +72,7 @@ namespace CupheadHallownest
         internal const int LobberGroundBounces = 2;
         internal const float LobberBounceRatio = 1.3f;
         internal const float LobberGravity = 3600f;
-        internal const float LobberExGravity = 2750f;
-        internal const float LobberExFuseSeconds = 2f;
+        internal const float LobberLaunchSpeed = 1200f;
         internal const float RoundaboutReturnMultiplier = 1.6f;
         internal const int RoundaboutExPulseDamage = 5;
         internal const int RoundaboutExMaxDamage = 35;
@@ -145,7 +144,7 @@ namespace CupheadHallownest
             new WeaponProfile(.13f, new ShotProfile(1.24f, 2, 2250f, 375f, count: 5, pixels: true), new ShotProfile(4.3f, 4, 500f, SpreadExRangePixels, count: 8, pixels: true)),
             new WeaponProfile(ChaserCadenceSeconds, new ShotProfile(2.85f, 3, 1000f, 1000f * ChaserFlightSeconds, pixels: true), new ShotProfile(7f, 7, 1500f, 25f, count: 4)),
             new WeaponProfile(.25f, new ShotProfile(8.5f, 5, 1400f, 30f), new ShotProfile(RoundaboutExPulseDamage, RoundaboutExPulseDamage, 1000f, 30f)),
-            new WeaponProfile(.33f, new ShotProfile(11.6f, 7, 1200f, 30f), new ShotProfile(28f, 28, 1600f, 0f)),
+            new WeaponProfile(.33f, new ShotProfile(11.6f, 7, LobberLaunchSpeed, 30f), new ShotProfile(28f, 28, LobberLaunchSpeed, 0f)),
             new WeaponProfile(.25f, new ShotProfile(6f, 4, 1050f, 30f), new ShotProfile(26f, 26, 0f, ChargeExRadiusPixels, pixels: true)),
             new WeaponProfile(.32f, new ShotProfile(10.56f, 5, 1050f, 30f), new ShotProfile(TurretBodyDamage, TurretBodyDamage, TurretLaunchPixels / TurretDeploySeconds, 25f)),
             new WeaponProfile(.22f, new ShotProfile(2.67f, 2, 1800f, 2000f, count: 3, pixels: true), new ShotProfile(21f, 21, 0f, ConvergeExLengthPixels, pixels: true)),

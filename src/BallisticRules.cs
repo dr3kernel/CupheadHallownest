@@ -35,6 +35,9 @@ namespace CupheadHallownest
         internal const float InvincibilityDuration = 4.85f;
         internal const float InvincibilityFxDuration = 4.55f;
         internal const float GhostInterval = 0.22f;
+        internal const float GhostInitialPhaseSeconds = 1.8f;
+        internal const float GhostCombatSeconds = GhostInitialPhaseSeconds + 3.8f;
+        internal const float GhostTurnRate = 4f;
 
         internal static float OrbitAngle(float initialAngle, float age, float speed, float range) =>
             initialAngle + age * speed / range * (float)(2 * Math.PI);
@@ -50,7 +53,8 @@ namespace CupheadHallownest
             Math.Max(0, before - Math.Max(0, after)) * (0.0625f * 2f);
 
         internal static float GhostSpeed(float age, float scale) =>
-            (700f + (1250f - 700f) * Math.Max(0f, Math.Min(1f, age))) * scale;
+            (age < GhostInitialPhaseSeconds ? 700f * Math.Max(0f, Math.Min(1f, age)) :
+                700f + 550f * Math.Min(1f, age - GhostInitialPhaseSeconds)) * scale;
 
         internal static int DiscountWeaponDamage(int damage, int percent, int carry, out int remainder)
         {
@@ -66,21 +70,10 @@ namespace CupheadHallownest
         internal static bool SuperPulseDue(bool executing, int pulses, int limit, float elapsed, float interval) =>
             executing && pulses < limit && elapsed >= pulses * interval;
 
-        internal static bool LobberFuseElapsed(bool ex, string weapon, float timeOnGround) =>
-            ex && weapon == "Lobber" && timeOnGround >= WeaponProfiles.LobberExFuseSeconds;
-
         internal static float ReboundOutDistance(float time, float duration, float length) =>
             length * (float)Math.Sin(Math.Min(1f, time / duration) * Math.PI / 2d);
 
-        internal static float ReboundReturnDistance(float time, float duration, float speed)
-        {
-            float phase = Math.Min(1f, time / duration);
-            float easeArea = duration * (phase - 2f / (float)Math.PI * (float)Math.Sin(phase * Math.PI / 2d));
-            return speed * (easeArea + Math.Max(0f, time - duration));
-        }
-
-        internal static float LobberAcceleration(float scale, bool ex = false) =>
-            -(ex ? WeaponProfiles.LobberExGravity : WeaponProfiles.LobberGravity) * scale;
+        internal static float LobberAcceleration(float scale) => -WeaponProfiles.LobberGravity * scale;
 
         internal static float TwistUpAcceleration(float scale, float ramp) =>
             ramp > 0f ? WeaponProfiles.TwistVerticalSpeedPixels * scale / ramp : 0f;

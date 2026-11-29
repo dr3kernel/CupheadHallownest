@@ -23,11 +23,9 @@ static partial class AthenaRules
 
     static void TestGoldMasterCombat()
     {
-        Require(!BallisticRules.LobberFuseElapsed(true, "Lobber", 1.9999f) &&
-                BallisticRules.LobberFuseElapsed(true, "Lobber", 2f) &&
-                !BallisticRules.LobberFuseElapsed(false, "Lobber", 2f) &&
-                !BallisticRules.LobberFuseElapsed(true, "Roundabout", 2f),
-                "Lobber EX detonates after its own documented ground fuse");
+        Require(WeaponProfiles.At(4).EX.SpeedPixels == WeaponProfiles.At(4).Basic.SpeedPixels &&
+                Near(BallisticRules.LobberAcceleration(Scale), -3600f * Scale),
+                "Lobber fireEx uses the original basic launch speed and gravity");
         var hits = new ImpactHistory(4);
         Require(hits.TryRemember(11) && !hits.TryRemember(11) && hits.TryRemember(22),
                 "a pending native callback reserves only its own target against reentry");

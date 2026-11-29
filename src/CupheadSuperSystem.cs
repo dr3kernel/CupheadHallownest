@@ -22,12 +22,12 @@ namespace CupheadHallownest
         private CupheadAnimationSystem superVisual;
         private Vector2 beamDirection;
         private Vector2 ghostPosition;
-        private const float BeamReach = 25f;
+        private Vector2 ghostHeading, ghostVelocity;
         internal const float BeamLengthPixels = 1532f;
         internal const float BeamHeightPixels = 460f;
         internal const float BeamIntroSeconds = 37f / 24f;
         internal const float GhostIntroSeconds = 63f / 24f;
-        internal const float GhostFastSpinSeconds = 1.8f;
+        internal const float GhostFastSpinSeconds = BallisticRules.GhostInitialPhaseSeconds;
         private float elapsed;
         private int pulses;
 
@@ -122,6 +122,8 @@ namespace CupheadHallownest
                     case SuperType.SuperIII_GiantGhost:
                         CupheadAudioSystem.PlaySuper(0, "sfx_player_super_ghost_base");
                         ghostPosition = mod.Visual != null ? mod.Visual.VisualFeet : mod.Host.Feet;
+                        ghostHeading = mod.Inputs.ReadAim().Direction;
+                        ghostVelocity = Vector2.zero;
                         if (mod.Animations.HasClip("super_ghost_intro"))
                             superVisual?.PlayCustomState("super_ghost_intro", false);
                         else superVisual = null;
@@ -222,19 +224,21 @@ namespace CupheadHallownest
                         if (pulses == 0)
                         {
                             CupheadAudioSystem.PlaySuper(1, "sfx_player_super_ghost_voice_01");
+                            CupheadAudioSystem.PlaySuper(2, "sfx_player_super_beam");
                             if (superVisual?.HasCustomState == true) superVisual.RestoreDefaultState();
                             superVisual = null;
                         }
-                        AdvanceGhost(Time.fixedDeltaTime, spinAge);
-                        while (BallisticRules.SuperPulseDue(isExecutingSuper, pulses, 16, spinAge, BallisticRules.GhostInterval))
-                        {
-                            int amount = BallisticRules.GhostPulseDamage(pulses++);
-                            FireGhostTick(hero, ghostPosition, mod.SuperContact, pulseHits, this, amount, PresentationScale);
-                        }
-                        if (isExecutingSuper && spinAge >= 3.5f)
+                        if (spinAge >= BallisticRules.GhostCombatSeconds)
                         {
                             CancelSuper("completed");
                             mod.Effects.FinishGhost(ghostPosition);
+                            break;
+                        }
+                        AdvanceGhost(Time.fixedDeltaTime, spinAge);
+                        while (isExecutingSuper && spinAge >= pulses * BallisticRules.GhostInterval)
+                        {
+                            int amount = BallisticRules.GhostPulseDamage(pulses++);
+                            FireGhostTick(hero, ghostPosition, mod.SuperContact, pulseHits, this, amount, PresentationScale);
                         }
                         break;
                 }
@@ -249,38 +253,16 @@ namespace CupheadHallownest
 
         private void AdvanceGhost(float step, float spinAge)
         {
-            int count;
-            while ((count = Physics2D.OverlapCircleNonAlloc(ghostPosition, BeamReach, GhostHits, CollisionMask)) == GhostHits.Length)
-                Array.Resize(ref GhostHits, GhostHits.Length * 2);
-
-            float nearest = BeamReach * BeamReach;
-            Vector2 target = ghostPosition;
-            for (int i = 0; i < count; i++)
+            if (mod.Inputs.IsInputAllowed() && !mod.EquipmentCapturesInput)
             {
-                var collider = GhostHits[i];
-                if (CupheadCombatSystem.BelongsToHero(collider, hero) || !collider.isActiveAndEnabled) continue;
-                var enemy = collider.GetComponentInParent<HealthManager>();
-                if (enemy == null || enemy.isDead || enemy.IsInvincible) continue;
-                Vector2 point = collider.ClosestPoint(ghostPosition);
-                float distance = (point - ghostPosition).sqrMagnitude;
-                if (distance >= nearest || !CupheadCombatSystem.HasLineOfSight(ghostPosition, point)) continue;
-                target = point;
-                nearest = distance;
+                var input = mod.Inputs.ReadDirectionalInput();
+                MuzzleRules.AimAxes(input.x, input.y, false, out int x, out int y);
+                if (x != 0 || y != 0) ghostHeading = new Vector2(x, y).normalized;
             }
-
-            if (target.x == ghostPosition.x && target.y == ghostPosition.y && hero != null)
-            {
-                Vector2 steer = new Vector2(hero.move_input, hero.vertical_input);
-                if (steer.sqrMagnitude < 0.01f && hero.cState != null)
-                {
-                    steer = hero.cState.facingRight ? Vector2.right : Vector2.left;
-                }
-                target = ghostPosition + steer.normalized * BeamReach;
-            }
-
-            Vector2 next = Vector2.MoveTowards(ghostPosition, target, BallisticRules.GhostSpeed(spinAge, mod.MotionScale) * step);
-            mod.Effects.UpdateGhost(next, spinAge, next.x - ghostPosition.x);
-            ghostPosition = next;
+            var target = ghostHeading * BallisticRules.GhostSpeed(spinAge, mod.MotionScale);
+            ghostVelocity += (target - ghostVelocity) * Mathf.Clamp01(step * BallisticRules.GhostTurnRate);
+            ghostPosition += ghostVelocity * step;
+            mod.Effects.UpdateGhost(ghostPosition, spinAge, ghostHeading.x);
         }
 
         internal static bool FireBeamTick(HeroController hero, Vector2 start, Vector2 direction,

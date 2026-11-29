@@ -264,8 +264,7 @@ static partial class AthenaRules
         for (int i = 0; i < BallisticRules.TurretShots; i++) turretTotal += BallisticRules.TurretShotDamage(i);
         Require(BallisticRules.TurretShots == 5 && turretTotal == 18 && BallisticRules.TurretParryDamage == 14,
                 "P. Turret projectiles have an integer 3.5 damage approximation and independent launch damage");
-        Require(Near(lob, -3600f * Scale) && Near(BallisticRules.LobberAcceleration(Scale, true), -2750f * Scale),
-                "Lobber and Lobber EX use distinct px/s² values converted once");
+        Require(Near(lob, -3600f * Scale), "Lobber gravity uses the original 3600 px/s² converted once");
         Require(Near(BallisticRules.TimeToStage(1050f * Scale, 285f * Scale, 290f * Scale, 0.02f), 5f / 1050f),
                 "Crackshot splits at 290 px even when the boundary is inside a physics step");
         var pea = new PeashooterExPulses();
@@ -362,8 +361,11 @@ static partial class AthenaRules
         Require(Near(BallisticRules.MeterForWeaponDamage(8, 4), 0.50f) &&
             Near(BallisticRules.MeterForWeaponDamage(2, -10), 0.25f) &&
             Near(BallisticRules.MeterForWeaponDamage(8, 8), 0f), "meter follows accepted HP damage and excludes overkill and blocks");
-        Require(Near(BallisticRules.GhostSpeed(0f, Scale), 700f * Scale) &&
-            Near(BallisticRules.GhostSpeed(1.5f, Scale), 1250f * Scale), "independent ghost acceleration respects the documented speed range");
+        Require(Near(BallisticRules.GhostSpeed(0f, Scale), 0f) &&
+            Near(BallisticRules.GhostSpeed(1.5f, Scale), 700f * Scale) &&
+            Near(BallisticRules.GhostSpeed(2.3f, Scale), 975f * Scale) &&
+            Near(BallisticRules.GhostSpeed(2.8f, Scale), 1250f * Scale),
+            "Ghost accelerates from rest and ramps again after the initial spin");
         Require(ParryRules.HeartRingHeals(1) && ParryRules.HeartRingHeals(3) && ParryRules.HeartRingHeals(6) &&
             !ParryRules.HeartRingHeals(7), "Heart Ring uses only the three documented heals");
 
