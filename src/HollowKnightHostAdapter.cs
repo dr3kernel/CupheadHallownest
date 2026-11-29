@@ -14,6 +14,7 @@ namespace CupheadHallownest
         private readonly Rigidbody2D body;
         private bool ownsGravity;
         private bool sourceAscent;
+        private bool nativeWallAscent;
         private float previousGravity;
         private ParryTimeScope parryTime;
         private bool writingClock;
@@ -69,10 +70,21 @@ namespace CupheadHallownest
 
         internal void BeginSourceAscent() => sourceAscent = true;
 
+        internal bool NativeWallAscent => nativeWallAscent && hero.cState.jumping;
+
+        internal void BeginNativeWallAscent()
+        {
+            sourceAscent = false;
+            nativeWallAscent = true;
+            RestoreGravity();
+        }
+
+        internal void EndNativeWallAscent() => nativeWallAscent = false;
+
         internal bool TryGetSourceAscent(out Rigidbody2D ascentBody)
         {
             ascentBody = body;
-            if (sourceAscent && body != null && body.velocity.y > 0f && MotionBridge.Eligible(hero) &&
+            if (sourceAscent && !NativeWallAscent && body != null && body.velocity.y > 0f && MotionBridge.Eligible(hero) &&
                 !hero.cState.onGround && !hero.cState.doubleJumping &&
                 !hero.cState.dashing && !hero.cState.shadowDashing) return true;
             sourceAscent = false;
@@ -85,7 +97,8 @@ namespace CupheadHallownest
 #if ATHENA_VERIFICATION
             useOrigin |= AthenaProbe.ComparisonGravity;
 #endif
-            if (body == null || !useOrigin || !MotionBridge.Eligible(hero) || body.gravityScale <= 0f) return false;
+            if (body == null || !useOrigin || !MotionBridge.Eligible(hero) || NativeWallAscent || body.gravityScale <= 0f)
+                return false;
             var state = hero.cState;
             return !state.onGround && !state.dashing && !state.shadowDashing && !state.doubleJumping &&
                    (!state.jumping || mod.SourceJumpHold.Value);
@@ -93,7 +106,7 @@ namespace CupheadHallownest
 
         internal void CompletePhysicsStep()
         {
-            var state = hero.cState;
+            if (!NativeWallAscent) EndNativeWallAscent();
             TryGetSourceAscent(out _);
             bool useOrigin = CanUseSourceGravity();
 
@@ -107,7 +120,7 @@ namespace CupheadHallownest
                 body.velocity = velocity;
             }
 #if ATHENA_VERIFICATION
-            if (body != null && state != null) AthenaProbe.ObserveOriginMotion(hero, body, useOrigin);
+            if (body != null && hero.cState != null) AthenaProbe.ObserveOriginMotion(hero, body, useOrigin);
 #endif
         }
 

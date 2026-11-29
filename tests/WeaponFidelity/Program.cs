@@ -119,6 +119,7 @@ namespace CupheadHallownest
             Run("aim lock affects native horizontal speeds only on the ground", AimLockMotion);
             Run("source jump release preserves ascent and restores host fields", JumpReleaseMotion);
             Run("animation differentiates emission, free air, Parry, dash and cinematic drop", AirPoses);
+            Run("wall slide anchors both sides and wall jump preserves its pose, aim and native ascent", WallIntegration);
             Run("ground and air Dash keep the body visible at 24 FPS with optional Smoke Bomb hiding", DashPresentation);
             Run("HUD owns only its renderer flags and respects cache invalidation", HudPersistence);
             Run("missing and corrupt HUD assets fall back to numeric counters", HudFallback);
@@ -203,8 +204,9 @@ namespace CupheadHallownest
             Run(weapon + " basic volley and cooldown", () =>
             {
                 var m = Fixture(weapon);
+                m.Hero.attackQueuing = true;
                 m.Weapons.TryShoot(m.Hero);
-                Check(m.Trace.Count == count, "initial volley size");
+                Check(m.Trace.Count == count && !m.Hero.attackQueuing, "initial volley clears the native attack queue");
                 Check(m.Trace.All(s => s.Stage == "spawn" && s.Weapon == asset && !s.EX && s.Damage == damage && s.Range > 0f && s.Radius > 0f),
                     "initial spawn payload");
                 Near(m.Trace[weapon == "Spread" ? count / 2 : 0].Speed, speedPx * m.MotionScale, "reference speed");
@@ -221,12 +223,13 @@ namespace CupheadHallownest
                     Check(m.Trace[0].Direction.y < -.4f && m.Trace[count / 2].Direction.y == 0f, "distinct fan lanes");
                 }
                 Time.time = period - .001f;
+                m.Hero.attackQueuing = true;
                 m.Weapons.TryShoot(m.Hero);
-                Check(m.Trace.Count == count, "too early for a second volley");
+                Check(m.Trace.Count == count && m.Hero.attackQueuing, "cooldown leaves the native attack queue untouched");
                 Time.time = period + .001f;
                 m.Weapons.TryShoot(m.Hero);
                 Check(m.Trace.Count == count * 2 && m.Pool.ActiveCount == count * 2, "second volley");
-                Check(m.Host.AttackClears == 2, "clear native queue only on emission");
+                Check(!m.Hero.attackQueuing, "successful retry clears the native attack queue");
             });
         }
 
@@ -281,8 +284,9 @@ namespace CupheadHallownest
         {
             var m = Fixture("Spread");
             m.Pool.FailOnSpawn = 2;
+            m.Hero.attackQueuing = true;
             m.Weapons.TryShoot(m.Hero);
-            Check(m.Pool.ActiveCount == 0 && m.Host.AttackClears == 0, "partial normal batch rolled back");
+            Check(m.Pool.ActiveCount == 0 && m.Hero.attackQueuing, "partial normal batch rolled back");
             int initializations = 0;
             m.Atlas.OnProjectile = () =>
             {
@@ -1551,6 +1555,7 @@ namespace CupheadHallownest
         {
             var m = Fixture();
             var hero = m.Hero;
+            hero.cState.onGround = false;
             var body = hero.GetComponent<Rigidbody2D>();
             var patch = typeof(SourceJumpReleasePatch);
             const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
@@ -1574,6 +1579,90 @@ namespace CupheadHallownest
 
             Release(false);
             Release(true);
+        }
+
+        private static void WallIntegration()
+        {
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+            var m = Fixture();
+            var hero = m.Hero;
+            var s = hero.cState;
+            var body = m.Host.Body;
+            var box = (BoxCollider2D)hero.Body;
+            box.size = new Vector2(1.1f, 1.5f);
+            box.offset = new Vector2(.1f, .2f);
+            s.onGround = false;
+            s.falling = true;
+            body.velocity = new Vector2(0f, -3f);
+            hero.wallSlidingL = true;
+            m.Visual.Tick();
+            Check(StateIs(m, "jump_descend"), "contact direction alone leaves normal falling art");
+
+            s.wallSliding = true;
+            foreach (bool right in new[] { false, true })
+            {
+                int side = right ? 1 : -1;
+                hero.wallSlidingR = right;
+                hero.wallSlidingL = !right;
+                hero.transform.localScale = new Vector3(-side, 1f, 1f);
+                s.facingRight = !right;
+                Time.deltaTime = .2f;
+                m.Visual.Tick();
+                var sprite = CurrentSprite(m);
+                Check(sprite.name == "jump:0" && m.Visual.FacingRight == right, "slide holds the first frame toward the native contact");
+                float wallEdge = -side * box.offset.x + side * box.size.x * .5f;
+                Near(m.Visual.VisualFeet.x + side * sprite.bounds.max.x * m.Visual.PixelScale, wallEdge, "sprite edge stays on the contact face");
+                Near(m.Visual.VisualFeet.y, box.offset.y - box.size.y * .5f, "wall retains vertical foot anchor");
+            }
+            Check(!m.Host.CanUseSourceGravity(), "native gravity owns wall slide");
+            m.Weapons.TryShoot(hero);
+            Check(m.Trace.Count == 0, "wall slide has no phantom emission");
+
+            s.wallSliding = false;
+            hero.wallSlidingR = false;
+            s.jumping = true;
+            s.facingRight = false;
+            hero.wallLocked = true;
+            m.Host.BeginSourceAscent();
+            typeof(NativeWallJumpStartPatch).GetMethod("Postfix", flags).Invoke(null, new object[] { hero });
+            body.velocity = new Vector2(-8f, 16f);
+            hero.animCtrl.animator.CurrentClip.name = "Fall";
+            Input.Held.Add(KeyCode.RightArrow);
+            m.Visual.Tick();
+            Check(StateIs(m, "jump") && !m.Visual.FacingRight, "native launch beats stale fall and opposite aim");
+            Near(m.Visual.VisualFeet.x, -box.offset.x, "wall jump restores centered anchor");
+            m.Weapons.TryShoot(hero);
+            Check(m.Trace.Single().Direction.x > .99f && m.LastEmission.Muzzle.x > m.Visual.VisualFeet.x &&
+                !m.Visual.FacingRight, "native launch facing does not flip the directional muzzle");
+            Check(!m.Host.TryGetSourceAscent(out _), "native jump clears any inherited Cuphead jump release");
+            hero.wallLocked = false;
+            Check(!m.Host.CanUseSourceGravity(), "unlocking horizontal movement leaves vertical wall jump native");
+            var jumpPatch = typeof(SourceJumpPatch);
+            object[] jumpArgs = { hero, null };
+            jumpPatch.GetMethod("Prefix", flags).Invoke(null, jumpArgs);
+            Near(hero.JUMP_SPEED, 18f, "held wall jump keeps native impulse even after unlock");
+            jumpPatch.GetMethod("Finalizer", flags).Invoke(null, new[] { hero, jumpArgs[1], null });
+
+            s.jumping = false;
+            typeof(NativeWallJumpEndPatch).GetMethod("Postfix", flags).Invoke(null, new object[] { hero });
+            body.velocity = new Vector2(-8f, -2f);
+            m.Host.CompletePhysicsStep();
+            Near(body.velocity.x, -8f, "free air handoff preserves horizontal velocity");
+            Check(body.gravityScale == 0f && body.velocity.y < -2f, "Cuphead gravity resumes on the first free step");
+            m.Host.RestoreGravity();
+            m.Visual.Tick();
+            Check(StateIs(m, "jump_descend") && m.Visual.FacingRight, "released wall returns to normal falling art and aim");
+
+            s.wallSliding = true;
+            hero.wallSlidingR = true;
+            s.dashing = true;
+            Time.time = 1f;
+            m.Visual.Tick();
+            m.Weapons.TryShoot(hero);
+            Check(StateIs(m, "dash_air") && !m.Visual.FacingRight && m.Trace.Count == 1, "dash takes priority over lingering slide and blocks shots");
+            s.dashing = false;
+            m.Visual.Tick();
+            Check(CurrentSprite(m).name == "jump:0" && m.Visual.FacingRight, "dash end can reattach on the native side");
         }
 
         private static void AirPoses()

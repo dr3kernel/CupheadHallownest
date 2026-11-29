@@ -65,6 +65,8 @@ public sealed class GameManager
     public bool IsLoadingSceneTransition;
 }
 
+public static class TimeController { public static float GenericTimeScale = 1f; }
+
 public sealed class HeroAudioController : MonoBehaviour { }
 public sealed class HeroAnimationController : MonoBehaviour
 {
@@ -104,7 +106,8 @@ public sealed class HeroController : MonoBehaviour
     public float RUN_SPEED = 8f, RUN_SPEED_CH = 10f, RUN_SPEED_CH_COMBO = 12f, WALK_SPEED = 5f;
     public float DASH_SPEED = 20f, DASH_TIME = .25f, JUMP_SPEED = 18f;
     public int JUMP_STEPS = 8, JUMP_STEPS_MIN = 3;
-    public bool wallLocked, dashingDown;
+    public bool wallLocked, dashingDown, wallSlidingL, wallSlidingR, attackQueuing;
+    public float MAX_FALL_VELOCITY = 20f;
     public float dash_timer;
     public float dashCooldownTimer;
 }
@@ -114,7 +117,7 @@ public sealed class HeroControllerStates
     public bool transitioning, dead, hazardDeath, hazardRespawning, casting, focusing,
         recoiling, recoilFrozen, superDashing, onGround, inAcid, swimming,
         recoilingLeft, recoilingRight, backDashing, bouncing, shroomBouncing,
-        wallSliding, wallJumping, inWalkZone, shadowDashing, dashing, jumping, falling, willHardLand;
+        wallSliding, wallJumping, inWalkZone, shadowDashing, dashing, jumping, doubleJumping, falling, willHardLand;
     public bool facingRight = true;
 }
 
@@ -194,7 +197,7 @@ namespace CupheadHallownest
         internal ModEntry()
         {
             Instance = this;
-            Host = new HollowKnightHostAdapter(Hero);
+            Host = new HollowKnightHostAdapter(this, Hero);
             Weapons = new CupheadWeaponSystem(this);
             Inputs = new CupheadInputController(this, Hero);
             Visual = new CupheadAnimationSystem(Hero, this);
@@ -243,28 +246,7 @@ namespace CupheadHallownest
         internal bool NativeReplayPending => Engine.NativeReplayPending;
         internal bool TakeBufferedInput(ParryInput input) => Engine.TakeInput(input);
         internal void InterruptByAction() { Engine.InterruptWindow(); }
-    }
-
-    internal sealed class HollowKnightHostAdapter
-    {
-        internal static readonly FieldInfo InputHandlerField = typeof(HeroController).GetField("inputHandler");
-        internal Collider2D BodyCollider { get; }
-        private readonly Rigidbody2D body;
-        private bool sourceAscent;
-        internal Vector3 Feet => default;
-        internal int AttackClears;
-        internal HollowKnightHostAdapter(HeroController owner)
-        {
-            BodyCollider = owner.Body;
-            body = owner.GetComponent<Rigidbody2D>();
-        }
-        internal void ClearAttackQueue(HeroController owner) { AttackClears++; }
-        internal void BeginSourceAscent() { sourceAscent = true; }
-        internal bool TryGetSourceAscent(out Rigidbody2D ascentBody)
-        {
-            ascentBody = body;
-            return sourceAscent && body.velocity.y > 0f;
-        }
+        internal void CancelHitStop() { Engine.CancelRecovery(); }
     }
 
     // Synthetic frames with stable names allow a test to read the state actually presented.
@@ -353,6 +335,7 @@ namespace CupheadHallownest
         internal static readonly List<string> Events = new List<string>();
         internal static bool Charging { get; private set; }
         internal static void Play(string name) { Events.Add(name); }
+        internal static void PlayDamage(int remainingMasks) { }
         internal static void PlayVariation(string name) { }
         internal static bool TryPlayVariation(string name) => true;
         internal static void PlayWeaponFire(string name) { }

@@ -172,7 +172,8 @@ namespace CupheadHallownest
             if (parry && !grounded) return "parry";
             if (crystal) return "dash_air";
             if (dash) return grounded ? "dash_ground" : "dash_air";
-            if (wallSlide || (!grounded && (falling || cinematic))) return "jump_descend";
+            if (!grounded && wallSlide) return "jump";
+            if (!grounded && (falling || cinematic)) return "jump_descend";
             return null;
         }
     }

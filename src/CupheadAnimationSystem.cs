@@ -266,7 +266,8 @@ namespace CupheadHallownest
                 ? feetInSprite + sprite.bounds.min.y - firingClip.Frames[0].bounds.min.y : feetInSprite;
             float x = MuzzleRules.ArtCoordinate(0f, firePose.X, sprite.pixelsPerUnit);
             float y = MuzzleRules.ArtCoordinate(frameFeet, firePose.Y, sprite.pixelsPerUnit);
-            muzzle = replacement.transform.TransformPoint(replacement.flipX ? -x : x, y, 0f);
+            bool muzzleFlip = ParryArt.RendererFlipX(aim.FacingRight, hero.transform.lossyScale.x < 0f);
+            muzzle = replacement.transform.TransformPoint(muzzleFlip ? -x : x, y, 0f);
             mod.TraceEmission(firePose.Clip, index, sprite, muzzle, aim.Direction, scale / sprite.pixelsPerUnit, !parryOwnsPose);
             return true;
         }
@@ -345,6 +346,9 @@ namespace CupheadHallownest
             var s = hero.cState;
             if (s == null) return;
             bool dashing = !s.superDashing && (s.dashing || s.shadowDashing);
+            bool dashInProgress = dashing || s.superDashing;
+            bool wallSlide = s.wallSliding && !s.onGround && !dashInProgress && !s.transitioning;
+            int wallSide = 0;
             if (!dashing) dashPose = null;
             if (animCtrl == null) animCtrl = hero.GetComponent<HeroAnimationController>();
             string hkAnim = animCtrl?.animator?.CurrentClip?.name ?? "";
@@ -386,6 +390,7 @@ namespace CupheadHallownest
 
             if (PresentBench(s, hkAnim)) return;
 
+            if (wallSlide) ResetEmission();
             if (dashing && customStateActive) RestoreDefaultState();
             if (customStateActive && customStateName == "super_invincible" && elapsed >= clip.Duration)
                 RestoreDefaultState();
@@ -426,10 +431,10 @@ namespace CupheadHallownest
                                        (hero.transitionState == GlobalEnums.HeroTransitionState.ENTERING_SCENE &&
                                         hero.gatePosition == GlobalEnums.GatePosition.top);
             if (isDroppingCinematic && !s.onGround) cinematicDropSeen = true;
-            bool falling = s.falling || (body != null && body.velocity.y < -0.1f) ||
-                hkAnim.IndexOf("Fall", StringComparison.OrdinalIgnoreCase) >= 0;
-            bool dashInProgress = dashing || s.superDashing;
-            bool parry = mod.Parry != null && mod.Parry.PoseActive && !s.transitioning && !dashInProgress;
+            bool falling = !mod.Host.NativeWallAscent &&
+                (s.falling || (body != null && body.velocity.y < -0.1f) ||
+                 hkAnim.IndexOf("Fall", StringComparison.OrdinalIgnoreCase) >= 0);
+            bool parry = mod.Parry != null && mod.Parry.PoseActive && !s.transitioning && !dashInProgress && !wallSlide;
 
             bool isHardLanding = (hero != null && hero.hero_state == GlobalEnums.ActorStates.hard_landing) ||
                                  hkAnim.IndexOf("HardLand", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -442,7 +447,7 @@ namespace CupheadHallownest
 
             string airPose = ParryRules.AirPose(isDroppingCinematic, parry, s.superDashing,
                 false, isPhysicallyGrounded && mod.Parry?.GroundSugarActive != true,
-                s.wallSliding, falling);
+                wallSlide, falling);
 
             var game = GameManager.instance;
             bool introInterrupted = moving || (!mod.IsAimLocked && Mathf.Abs(hero.move_input) > 0.05f) ||
@@ -507,6 +512,14 @@ namespace CupheadHallownest
             else if (airPose == "parry" || airPose == "dash_air" || (!isPhysicallyGrounded && isDroppingCinematic))
             {
                 SetState(airPose == "parry" ? parryPose : airPose ?? "jump_descend", airPose == "jump_descend" || s.superDashing);
+            }
+            else if (wallSlide && airPose == "jump")
+            {
+                // Hold Cuphead's first jump frame against the wall, before the somersault.
+                SetState(airPose, false);
+                elapsed = 0f;
+                bool wallOnRight = hero.wallSlidingL == hero.wallSlidingR ? s.facingRight : hero.wallSlidingR;
+                wallSide = wallOnRight ? 1 : -1;
             }
             else if (isPhysicallyGrounded && !hardLandingPlayed && (isHardLanding || cinematicDropSeen || (s != null && s.willHardLand)))
             {
@@ -638,10 +651,10 @@ namespace CupheadHallownest
 
             PresentFrame(clip.Sample(elapsed));
 
-            UpdateTransformAndVisibility(s, aim.FacingRight);
+            UpdateTransformAndVisibility(s, aim.FacingRight, wallSide);
         }
 
-        private void UpdateAnchor(Vector3 parent)
+        private void UpdateAnchor(Vector3 parent, int wallSide = 0)
         {
             float localScaleY = scale / Mathf.Max(Mathf.Abs(parent.y), .01f);
             child.transform.localScale = new Vector3(scale / Mathf.Max(Mathf.Abs(parent.x), .01f), localScaleY, 1f);
@@ -669,6 +682,12 @@ namespace CupheadHallownest
             }
 
             var pivot = baseOffset;
+            if (wallSide != 0 && boxHeight > 0f && Mathf.Abs(parent.x) > .01f && replacement.sprite != null)
+            {
+                float wallDistance = bodyBox.size.x * .5f * Mathf.Abs(parent.x);
+                float spriteReach = replacement.sprite.bounds.max.x * scale;
+                pivot.x += wallSide * (wallDistance - spriteReach) / parent.x;
+            }
             pivot.y -= feetInSprite * localScaleY;
             float visualY = mod.VisualY.Value;
             if (visualY != 0f) pivot += hero.transform.InverseTransformVector(Vector3.up * visualY);
@@ -678,14 +697,16 @@ namespace CupheadHallownest
                 : pivot;
         }
 
-        private void UpdateTransformAndVisibility(HeroControllerStates s, bool aimFacingRight)
+        private void UpdateTransformAndVisibility(HeroControllerStates s, bool aimFacingRight, int wallSide = 0)
         {
             Vector3 parent = hero.transform.lossyScale;
-            UpdateAnchor(parent);
 
-            bool faceRight = s.dashing || s.shadowDashing || s.superDashing ? s.facingRight : aimFacingRight;
+            bool nativeFacing = s.dashing || s.shadowDashing || s.superDashing ||
+                MotionBridge.WallJumpLocked(hero) || mod.Host.NativeWallAscent;
+            bool faceRight = wallSide != 0 ? wallSide > 0 : nativeFacing ? s.facingRight : aimFacingRight;
             FacingRight = parryFrame.Frozen ? parryFrame.FacingRight : faceRight;
             replacement.flipX = ParryArt.RendererFlipX(FacingRight, parent.x < 0f);
+            UpdateAnchor(parent, wallSide);
 
             MatchNativeSorting();
 

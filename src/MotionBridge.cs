@@ -22,8 +22,11 @@ namespace CupheadHallownest
             return !s.transitioning && !s.dead && !s.hazardDeath && !s.hazardRespawning && !s.inAcid &&
                    !s.swimming && !s.recoiling && !s.recoilFrozen && !s.recoilingLeft && !s.recoilingRight &&
                    !s.casting && !s.focusing && !s.superDashing && !s.backDashing && !s.bouncing && !s.shroomBouncing &&
-                   !s.wallSliding && !s.wallJumping && (WallLocked == null || !WallLocked(h));
+                   !s.wallSliding && !WallJumpLocked(h);
         }
+
+        internal static bool WallJumpLocked(HeroController hero) =>
+            hero.cState.wallJumping || (WallLocked != null && WallLocked(hero));
 
         internal static float Scale => ModEntry.Instance.MotionScale;
         internal static bool IsDownDash(HeroController hero) => DashingDown(hero);
@@ -170,6 +173,27 @@ namespace CupheadHallownest
         }
     }
 
+    [HarmonyPatch(typeof(HeroController), "DoWallJump")]
+    internal static class NativeWallJumpStartPatch
+    {
+        private static void Postfix(HeroController __instance)
+        {
+            if (!ModEntry.Applies(__instance)) return;
+            var mod = ModEntry.Instance;
+            mod.Host.BeginNativeWallAscent();
+            mod.Parry?.InterruptByAction();
+        }
+    }
+
+    [HarmonyPatch(typeof(HeroController), "CancelJump")]
+    internal static class NativeWallJumpEndPatch
+    {
+        private static void Postfix(HeroController __instance)
+        {
+            if (ModEntry.Applies(__instance)) ModEntry.Instance.Host.EndNativeWallAscent();
+        }
+    }
+
     [HarmonyPatch(typeof(HeroController), "Jump")]
     internal static class SourceJumpPatch
     {
@@ -179,7 +203,7 @@ namespace CupheadHallownest
         private static void Prefix(HeroController __instance, out Saved __state)
         {
             __state = default;
-            if (!MotionBridge.Eligible(__instance)) return;
+            if (!MotionBridge.Eligible(__instance) || ModEntry.Instance.Host.NativeWallAscent) return;
 
             __state = new Saved { Active = true, Speed = __instance.JUMP_SPEED, Steps = __instance.JUMP_STEPS };
             __instance.JUMP_SPEED = CupheadMotor.JumpSpeed(MotionBridge.Scale);

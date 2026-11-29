@@ -215,7 +215,7 @@ namespace UnityEngine
         public Bounds bounds = new Bounds { extents = new Vector3(40, 64, 0) };
     }
     public enum SpritePackingRotation { None }
-    public sealed class Rigidbody2D : MonoBehaviour { public Vector2 velocity; }
+    public sealed class Rigidbody2D : MonoBehaviour { public Vector2 velocity; public float gravityScale = 1f; }
     public sealed class MissingComponentException : Exception
     {
         public MissingComponentException(string text) : base(text) { }
@@ -326,6 +326,7 @@ namespace UnityEngine
     public static class Time
     {
         public static float time, fixedTime, fixedDeltaTime, unscaledTime, deltaTime;
+        public static float timeScale = 1f;
         public static float unscaledDeltaTime => deltaTime;
         public static int frameCount;
     }
