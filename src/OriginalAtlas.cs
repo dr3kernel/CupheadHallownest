@@ -23,6 +23,9 @@ namespace CupheadHallownest
             "Peashooter", "Spread", "Chaser", "Roundabout", "Lobber", "Charge", "ChargeFull",
             "Crackshot", "Converge", "TwistUp", "RoundaboutReturn", "CrackshotHoming", "SpreadLarge", "CrackshotLaunch"
         };
+        private static readonly string[] ConvergeTracks = { "weapon_wide_bullet_a", "weapon_wide_bullet_b", "weapon_wide_bullet_c" };
+        private static readonly string[] TwistUpTracks = { "weapon_upshot_bullet_a", "weapon_upshot_bullet_b", "weapon_upshot_bullet_c" };
+        private readonly Sprite[][] peaIntros = new Sprite[6][];
         internal int Count => sprites.Count;
 
         internal OriginalAtlas(string root)
@@ -189,6 +192,13 @@ namespace CupheadHallownest
 
         private void WarmProjectiles()
         {
+            var peaA = NamedTrack("weapon_peashot_intro_a");
+            var peaB = NamedTrack("weapon_peashot_intro_b");
+            if (peaA?.Length == 3 && peaB?.Length == 3)
+            {
+                for (int i = 0; i < peaIntros.Length; i++)
+                    peaIntros[i] = new[] { peaA[i % 3], peaB[(i % 3 + i / 3) % 3] };
+            }
             foreach (string weapon in ProjectileWeapons)
             {
                 try { normalProjectiles.Add(weapon, LoadProjectile(weapon)); }
@@ -210,6 +220,8 @@ namespace CupheadHallownest
             }
             LobberBounce(true);
             LobberBounce(false);
+            foreach (string track in ConvergeTracks) NamedTrack(track);
+            foreach (string track in TwistUpTracks) NamedTrack(track);
         }
 
         private Sprite[] NamedTrack(string name)
@@ -225,9 +237,11 @@ namespace CupheadHallownest
             return frames;
         }
 
-        internal Sprite[] ProjectileIntro(string weapon, bool ex)
+        internal Sprite[] ProjectileIntro(string weapon, bool ex, int variant = 0)
         {
             if (ex && weapon == "Peashooter") return NamedTrack("weapon_peashot_EX_intro");
+            if (!ex && weapon == "Peashooter") return peaIntros[variant];
+            if (ex && weapon == "Spread") return NamedTrack("spread_ex_intro");
             if (ex && weapon == "Roundabout") return NamedTrack("weapon_roundabout_EX_intro");
             if (!ex && weapon == "ChargeFull") return NamedTrack("weapon_charge_large_intro");
             if (!ex && weapon == "CrackshotHoming") return NamedTrack("crack_comet_a_intro");
@@ -245,8 +259,16 @@ namespace CupheadHallownest
 
         internal Sprite[] LobberBounce(bool first) => NamedTrack(first ? "weapon_lobber_bounceA" : "weapon_lobber_bounceB");
 
-        internal Sprite[] Projectile(string weapon, bool isEX) =>
-            (isEX ? exProjectiles : normalProjectiles).TryGetValue(weapon, out var result) ? result : null;
+        internal Sprite[] Projectile(string weapon, bool isEX, int variant = 0)
+        {
+            if (!isEX && variant != 0)
+            {
+                Sprite[] alternate = weapon == "Converge" ? NamedTrack(ConvergeTracks[variant]) :
+                    weapon == "TwistUp" ? NamedTrack(TwistUpTracks[variant]) : null;
+                if (alternate != null) return alternate;
+            }
+            return (isEX ? exProjectiles : normalProjectiles).TryGetValue(weapon, out var result) ? result : null;
+        }
 
         private Sprite[] LoadProjectile(string weapon)
         {
@@ -266,7 +288,13 @@ namespace CupheadHallownest
                 case "RoundaboutReturn": return Sequence("roundabout_loopB");
                 case "RoundaboutEX": return NamedTrack("weapon_roundabout_EX_loop");
 
-                case "Lobber": return Sequence("weapon_lobber_loop");
+                case "Lobber":
+                    var raw = Sequence("weapon_lobber_loop");
+                    if (raw.Length != 11) return raw;
+                    // anim_bouncer_basic_a uses a short cycle with a reversed second half.
+                    var loop = new[] { raw[0], raw[1], raw[2], raw[3], raw[4], raw[3], raw[2], raw[1] };
+                    MeasureSequence(loop);
+                    return loop;
                 case "LobberEX": return NamedTrack("weapon_lobber_EX_loop");
 
                 case "Charge": return NamedTrack("weapon_charge_loop");

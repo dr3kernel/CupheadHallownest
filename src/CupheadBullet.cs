@@ -94,7 +94,7 @@ namespace CupheadHallownest
         internal static CupheadBullet SpawnPooled(ModEntry mod, HeroController owner, Vector3 pos, Vector2 direction,
             int damage, float speed, float range, bool homing, string weaponName, bool isEX,
             float optionA, float optionB, Collider2D muzzleObstruction, bool deferOrbit, int originalMilliDamage = 0,
-            bool? aimFacingRight = null)
+            bool? aimFacingRight = null, int artVariant = 0)
         {
             var pool = mod.Pool;
             var bullet = pool?.Spawn();
@@ -104,7 +104,7 @@ namespace CupheadHallownest
             try
             {
                 bullet.Init(projectileId, mod, owner, pos, direction, damage, speed, range, homing, weaponName, isEX, optionA, optionB,
-                    muzzleObstruction, deferOrbit, originalMilliDamage, aimFacingRight);
+                    muzzleObstruction, deferOrbit, originalMilliDamage, aimFacingRight, artVariant);
                 return bullet.IsCurrent(projectileId) ? bullet : null;
             }
             catch
@@ -124,7 +124,7 @@ namespace CupheadHallownest
 
         private void Init(int projectileId, ModEntry modRef, HeroController ownerRef, Vector3 pos, Vector2 dir,
                           int dmg, float spd, float rng, bool home, string wName, bool ex, float optA, float optB,
-                          Collider2D obstruction, bool deferOrbit, int originalMilliDamage, bool? aimFacingRight)
+                          Collider2D obstruction, bool deferOrbit, int originalMilliDamage, bool? aimFacingRight, int artVariant)
         {
             contact.ProjectileId = projectileId;
             contact.ProjectileWeapon = wName;
@@ -185,7 +185,7 @@ namespace CupheadHallownest
                 transform.rotation = Quaternion.identity;
                 if (renderer != null) renderer.flipX = dir.x < 0f;
             }
-            SetAnimation(wName == "Spread" && !ex && optionA == 2f ? "SpreadLarge" : wName);
+            SetAnimation(wName == "Spread" && !ex && optionA == 2f ? "SpreadLarge" : wName, artVariant);
             nextTrail = Time.time;
             if (!IsCurrent(projectileId)) return;
             if (renderer != null)
@@ -414,11 +414,12 @@ namespace CupheadHallownest
         private void Animate()
         {
             if (frames == null || renderer == null) return;
-            int index = Mathf.Max(0, (int)((Time.time - animationStart) * 24f));
+            int index = Mathf.Max(0, (int)((Time.time - animationStart) * animationRate));
             int introLength = introFrames?.Length ?? 0;
+            int flightIndex = index - introLength;
             Sprite frame = index < introLength ? introFrames[index] :
-                frames[isEX && weaponName == "ChargeFull" ? Mathf.Min(index, frames.Length - 1) :
-                    (index - introLength) % frames.Length];
+                isEX && weaponName == "Converge" ? (flightIndex < frames.Length ? frames[flightIndex] : null) :
+                frames[isEX && weaponName == "ChargeFull" ? Mathf.Min(flightIndex, frames.Length - 1) : flightIndex % frames.Length];
             SetFrame(frame);
         }
 
@@ -788,14 +789,14 @@ namespace CupheadHallownest
             finally { Overlaps.Return(colliders); }
         }
 
-        private float animationStart;
+        private float animationStart, animationRate;
 
-        private void SetAnimation(string key)
+        private void SetAnimation(string key, int variant = 0)
         {
             int projectileId = ProjectileId;
-            var animation = mod.Atlas.Projectile(key, isEX && key != "CrackshotHoming");
+            var animation = mod.Atlas.Projectile(key, isEX && key != "CrackshotHoming", variant);
             if (!IsCurrent(projectileId)) return;
-            introFrames = mod.Atlas.ProjectileIntro(key, isEX);
+            introFrames = mod.Atlas.ProjectileIntro(key, isEX, variant);
             trailFrames = mod.Atlas.ProjectileTrail(key, isEX);
             if (animation == null || animation.Length == 0)
             {
@@ -808,6 +809,7 @@ namespace CupheadHallownest
             }
             frames = animation;
             animationStart = Time.time;
+            animationRate = !isEX && key == "Crackshot" ? 30f : 24f;
             if (renderer == null) return;
             SetFrame(introFrames != null ? introFrames[0] : frames[0]);
         }

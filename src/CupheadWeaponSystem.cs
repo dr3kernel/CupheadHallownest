@@ -27,6 +27,7 @@ namespace CupheadHallownest
         private bool charging, chargeRelease;
         private float chargeStarted, chargeDuration;
         private int roundaboutIndex;
+        private int peaArtCycle, convergeArtCycle, twistUpArtCycle;
         private float convergeAngle = WeaponProfiles.ConvergeFanDegrees;
         private float lastConvergeTime;
         private bool convergeLocked;
@@ -52,6 +53,7 @@ namespace CupheadHallownest
             Suspend();
             nextShot = 0f;
             roundaboutIndex = 0;
+            peaArtCycle = convergeArtCycle = twistUpArtCycle = 0;
             ResetConverge();
         }
 
@@ -149,10 +151,13 @@ namespace CupheadHallownest
 
             chargeRelease = false;
             if (weapon == Weapon.Roundabout) roundaboutIndex++;
+            if (weapon == Weapon.Peashooter) peaArtCycle = (peaArtCycle + 1) % 6;
+            if (weapon == Weapon.Converge) convergeArtCycle = (convergeArtCycle + 1) % 3;
+            if (weapon == Weapon.TwistUp) twistUpArtCycle = (twistUpArtCycle + 1) % 3;
             string name = WeaponNames[(int)weapon];
             lastShot = Time.time;
             nextShot = WeaponProfiles.NextShot(lastShot, nextShot, CurrentCadence, Time.deltaTime, continuous);
-            ShowMuzzle(name, origin, aim.Direction, false);
+            ShowMuzzle(fullCharge ? "ChargeFull" : name, origin, aim.Direction, false);
             if (weapon == Weapon.Charge) CupheadAudioSystem.ReleaseCharge(fullCharge);
             else if (weapon == Weapon.Peashooter || weapon == Weapon.Spread || weapon == Weapon.Chaser || weapon == Weapon.TwistUp)
                 CupheadAudioSystem.StartFiringLoop(name);
@@ -270,6 +275,13 @@ namespace CupheadHallownest
                                ShotProfile shot, bool ex, bool fullCharge, int lane)
         {
             Vector2 aim = shotAim.Direction;
+            int artVariant = 0;
+            if (!ex)
+            {
+                if (weapon == Weapon.Peashooter) artVariant = peaArtCycle;
+                else if (weapon == Weapon.Converge) artVariant = (convergeArtCycle + lane + 1) % 3;
+                else if (weapon == Weapon.TwistUp) artVariant = (twistUpArtCycle + lane + 1) % 3;
+            }
             float scale = mod.MotionScale;
             float speed = shot.SpeedPixels * scale;
             float range = shot.Range(scale);
@@ -343,7 +355,7 @@ namespace CupheadHallownest
             var bullet = CupheadBullet.SpawnPooled(mod, hero, origin, aim, damage, speed, range, homing, art,
                 ex, optionA, optionB, wall, deferOrbit: ex && weapon == Weapon.Chaser,
                 originalMilliDamage: mod.DamageProfile.Value == WeaponDamageProfile.OriginalCuphead
-                    ? WeaponProfiles.ToMilliDamage(shot.OriginalDamage) : 0, aimFacingRight: shotAim.FacingRight);
+                    ? WeaponProfiles.ToMilliDamage(shot.OriginalDamage) : 0, aimFacingRight: shotAim.FacingRight, artVariant: artVariant);
             if (bullet == null) return false;
             volley[volleyCount++] = (bullet, bullet.ProjectileId);
             return true;

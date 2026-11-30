@@ -346,17 +346,19 @@ namespace CupheadHallownest
         internal Sprite TryExact(string name) => null;
         private static readonly Sprite[] Frames = { new Sprite() };
         internal Sprite[] ProjectileFrames = { new Sprite { pixelsPerUnit = 2f } };
+        internal readonly List<int> ArtVariants = new List<int>();
         internal bool HasWeapon(string name) => true;
         internal Sprite[] MuzzleFlash(string name) => Frames;
         internal Action OnProjectile { get; set; }
-        internal Sprite[] Projectile(string name, bool ex)
+        internal Sprite[] Projectile(string name, bool ex, int variant = 0)
         {
+            ArtVariants.Add(variant);
             OnProjectile?.Invoke();
             return ProjectileFrames;
         }
         internal Sprite[] ImpactEffect(string name, bool ex = false) => Frames;
         internal Sprite[] IntroFrames { get; set; }
-        internal Sprite[] ProjectileIntro(string name, bool ex) => IntroFrames;
+        internal Sprite[] ProjectileIntro(string name, bool ex, int variant = 0) => IntroFrames;
         internal Sprite[] ProjectileTrail(string name, bool ex) => null;
         internal Sprite[] LobberBounce(bool first) => null;
         internal float ScaleSequenceWidth(Sprite[] frames, float width) => width;

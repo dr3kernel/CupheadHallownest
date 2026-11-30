@@ -162,6 +162,7 @@ namespace CupheadHallownest
             Run("grounded consecutive shots actively cycle finger firing animation and restart recoil frames on cadence", GroundedConsecutiveShootingFingerCycle);
             Run("landing from high fall immediately breaks sphere into hard land without delay", LandingFromHighFallBreaksSphereImmediately);
             Run("all nine weapons and EX compensate runtime PPU without changing their authored scale", AllWeaponsProjectilesRenderAtAuthenticPixelScale);
+            Run("serialized projectile playback preserves Crackshot FPS, Converge EX ending and volley art variants", AuthoredProjectilePlayback);
             Run("spawn intro waits for scene and bench control and plays once", SaveLoadIntroWaitsForNativeControl);
             Run("bench poses follow native frames and movement resumes on native release", BenchExitIdle);
             Run("movement, jump, dash and real emission cancel the spawn intro", SpawnIntroInterruptions);
@@ -3330,6 +3331,39 @@ namespace CupheadHallownest
             m.Hero.GetComponent<Rigidbody2D>().velocity = Vector2.zero;
             m.Visual.Tick();
             Check(StateIs(m, "idle"), "normal ground contact must immediately transition to idle, no residual sphere");
+        }
+
+        private static void AuthoredProjectilePlayback()
+        {
+            var late = typeof(CupheadBullet).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic);
+            var crackshot = Fixture("Crackshot");
+            var frames = new[] { new Sprite { name = "first" }, new Sprite { name = "second" } };
+            crackshot.Atlas.ProjectileFrames = frames;
+            crackshot.Weapons.TryShoot(crackshot.Hero);
+            var bullet = crackshot.Pool.Active.Single();
+            var renderer = bullet.transform.Find("Visual").GetComponent<SpriteRenderer>();
+            Time.time = .035f;
+            late.Invoke(bullet, null);
+            Check(renderer.sprite == frames[1], "basic Crackshot advances at 30 FPS");
+
+            var converge = Fixture("Converge");
+            converge.Atlas.ProjectileFrames = frames;
+            converge.Weapons.TriggerEXShot(converge.Hero);
+            bullet = converge.Pool.Active.Single();
+            renderer = bullet.transform.Find("Visual").GetComponent<SpriteRenderer>();
+            Time.time = .09f;
+            late.Invoke(bullet, null);
+            Check(renderer.sprite == null && converge.Pool.ActiveCount == 1, "Converge EX ends its art without despawning its hitbox");
+
+            foreach (string weapon in new[] { "Converge", "TwistUp" })
+            {
+                var mod = Fixture(weapon);
+                mod.Weapons.TryShoot(mod.Hero);
+                Time.time = 1f;
+                mod.Weapons.TryShoot(mod.Hero);
+                Check(mod.Atlas.ArtVariants.SequenceEqual(new[] { 1, 2, 0, 2, 0, 1 }),
+                    weapon + " uses the three original variants across consecutive volleys");
+            }
         }
 
         private static void AllWeaponsProjectilesRenderAtAuthenticPixelScale()
