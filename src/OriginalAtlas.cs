@@ -25,7 +25,10 @@ namespace CupheadHallownest
         };
         private static readonly string[] ConvergeTracks = { "weapon_wide_bullet_a", "weapon_wide_bullet_b", "weapon_wide_bullet_c" };
         private static readonly string[] TwistUpTracks = { "weapon_upshot_bullet_a", "weapon_upshot_bullet_b", "weapon_upshot_bullet_c" };
+        private static readonly string[] LobberTrails = { "weapon_lobber_EX_trailA", "weapon_lobber_EX_trailB", "weapon_lobber_EX_trailC" };
+        private static readonly string[] ExDustTracks = { "weapon_ex_dust_a", "weapon_ex_dust_b", "weapon_ex_dust_c" };
         private readonly Sprite[][] peaIntros = new Sprite[6][];
+        private Sprite[] peaExDeath;
         internal int Count => sprites.Count;
 
         internal OriginalAtlas(string root)
@@ -199,6 +202,15 @@ namespace CupheadHallownest
                 for (int i = 0; i < peaIntros.Length; i++)
                     peaIntros[i] = new[] { peaA[i % 3], peaB[(i % 3 + i / 3) % 3] };
             }
+            // The original stops on frame 9 and switches capitalization halfway through the clip.
+            var peaDeath = new Sprite[9];
+            for (int i = 0; i < peaDeath.Length; i++)
+                peaDeath[i] = TryExact(ParryArt.FrameName(i < 5 ? "weapon_peashot_ex_death_" : "weapon_peashot_EX_death_", i));
+            if (peaDeath.All(frame => frame != null))
+            {
+                MeasureSequence(peaDeath);
+                peaExDeath = peaDeath;
+            }
             foreach (string weapon in ProjectileWeapons)
             {
                 try { normalProjectiles.Add(weapon, LoadProjectile(weapon)); }
@@ -222,6 +234,13 @@ namespace CupheadHallownest
             LobberBounce(false);
             foreach (string track in ConvergeTracks) NamedTrack(track);
             foreach (string track in TwistUpTracks) NamedTrack(track);
+            foreach (string track in LobberTrails) NamedTrack(track);
+            foreach (string track in ExDustTracks) NamedTrack(track);
+            CrackshotSplitEffect();
+            SharedExContactEffect();
+            CycloneContactEffect();
+            SpreadContactEffect(false);
+            SpreadContactEffect(true);
         }
 
         private Sprite[] NamedTrack(string name)
@@ -249,15 +268,21 @@ namespace CupheadHallownest
             return null;
         }
 
-        internal Sprite[] ProjectileTrail(string weapon, bool ex)
+        internal Sprite[] ProjectileTrail(string weapon, bool ex, int variant = 0)
         {
             if (weapon == "Chaser") return NamedTrack(ex ? "weapon_homing_ex_trail" : "homing_weapon_trail");
-            if (weapon == "Lobber" && ex) return NamedTrack("weapon_lobber_EX_trailA");
+            if (weapon == "Lobber" && ex) return NamedTrack(LobberTrails[variant]);
+            if (weapon == "Spread" && ex) return NamedTrack("spread_ex_smoke_trail");
             if (weapon == "CrackshotLaunch" && ex) return NamedTrack("crackshot_ex_parry_vfx");
             return null;
         }
 
         internal Sprite[] LobberBounce(bool first) => NamedTrack(first ? "weapon_lobber_bounceA" : "weapon_lobber_bounceB");
+        internal Sprite[] WeaponExDust(int variant) => NamedTrack(ExDustTracks[variant]);
+        internal Sprite[] CrackshotSplitEffect() => NamedTrack("crack_bullet_VFX_a");
+        internal Sprite[] SharedExContactEffect() => NamedTrack("shmup_ex_bullet_spark");
+        internal Sprite[] CycloneContactEffect() => NamedTrack("weapon_upshot_EX_hit_spark");
+        internal Sprite[] SpreadContactEffect(bool large) => NamedTrack(large ? "spread_large_hit" : "spread_small_hit");
 
         internal Sprite[] Projectile(string weapon, bool isEX, int variant = 0)
         {
@@ -328,7 +353,7 @@ namespace CupheadHallownest
                 case "Charge":
                     return TrySequence("weapon_charge_spark");
                 case "ChargeFull": return NamedTrack("weapon_charge_large_fx");
-                case "Crackshot": return TrySequence("crack_bullet_VFX_a");
+                case "Crackshot": return NamedTrack("weapon_crackshot_spark");
                 case "Converge": return TrySequence("weapon_wide_spark");
                 case "TwistUp": return TrySequence("weapon_upshot_spark");
                 default: return null;
@@ -341,7 +366,7 @@ namespace CupheadHallownest
             {
                 switch (weapon)
                 {
-                    case "Peashooter": return NamedTrack("weapon_peashot_EX_death");
+                    case "Peashooter": return peaExDeath;
                     case "Spread": return TrySequence("spread_ex_death");
                     case "Chaser": return TrySequence("weapon_homing_ex_death");
                     case "Roundabout": return TrySequence("weapon_roundabout_EX_death");

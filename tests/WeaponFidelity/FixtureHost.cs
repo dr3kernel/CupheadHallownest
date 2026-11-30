@@ -359,8 +359,14 @@ namespace CupheadHallownest
         internal Sprite[] ImpactEffect(string name, bool ex = false) => Frames;
         internal Sprite[] IntroFrames { get; set; }
         internal Sprite[] ProjectileIntro(string name, bool ex, int variant = 0) => IntroFrames;
-        internal Sprite[] ProjectileTrail(string name, bool ex) => null;
+        internal Sprite[][] TrailVariants { get; set; }
+        internal Sprite[] ProjectileTrail(string name, bool ex, int variant = 0) => TrailVariants?[variant];
         internal Sprite[] LobberBounce(bool first) => null;
+        internal Sprite[] WeaponExDust(int variant) => Frames;
+        internal Sprite[] CrackshotSplitEffect() => Frames;
+        internal Sprite[] SharedExContactEffect() => Frames;
+        internal Sprite[] CycloneContactEffect() => Frames;
+        internal Sprite[] SpreadContactEffect(bool large) => Frames;
         internal float ScaleSequenceWidth(Sprite[] frames, float width) => width;
         internal float ScaleSequence(Sprite[] frames, float extent) => extent;
     }
@@ -372,8 +378,13 @@ namespace CupheadHallownest
         internal float GhostAge { get; private set; }
         internal Vector2 BeamPoint { get; private set; }
         internal int BeamImpacts { get; private set; }
+        internal readonly List<(string Origin, Sprite[] Frames, float Fps)> Effects =
+            new List<(string Origin, Sprite[] Frames, float Fps)>();
         internal void Spawn(Vector3 point, Sprite[] frames, float angle, float extent, bool impact,
-            bool unscaled = false, string origin = "projectile") { }
+            bool unscaled = false, string origin = "projectile", float frameRate = 24f)
+        {
+            if (frames != null) Effects.Add((origin, frames, frameRate));
+        }
         internal void BeginGhost(Vector2 point, float pixelScale, bool facingRight) { GhostActive = true; GhostPoint = point; }
         internal void UpdateGhost(Vector2 point, float elapsed, float horizontal) { GhostPoint = point; GhostAge = elapsed; }
         internal void EndGhost() { GhostActive = false; }

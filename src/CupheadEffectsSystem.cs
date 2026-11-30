@@ -222,10 +222,11 @@ namespace CupheadHallownest
             if (beamRenderer != null) Object.Destroy(beamRenderer.gameObject);
         }
 
-        internal void Spawn(Vector3 point, Sprite[] frames, float angle, float extent, bool impact, bool unscaled = false, string origin = "projectile")
+        internal void Spawn(Vector3 point, Sprite[] frames, float angle, float extent, bool impact, bool unscaled = false,
+                            string origin = "projectile", float frameRate = 24f)
         {
             if (frames == null || frames.Length == 0) return;
-            pool.Spawn(point, frames, angle, atlas.ScaleSequence(frames, extent), extent, impact, unscaled, origin);
+            pool.Spawn(point, frames, angle, atlas.ScaleSequence(frames, extent), extent, impact, unscaled, origin, frameRate: frameRate);
         }
     }
 }

@@ -163,6 +163,7 @@ namespace CupheadHallownest
             Run("landing from high fall immediately breaks sphere into hard land without delay", LandingFromHighFallBreaksSphereImmediately);
             Run("all nine weapons and EX compensate runtime PPU without changing their authored scale", AllWeaponsProjectilesRenderAtAuthenticPixelScale);
             Run("serialized projectile playback preserves Crackshot FPS, Converge EX ending and volley art variants", AuthoredProjectilePlayback);
+            Run("authored muzzle rates, EX dust and Lobber trail variants use the registered effect tracks", WeaponEffectPlayback);
             Run("spawn intro waits for scene and bench control and plays once", SaveLoadIntroWaitsForNativeControl);
             Run("bench poses follow native frames and movement resumes on native release", BenchExitIdle);
             Run("movement, jump, dash and real emission cancel the spawn intro", SpawnIntroInterruptions);
@@ -1127,6 +1128,8 @@ namespace CupheadHallownest
             for (int i = 0; i < 20; i++) Step(m, .02f);
             Check(FixtureCombat.Hits.Select(h => h.Damage).SequenceEqual(new[] { 8, 8, 9 }) && m.Pool.ActiveCount == 0,
                 "three spaced pulses and global 25 cap");
+            Check(m.Effects.Effects.Count(effect => effect.Origin == "weapon-ex-contact") == 3,
+                "one Peashooter EX spark per accepted pulse");
             m.Pool.DespawnAll();
             m.Weapons.TriggerEXShot(m.Hero);
             Step(m, .02f);
@@ -1232,6 +1235,8 @@ namespace CupheadHallownest
             m.Weapons.TriggerEXShot(m.Hero);
             for (int i = 0; i < 78; i++) Step(m, .02f);
             Check(FixtureCombat.Hits.Select(h => h.Damage).SequenceEqual(new[] { 8, 8, 8, 8, 5 }), "capped spaced hits");
+            Check(m.Effects.Effects.Count(effect => effect.Origin == "cyclone-contact") == 5,
+                "one authored contact spark per accepted pulse across duplicate colliders");
         }
 
         private static void Beam()
@@ -3364,6 +3369,29 @@ namespace CupheadHallownest
                 Check(mod.Atlas.ArtVariants.SequenceEqual(new[] { 1, 2, 0, 2, 0, 1 }),
                     weapon + " uses the three original variants across consecutive volleys");
             }
+        }
+
+        private static void WeaponEffectPlayback()
+        {
+            var pea = Fixture();
+            pea.Weapons.TryShoot(pea.Hero);
+            Check(pea.Effects.Effects.Single().Fps == 20f, "basic Peashooter flash uses the authored sample rate");
+            pea.Weapons.TriggerEXShot(pea.Hero);
+            Check(pea.Effects.Effects.Last().Origin == "weapon-ex-dust", "EX emits the original dust track");
+
+            var lobber = Fixture("Lobber");
+            var variants = new[] { new[] { new Sprite() }, new[] { new Sprite() }, new[] { new Sprite() } };
+            lobber.Atlas.TrailVariants = variants;
+            lobber.Weapons.TriggerEXShot(lobber.Hero);
+            var bullet = lobber.Pool.Active.Single();
+            var late = typeof(CupheadBullet).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic);
+            for (int i = 0; i < variants.Length; i++)
+            {
+                Time.time = i * .09f;
+                late.Invoke(bullet, null);
+            }
+            Check(lobber.Effects.Effects.Where(effect => effect.Origin == "projectile-trail")
+                .Select(effect => effect.Frames).SequenceEqual(variants), "Lobber EX uses all three recovered trail clips");
         }
 
         private static void AllWeaponsProjectilesRenderAtAuthenticPixelScale()

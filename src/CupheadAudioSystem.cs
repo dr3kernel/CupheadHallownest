@@ -24,6 +24,8 @@ namespace CupheadHallownest
         private AudioSource[] sfxSources;
         private AudioSource firingLoopSource;
         private readonly AudioSource turretLoopSource;
+        private readonly AudioSource lobberExplosionSource;
+        private int weaponCueIndex;
         private int turretLoopOwner;
         private readonly AudioSource[] superSources = new AudioSource[3];
         private int sourceIndex = 0;
@@ -61,6 +63,11 @@ namespace CupheadHallownest
             turretLoopSource.loop = true;
             turretLoopSource.spatialBlend = 0f;
             turretLoopSource.volume = .3f;
+            lobberExplosionSource = audioHost.AddComponent<AudioSource>();
+            lobberExplosionSource.playOnAwake = false;
+            lobberExplosionSource.spatialBlend = 0f;
+            lobberExplosionSource.volume = .85f;
+            lobberExplosionSource.pitch = 1.15f;
 
             for (int i = 0; i < superSources.Length; i++)
             {
@@ -264,7 +271,7 @@ namespace CupheadHallownest
                     PlayVariation("sfx_player_weapon_peashoot_ex_fire");
                     break;
                 case "Spread":
-                    if (!TryPlayVariation("sfx_player_weapon_spread")) PlayVariation("sfx_player_weapon_exploder_fire");
+                    instance.PlaySerializedWeaponCue("sfx_player_weapon_exploder_fire", .5f);
                     break;
                 case "Chaser":
                     Play("sfx_player_weapon_homing_fire_start_001");
@@ -312,11 +319,11 @@ namespace CupheadHallownest
             if (instance == null) return;
             if (isEX)
             {
-                if (weapon == "Peashooter") PlayVariation("sfx_player_weapon_peashoot_ex_impact");
-                if (weapon == "Lobber") PlayVariation("sfx_player_weapon_bouncer_ex_explosion");
+                if (weapon == "Peashooter" || weapon == "Chaser" || weapon == "Roundabout" || weapon == "TwistUp")
+                    instance.PlaySerializedWeaponCue("sfx_player_weapon_peashoot_ex_impact", .6f);
+                if (weapon == "Lobber")
+                    instance.PlaySerializedWeaponCue("sfx_player_plane_shmup_bomb_explode", .25f, instance.lobberExplosionSource);
                 if (weapon == "CrackshotLaunch") Play("sfx_player_weapon_crackshot_turret_parryexplode");
-                if (weapon == "Chaser" || weapon == "Roundabout" || weapon == "TwistUp")
-                    PlayVariation("sfx_player_ex_impact_hit");
                 return;
             }
 
@@ -340,6 +347,22 @@ namespace CupheadHallownest
                     PlayVariation("sfx_player_weapon_charge_full_impact");
                     break;
             }
+        }
+
+        private void PlaySerializedWeaponCue(string group, float gain, AudioSource source = null)
+        {
+            if (GameManager.instance != null && GameManager.instance.isPaused) return;
+            if (!variationGroups.TryGetValue(group, out var clips) || clips.Count == 0) return;
+            var clip = clips[(int)((uint)weaponCueIndex++ % (uint)clips.Count)];
+            if (source == null)
+            {
+                source = sfxSources[sourceIndex];
+                sourceIndex = (sourceIndex + 1) % PoolSize;
+            }
+            source.PlayOneShot(clip, gain);
+#if ATHENA_VERIFICATION
+            AthenaProbe.ObserveOriginAudio("one-shot", clip, source.pitch);
+#endif
         }
 
         // ==========================================

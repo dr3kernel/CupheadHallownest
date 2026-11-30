@@ -28,6 +28,7 @@ namespace CupheadHallownest
         private float chargeStarted, chargeDuration;
         private int roundaboutIndex;
         private int peaArtCycle, convergeArtCycle, twistUpArtCycle;
+        private int exDustCycle;
         private float convergeAngle = WeaponProfiles.ConvergeFanDegrees;
         private float lastConvergeTime;
         private bool convergeLocked;
@@ -54,6 +55,7 @@ namespace CupheadHallownest
             nextShot = 0f;
             roundaboutIndex = 0;
             peaArtCycle = convergeArtCycle = twistUpArtCycle = 0;
+            exDustCycle = 0;
             ResetConverge();
         }
 
@@ -157,7 +159,7 @@ namespace CupheadHallownest
             string name = WeaponNames[(int)weapon];
             lastShot = Time.time;
             nextShot = WeaponProfiles.NextShot(lastShot, nextShot, CurrentCadence, Time.deltaTime, continuous);
-            ShowMuzzle(fullCharge ? "ChargeFull" : name, origin, aim.Direction, false);
+            ShowMuzzle(fullCharge ? "ChargeFull" : name, origin, aim.Direction);
             if (weapon == Weapon.Charge) CupheadAudioSystem.ReleaseCharge(fullCharge);
             else if (weapon == Weapon.Peashooter || weapon == Weapon.Spread || weapon == Weapon.Chaser || weapon == Weapon.TwistUp)
                 CupheadAudioSystem.StartFiringLoop(name);
@@ -195,6 +197,7 @@ namespace CupheadHallownest
             bool centered = weapon == Weapon.Spread || weapon == Weapon.Chaser || weapon == Weapon.Charge;
             Collider2D wall = null;
             Vector3 origin = centered ? collider.bounds.center : CupheadCombatSystem.ClipMuzzle(collider.bounds.center, muzzle, out wall);
+            Vector3 dustOrigin = centered ? muzzle : origin;
             if (weapon == Weapon.Charge)
             {
                 float offset = WeaponProfiles.ChargeExOffsetPixels * mod.MotionScale;
@@ -216,7 +219,10 @@ namespace CupheadHallownest
             mod.Parry?.InterruptByAction();
             lastShot = Time.time;
             string name = WeaponNames[(int)weapon];
-            if (!centered) ShowMuzzle(name, origin, dir, true);
+            float angle = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
+            mod.Effects.Spawn(dustOrigin - (Vector3)(dir * (15f * mod.VisualScale)), mod.Atlas.WeaponExDust(exDustCycle),
+                angle, ScaleSystem.MuzzleFlashEXWorldSize, false, origin: "weapon-ex-dust");
+            exDustCycle = (exDustCycle + 1) % 3;
             CupheadAudioSystem.PlayEX(name);
             if (mod.EnableDiagnostics.Value) mod.Log("CH_EX_TRIGGERED weapon=" + name + " cardsRemaining=" + mod.Super.Cards);
         }
@@ -378,11 +384,13 @@ namespace CupheadHallownest
         private static Vector2 Rotate(Vector2 dir, float angle) =>
             (Vector2)(Quaternion.Euler(0f, 0f, angle) * (Vector3)dir);
 
-        private void ShowMuzzle(string shotWeapon, Vector3 point, Vector2 dir, bool ex)
+        private void ShowMuzzle(string shotWeapon, Vector3 point, Vector2 dir)
         {
-            float extent = ex ? ScaleSystem.MuzzleFlashEXWorldSize : ScaleSystem.MuzzleFlashWorldSize;
             float angle = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
-            mod.Effects.Spawn(point, mod.Atlas.MuzzleFlash(shotWeapon), angle, extent, false);
+            float frameRate = shotWeapon == "Peashooter" || shotWeapon == "Spread" || shotWeapon == "Roundabout" ||
+                shotWeapon == "Lobber" || shotWeapon == "Charge" ? 20f : 24f;
+            mod.Effects.Spawn(point, mod.Atlas.MuzzleFlash(shotWeapon), angle, ScaleSystem.MuzzleFlashWorldSize,
+                false, frameRate: frameRate);
         }
 
         internal void HandleAttackInput(HeroController h, bool isHeld, Aim? inputAim = null)

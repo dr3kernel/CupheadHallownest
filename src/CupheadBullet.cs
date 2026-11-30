@@ -61,8 +61,13 @@ namespace CupheadHallownest
         private bool TurretAnchored => isEX && weaponName == "Crackshot" && altered && !homing;
         private SpriteRenderer renderer;
         private SpriteRenderer nearTrail, farTrail;
-        private readonly Vector3[] trailPositions = new Vector3[6];
-        private int trailIndex;
+        private struct TrailSample
+        {
+            internal Vector3 Position;
+            internal Quaternion Rotation;
+        }
+        private readonly TrailSample[] trailHistory = new TrailSample[6];
+        private int trailIndex, trailSamplesSeen, trailVariant;
         private Sprite[] frames;
         private float born;
         private Vector2 velocityVector, initialDirection;
@@ -169,8 +174,7 @@ namespace CupheadHallownest
             ResetPresentation(pos);
             if (UsesDelayedTrails)
             {
-                trailIndex = 0;
-                for (int i = 0; i < trailPositions.Length; i++) trailPositions[i] = pos;
+                trailIndex = trailSamplesSeen = 0;
             }
             PointArt(dir);
 
@@ -187,6 +191,7 @@ namespace CupheadHallownest
             }
             SetAnimation(wName == "Spread" && !ex && optionA == 2f ? "SpreadLarge" : wName, artVariant);
             nextTrail = Time.time;
+            trailVariant = 0;
             if (!IsCurrent(projectileId)) return;
             if (renderer != null)
             {
@@ -228,11 +233,12 @@ namespace CupheadHallownest
                 lastFixedTime = Time.fixedTime;
                 if (UsesDelayedTrails && Time.fixedTime >= projectileFreezeUntil)
                 {
-                    trailIndex = (trailIndex + 1) % trailPositions.Length;
-                    trailPositions[trailIndex] = transform.position;
+                    trailIndex = (trailIndex + 1) % trailHistory.Length;
+                    trailHistory[trailIndex] = new TrailSample { Position = transform.position, Rotation = transform.rotation };
+                    trailSamplesSeen = Mathf.Min(trailSamplesSeen + 1, trailHistory.Length);
                 }
                 float age = Time.time - born;
-                if (UsesCycloneShape && age >= 4f) { End(effect: false); return; }
+                if (UsesCycloneShape && age >= 4f) { End(impactSound: false); return; }
                 if (RoundaboutEx && altered && TryCatchRebound()) return;
                 float dt = Mathf.Min(Time.fixedDeltaTime, Time.fixedTime - projectileFreezeUntil);
                 if (dt <= .000001f) return;
@@ -382,7 +388,9 @@ namespace CupheadHallownest
             if (trailFrames != null && renderer.enabled && Time.time >= nextTrail)
             {
                 nextTrail = Time.time + 2f / 24f;
-                mod.Effects.Spawn(renderer.transform.position, trailFrames, transform.rotation.eulerAngles.z,
+                Sprite[] sequence = LobberEx ? mod.Atlas.ProjectileTrail(weaponName, true, trailVariant) : trailFrames;
+                if (LobberEx) trailVariant = (trailVariant + 1) % 3;
+                mod.Effects.Spawn(renderer.transform.position, sequence, transform.rotation.eulerAngles.z,
                     ScaleSystem.ImpactSparkWorldSize, false, origin: "projectile-trail");
             }
         }
@@ -392,9 +400,11 @@ namespace CupheadHallownest
         private void UpdateDelayedTrail(SpriteRenderer trail, int steps, float opacity)
         {
             if (trail == null) return;
-            trail.enabled = renderer.enabled && renderer.sprite != null && opacity > 0f;
+            trail.enabled = renderer.enabled && renderer.sprite != null && opacity > 0f && trailSamplesSeen > steps;
             if (!trail.enabled) return;
-            trail.transform.position = trailPositions[(trailIndex + trailPositions.Length - steps) % trailPositions.Length];
+            var sample = trailHistory[(trailIndex + trailHistory.Length - steps) % trailHistory.Length];
+            trail.transform.position = sample.Position;
+            trail.transform.rotation = sample.Rotation;
             trail.transform.localScale = renderer.transform.localScale;
             trail.sortingLayerID = renderer.sortingLayerID;
             trail.sortingOrder = renderer.sortingOrder - steps;
@@ -843,7 +853,7 @@ namespace CupheadHallownest
             }
             else
             {
-                SpawnEffect(mod.Atlas.ImpactEffect("Crackshot"), ScaleSystem.ImpactSparkWorldSize, true);
+                SpawnEffect(mod.Atlas.CrackshotSplitEffect(), ScaleSystem.ImpactSparkWorldSize, true);
                 if (!IsCurrent(projectileId)) return;
                 weaponName = "CrackshotHoming";
                 SetContactShape();
@@ -944,7 +954,7 @@ namespace CupheadHallownest
                     if (PulseProgress(pulses, timedHits, rebound) != budget)
                     {
                         elapsed = dt * Mathf.Clamp01(hit.distance / step);
-                        FreezePulse(start + direction * hit.distance, hit.distance, pulses, timedHits, rebound);
+                        FreezePulse(start + direction * hit.distance, hit.point, hit.distance, pulses, timedHits, rebound);
                         return false;
                     }
                     if (contacted && !TurretDeploying)
@@ -952,7 +962,7 @@ namespace CupheadHallownest
                         if (--pierceCount <= 0)
                         {
                             MoveToContact(start, hit.distance);
-                            End();
+                            End(enemyImpact: true);
                             return false;
                         }
                         if (!CupheadCombatSystem.IsSolid(collider))
@@ -1017,13 +1027,13 @@ namespace CupheadHallownest
                             if (PulseProgress(pulses, timedHits, rebound) != budget)
                             {
                                 elapsed = 0f;
-                                FreezePulse(start, 0f, pulses, timedHits, rebound);
+                                FreezePulse(start, col.ClosestPoint(start), 0f, pulses, timedHits, rebound);
                                 return false;
                             }
                             if (!contacted || TurretDeploying) continue;
                             if (--pierceCount <= 0)
                             {
-                                End();
+                                End(enemyImpact: true);
                                 return false;
                             }
                             ShowImpact(transform.position);
@@ -1046,15 +1056,26 @@ namespace CupheadHallownest
         private static int PulseProgress(PeashooterExPulses pea, CycloneHits cyclone, RoundaboutExHits rebound) =>
             pea?.Remaining ?? cyclone?.Remaining ?? rebound?.Remaining ?? 0;
 
-        private void FreezePulse(Vector2 bodyPoint, float traveled,
+        private void FreezePulse(Vector2 bodyPoint, Vector2 impactPoint, float traveled,
                                  PeashooterExPulses pea, CycloneHits cyclone, RoundaboutExHits rebound)
         {
+            if (pea != null || rebound != null)
+            {
+                // Peashot's HitFxRoot sits 188 pixels ahead of the body. Roundabout uses its root.
+                var sparkPoint = pea != null ? bodyPoint + direction * (188f * projectilePixelScale) : bodyPoint;
+                mod.Effects.Spawn(new Vector3(sparkPoint.x, sparkPoint.y, transform.position.z),
+                    mod.Atlas.SharedExContactEffect(), 0f, ScaleSystem.ImpactSparkWorldSize, true, origin: "weapon-ex-contact");
+            }
             if (pea != null)
                 StopOnPulse(bodyPoint, traveled, WeaponProfiles.PeashooterExFreezeSeconds, pea.Remaining == 0);
             else if (rebound != null)
                 StopOnPulse(bodyPoint, traveled, WeaponProfiles.RoundaboutExFreezeSeconds, rebound.Remaining == 0);
             else
+            {
+                mod.Effects.Spawn(new Vector3(impactPoint.x, impactPoint.y, transform.position.z),
+                    mod.Atlas.CycloneContactEffect(), 0f, ScaleSystem.ImpactSparkWorldSize, true, origin: "cyclone-contact");
                 StopOnPulse(bodyPoint, traveled, WeaponProfiles.CycloneFreezeSeconds, cyclone != null && cyclone.Remaining == 0);
+            }
         }
 
         private bool UsesCycloneShape => isEX && weaponName == "TwistUp";
@@ -1269,17 +1290,19 @@ namespace CupheadHallownest
             mod.Effects.Spawn(transform.position, sequence, transform.rotation.eulerAngles.z, size, impact);
         }
 
-        private void ShowImpact(Vector3 point, bool playSound = true)
+        private void ShowImpact(Vector3 point, bool playSound = true, bool enemyImpact = false)
         {
             float extent = isEX ? ScaleSystem.ImpactExplosionEXWorldSize : ScaleSystem.ImpactSparkWorldSize;
             string phase = isEX && weaponName == "Crackshot" && homing ? "CrackshotLaunch" :
                 weaponName == "Spread" && !isEX && optionA == 2f ? "SpreadLarge" : weaponName;
-            Sprite[] sequence = mod.Atlas.ImpactEffect(phase, isEX && weaponName != "CrackshotHoming");
+            Sprite[] sequence = enemyImpact && !isEX && weaponName == "Spread" ?
+                mod.Atlas.SpreadContactEffect(phase == "SpreadLarge") :
+                mod.Atlas.ImpactEffect(phase, isEX && weaponName != "CrackshotHoming");
             mod.Effects.Spawn(point, sequence, transform.rotation.eulerAngles.z, extent, true);
             if (playSound) CupheadAudioSystem.PlayImpact(phase == "SpreadLarge" ? "Spread" : phase, isEX);
         }
 
-        private void End(bool effect = true, bool impactSound = true)
+        private void End(bool effect = true, bool impactSound = true, bool enemyImpact = false)
         {
             if (done) return;
             done = true;
@@ -1288,7 +1311,7 @@ namespace CupheadHallownest
 
             try
             {
-                if (effect && mod != null && mod.Atlas != null) ShowImpact(transform.position, impactSound);
+                if (effect && mod != null && mod.Atlas != null) ShowImpact(transform.position, impactSound, enemyImpact);
             }
             finally
             {
