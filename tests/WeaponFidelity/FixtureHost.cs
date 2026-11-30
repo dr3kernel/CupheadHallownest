@@ -6,7 +6,8 @@ using UnityEngine;
 namespace GlobalEnums
 {
     public enum CollisionSide { Left }
-    public enum HazardType { NON_HAZARD }
+    public enum HazardType { NON_HAZARD, SPIKES }
+    public enum AttackDirection { Normal }
     public enum HeroSounds { JUMP, WALLJUMP, DASH, TAKE_HIT }
     public enum HeroTransitionState { WAITING_TO_TRANSITION, EXITING_SCENE, WAITING_TO_ENTER_LEVEL, ENTERING_SCENE, DROPPING_DOWN, WAITING }
     public enum GatePosition { other, top }
@@ -22,9 +23,15 @@ public sealed class HealthManager : MonoBehaviour, IHitResponder
     public int Id;
     internal bool Evading { get; set; }
     internal Action OnHit { get; set; }
+    internal Action<HitInstance> OnAttempt { get; set; }
+    internal int? BlockedDirection { get; set; }
+    public bool IsBlockingByDirection(int direction, AttackTypes type) =>
+        IsInvincible && (!BlockedDirection.HasValue || BlockedDirection.Value == direction);
     public void Hit(HitInstance hit)
     {
-        if (Evading || (IsInvincible && !hit.IgnoreInvulnerable)) return;
+        OnAttempt?.Invoke(hit);
+        if (Evading || (IsBlockingByDirection(DirectionUtils.GetCardinalDirection(hit.Direction), hit.AttackType)
+            && !hit.IgnoreInvulnerable)) return;
         hp -= hit.DamageDealt;
         CupheadHallownest.FixtureCombat.Hits.Add((Id, hit.DamageDealt, hit.AttackType));
         OnHit?.Invoke();
@@ -55,6 +62,22 @@ public sealed class BreakableInfectedVine : MonoBehaviour { }
 public sealed class VinePlatformCut : MonoBehaviour { }
 public sealed class BridgeLever : MonoBehaviour { }
 public sealed class GeoRock : MonoBehaviour { }
+public sealed class EnemyDeathEffects : MonoBehaviour { }
+public sealed class NonBouncer : MonoBehaviour { public bool active; }
+public sealed class DamageHero : MonoBehaviour
+{
+    public int damageDealt, hazardType;
+    public bool resetOnEnable;
+}
+public sealed class BounceShroom : MonoBehaviour
+{
+    public bool active;
+    public void BounceLarge(bool _) { }
+}
+public static class DirectionUtils
+{
+    public static int GetCardinalDirection(float degrees) => (int)((degrees + 45f) / 90f) % 4;
+}
 
 public sealed class GameManager
 {
@@ -107,6 +130,17 @@ public sealed class HeroController : MonoBehaviour
     public float DASH_SPEED = 20f, DASH_TIME = .25f, JUMP_SPEED = 18f;
     public int JUMP_STEPS = 8, JUMP_STEPS_MIN = 3;
     public bool wallLocked, dashingDown, wallSlidingL, wallSlidingR, attackQueuing;
+    public bool jumpQueuing, doubleJumpQueuing, airDashed;
+    internal bool NativeJump { get; set; }
+    internal bool NativeWallJump { get; set; }
+    internal bool NativeDoubleJump { get; set; }
+    private bool CanWallJump() => NativeWallJump;
+    private bool CanJump() => NativeJump;
+    private bool CanDoubleJump() => NativeDoubleJump;
+    private void CancelDoubleJump() { cState.doubleJumping = false; }
+    public void CancelHeroJump() { cState.jumping = false; }
+    public void Bounce() { cState.bouncing = true; }
+    public void ResetAirMoves() { airDashed = false; }
     public float MAX_FALL_VELOCITY = 20f;
     public float dash_timer;
     public float dashCooldownTimer;
@@ -137,10 +171,10 @@ public sealed class PlayerState
     public bool equippedCharm_27, equippedCharm_29;
 }
 
-public sealed class InputHandler { public readonly Actions inputActions = new Actions(); }
+public sealed class InputHandler { public readonly HeroActions inputActions = new HeroActions(); }
 public sealed class ActionState { public bool IsPressed, WasPressed; }
 public sealed class MoveVectorAction { public Vector2 Vector; }
-public sealed class Actions
+public sealed class HeroActions
 {
     public MoveVectorAction moveVector;
     public readonly ActionState jump = new ActionState(), dash = new ActionState(), attack = new ActionState(),
@@ -191,6 +225,12 @@ namespace CupheadHallownest
         internal (string Pose, Vector3 Muzzle, Vector2 Direction) LastEmission;
         internal bool Active = true;
         internal bool EquipmentCapturesInput { get; set; }
+        internal bool EquipmentCapturesMovement { get; set; }
+        internal readonly Setting<bool> HighlightParryTargets = new Setting<bool>();
+        internal readonly Setting<float> ParryRadiusWorld = new Setting<float> { Value = 1.6f };
+        internal readonly Setting<ParryGeometryProfile> ParryGeometryMode = new Setting<ParryGeometryProfile>();
+        internal readonly Setting<ParryAuraVariant> ParryAura = new Setting<ParryAuraVariant>();
+        internal readonly List<string> ParryEvents = new List<string>();
         internal float MotionScale = ScaleSystem.StandardMotionScale;
         internal float VisualScale = ScaleSystem.BaseVisualScale;
 
@@ -207,6 +247,11 @@ namespace CupheadHallownest
         internal static bool Applies(HeroController hero) => Instance.Active && hero == Instance.Hero;
         internal void Fail(Exception e) { throw new InvalidOperationException("The controller reported a fixture failure", e); }
         internal void Log(string text) { }
+        internal void BlockCharge(HeroController hero) { }
+        internal static Vector2 Aim(HeroController hero) => Vector2.right;
+        internal void ParryLog(string detail) => ParryEvents.Add(detail);
+        internal void TraceParry(string phase, Vector2 center, Vector3 feet, float radius, float velocity,
+            ParryTargetKind kind, ParryReward reward) { }
         internal void LogSuper(string text) { }
         internal void MotionLog(string text) { }
         internal void LogVisual(string text) { }
@@ -240,11 +285,17 @@ namespace CupheadHallownest
     internal sealed class FixtureParryAdapter
     {
         internal readonly CupheadParryEngine Engine = new CupheadParryEngine();
-        internal bool IsFrozen => Engine.IsFrozen;
+        internal ParryBridge Live { get; set; }
+        internal bool IsFrozen => Live?.IsFrozen ?? Engine.IsFrozen;
         internal bool PoseActive { get; set; }
         internal bool GroundSugarActive { get; set; }
-        internal bool NativeReplayPending => Engine.NativeReplayPending;
-        internal bool TakeBufferedInput(ParryInput input) => Engine.TakeInput(input);
+        internal bool NativeReplayPending => Live?.NativeReplayPending ?? Engine.NativeReplayPending;
+        internal bool TakeBufferedInput(ParryInput input) => Live?.TakeBufferedInput(input) ?? Engine.TakeInput(input);
+        internal bool FilterJumpEdge(bool pressed) => Live.FilterJumpEdge(pressed);
+        internal void Tick() => Live.Tick();
+        internal void AdvanceHitStop() => Live.AdvanceHitStop();
+        internal void OnExternalTimeFactorWrite() => Live?.OnExternalTimeFactorWrite();
+        internal bool DispatchingParryDamage => Live?.DispatchingParryDamage == true;
         internal void InterruptByAction() { Engine.InterruptWindow(); }
         internal void CancelHitStop() { Engine.CancelRecovery(); }
     }
@@ -271,6 +322,7 @@ namespace CupheadHallownest
 
         internal readonly Sprite[] PinkParryFrames = new Clip("pink", .3333f).Frames;
         internal bool HasClip(string name) => true;
+        internal bool HasWhetstonePose => true;
         private readonly Dictionary<string, Clip> clips = new Dictionary<string, Clip>();
         internal Clip Get(string key)
         {
@@ -328,6 +380,10 @@ namespace CupheadHallownest
         internal void BeamImpact(Vector2 point) { BeamImpacts++; }
         internal void GroundDash(Vector3 feet) { }
         internal void GroundJump(Vector3 feet) { }
+        internal void CancelParryEffects(bool auraOnly = false) { }
+        internal void PreviewParryTarget(Vector3 point, CupheadAnimationSystem visual) { }
+        internal void ParryAura(CupheadAnimationSystem visual, ParryAuraVariant variant) { }
+        internal void ParrySpark(Vector3 origin, Vector3 point, bool whetstone, bool suppressSlap) { }
     }
 
     internal static class CupheadAudioSystem
@@ -355,6 +411,14 @@ namespace CupheadHallownest
     internal sealed class CupheadCharmSystem
     {
         private OriginalDamageCarry originalDamageCarry;
+        private WhetstoneUse whetstone;
+        internal const int WhetstoneDamage = 16;
+        internal bool HasPSugar { get; set; }
+        internal bool HasWhetstone { get; set; }
+        internal bool CanUseWhetstone(bool enemy) => whetstone.CanStrike(HasWhetstone, enemy);
+        internal void SpendWhetstoneOnParry() => whetstone.SpendOnParry();
+        internal void ResetAirborneParryState() => whetstone.Reset();
+        internal ParryReward ClaimParryReward(HeroController hero, CupheadParryEngine engine, float multiplier) => default;
         internal int PreviewOriginalDamage(int milliDamage, out int delta) => originalDamageCarry.Preview(milliDamage, 100, out delta);
         internal void CommitOriginalDamage(int delta) => originalDamageCarry.Commit(delta);
         internal CupheadCharm ActiveCharm => CupheadCharm.SmokeBomb;

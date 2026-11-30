@@ -213,20 +213,36 @@ namespace CupheadHallownest
         {
             if (BelongsToHero(col, hero) || !col.isActiveAndEnabled) return false;
 
+            Component selected = null;
             if (offensiveRoll)
             {
-                var rollRock = col.GetComponentInParent<GeoRock>();
-                if (rollRock != null) return HitGeoRockWithRoll(rollRock, contactPosition, contact, history, hit);
+                selected = FindOffensiveRollReceiver(col, contact);
+                if (selected == null) return false;
+                if (selected is GeoRock rollRock) return HitGeoRockWithRoll(rollRock, contactPosition, contact, history, hit);
+                if (selected is PlayMakerFSM machine)
+                    return TriggerDamageFsm(col, contactPosition, contact, history, hit,
+                        declaredNailOnly: true, selected: machine) != null;
+                if (!(selected is IHitResponder))
+                    return Trigger(selected as BreakableObject, col, contactPosition, contact, history, hit) ||
+                        Trigger(selected as BreakablePoleSimple, col, contactPosition, contact, history, hit) ||
+                        Trigger(selected as VinePlatformCut, col, contactPosition, contact, history, hit) ||
+                        Trigger(selected as BreakableInfectedVine, col, contactPosition, contact, history, hit) ||
+                        Trigger(selected as BridgeLever, col, contactPosition, contact, history, hit);
             }
 
-            // Check for IHitResponder or HealthManager anywhere in hierarchy (parent, self, children)
-            IHitResponder responder = whetstoneTarget != null ? whetstoneTarget : col.GetComponentInParent<IHitResponder>();
-            if (responder == null && !IsSolid(col)) responder = col.GetComponentInChildren<IHitResponder>();
-            var health = (responder as HealthManager) ?? col.GetComponentInParent<HealthManager>();
-            if (health == null && !IsSolid(col)) health = col.GetComponentInChildren<HealthManager>();
-            // The roll confirms HP on the same receiver it selected. Native Hit
-            // still decides shields, evasion, damage and rewards.
-            if (offensiveRoll && health != null) responder = health;
+            bool confirmParryDamage = offensiveRoll || whetstoneTarget != null;
+            IHitResponder responder = (IHitResponder)whetstoneTarget ?? selected as IHitResponder;
+            if (!confirmParryDamage)
+            {
+                responder = col.GetComponentInParent<IHitResponder>();
+                if (responder == null && !IsSolid(col)) responder = col.GetComponentInChildren<IHitResponder>();
+            }
+            var health = responder as HealthManager;
+            if (!confirmParryDamage && health == null)
+            {
+                health = col.GetComponentInParent<HealthManager>();
+                if (health == null && !IsSolid(col)) health = col.GetComponentInChildren<HealthManager>();
+            }
             if (responder != null || health != null)
             {
                 if (health != null && health.isDead) return false;
@@ -262,7 +278,7 @@ namespace CupheadHallownest
 
                 int projectileId = contact.ProjectileId;
                 bool accepted = false;
-                bool offensiveAccepted = false;
+                bool parryAccepted = false;
                 bool reserved = false;
                 try
                 {
@@ -303,13 +319,13 @@ namespace CupheadHallownest
                         else if (pulses != null) pulses.Complete(accepted);
                         else cyclone.Complete(accepted);
                     }
-                    if (offensiveRoll)
+                    if (confirmParryDamage)
                     {
-                        offensiveAccepted = hasHealth ? health == null || health.hp < before :
+                        parryAccepted = hasHealth ? health == null || health.hp < before :
                             targetComp == null || col == null || !col.isActiveAndEnabled ||
                             (targetComp is Behaviour receiver && !receiver.isActiveAndEnabled) ||
                             (breakable != null && BreakableIsBroken != null && BreakableIsBroken(breakable));
-                        if (!offensiveAccepted && !tracksPulse) history.Forget(identity);
+                        if (!parryAccepted && !tracksPulse) history.Forget(identity);
                     }
                 }
                 if (tracksPulse) firstContact &= accepted;
@@ -341,7 +357,7 @@ namespace CupheadHallownest
                     AthenaProbe.ObserveProjectileHit(tracedWeapon, projectileId, hitName, identity,
                         hit.AttackType, before, after, wasInvincible);
 #endif
-                return offensiveRoll ? offensiveAccepted : firstContact;
+                return confirmParryDamage ? parryAccepted : firstContact;
             }
 
             if (Trigger(col.GetComponentInParent<BreakableObject>(), col, contactPosition, contact, history, hit) ||
@@ -351,9 +367,9 @@ namespace CupheadHallownest
                 Trigger(col.GetComponentInParent<BridgeLever>(), col, contactPosition, contact, history, hit))
                 return true;
 
-            var rock = offensiveRoll ? null : col.GetComponentInParent<GeoRock>();
+            var rock = col.GetComponentInParent<GeoRock>();
             if (rock == null)
-                return TriggerDamageFsm(col, contactPosition, contact, history, hit, declaredNailOnly: offensiveRoll) is PlayMakerFSM;
+                return TriggerDamageFsm(col, contactPosition, contact, history, hit) != null;
             int rockId = rock.GetInstanceID();
             if (history.Contains(rockId)) return false;
             return HitGeoRock(rock, contact, history) ||
@@ -389,9 +405,13 @@ namespace CupheadHallownest
             var state = rock.isActiveAndEnabled && fsm != null && fsm.isActiveAndEnabled ? fsm.Fsm.ActiveState : null;
             hits = state != null ? fsm.FsmVariables.FindFsmInt("Hits") : null;
             if (hits == null || hits.Value <= 0) return null;
+            FsmEvent hitEvent = null;
             foreach (var transition in state.Transitions)
+            {
                 if (transition.EventName == "TAKE DAMAGE") return transition.FsmEvent;
-            return null;
+                if (transition.EventName == "HIT") hitEvent = transition.FsmEvent;
+            }
+            return hitEvent;
         }
 
         private static bool HitGeoRockWithRoll(GeoRock rock, Vector2 point, AttackContact contact,
@@ -406,8 +426,15 @@ namespace CupheadHallownest
             {
                 // The rock's Check If Nail state reads the sender FSM, not the
                 // collider that happened to trigger the action.
-                using (new AttackContact.NativeScope(contact, point, hit))
-                    fsm.Fsm.ProcessEvent(damageEvent, contact.DamageSender);
+                try
+                {
+                    using (new AttackContact.NativeScope(contact, point, hit))
+                        fsm.Fsm.ProcessEvent(damageEvent, contact.DamageSender);
+                }
+                catch (Exception error) when (hits.Value < before)
+                {
+                    UnityEngine.Debug.LogWarning($"[CupheadHallownest] GeoRock callback failed after accepting damage: {error}");
+                }
                 var mod = ModEntry.Instance;
                 if (mod?.TryTraceContact() == true)
                     mod.Log($"ORIGIN_GEO frame={Time.frameCount} projectile={contact.ProjectileId} hitsBefore={before} hitsAfter={hits.Value}");
@@ -423,7 +450,8 @@ namespace CupheadHallownest
         {
             var rock = collider.GetComponentInParent<GeoRock>();
             if (rock != null) return FindGeoNailEvent(rock, out _, out _) != null ? rock : null;
-            return (Component)collider.GetComponentInParent<Breakable>() ??
+            return (Component)FindEnemyBody(collider) ??
+                (Component)collider.GetComponentInParent<Breakable>() ??
                 (Component)collider.GetComponentInParent<BreakablePole>() ??
                 (Component)collider.GetComponentInParent<BreakableObject>() ??
                 (Component)collider.GetComponentInParent<BreakablePoleSimple>() ??
@@ -435,7 +463,7 @@ namespace CupheadHallownest
 
         private static PlayMakerFSM TriggerDamageFsm(Collider2D collider, Vector2 position, AttackContact contact,
                                              ImpactHistory history, HitInstance hit, int entityId = 0, bool probe = false,
-                                             bool declaredNailOnly = false)
+                                             bool declaredNailOnly = false, PlayMakerFSM selected = null)
         {
             var machines = contact.CandidateFsms;
             try
@@ -445,7 +473,7 @@ namespace CupheadHallownest
                     node.GetComponents(machines);
                     foreach (var fsm in machines)
                     {
-                        if (fsm == null || !fsm.isActiveAndEnabled) continue;
+                        if (fsm == null || !fsm.isActiveAndEnabled || (selected != null && selected != fsm)) continue;
                         var state = fsm.Fsm.ActiveState;
                         int identity = entityId != 0 ? entityId : fsm.GetInstanceID();
                         if (state == null || (!probe && history.Contains(identity))) continue;
@@ -466,6 +494,7 @@ namespace CupheadHallownest
                             {
                                 if (probe || DispatchDamageFsm(fsm, state, collider, position, contact, history,
                                     hit, identity, declaredNailOnly, targetEvent)) return fsm;
+                                if (selected != null) return null;
                             }
                         }
 
@@ -485,6 +514,7 @@ namespace CupheadHallownest
                                 if ((probe || declaredNailOnly) && damage.fsmName?.Value != "damages_enemy") continue;
                                 if (probe || DispatchDamageFsm(fsm, state, collider, position, contact, history,
                                     hit, identity, declaredNailOnly, damage: damage)) return fsm;
+                                if (selected != null) return null;
                             }
 
                             if (action is Trigger2dEvent trigger && trigger.sendEvent != null)
@@ -500,6 +530,7 @@ namespace CupheadHallownest
                                 if (declaredNailOnly && (tag == null || tag.Value != "Nail Attack")) continue;
                                 if (DispatchDamageFsm(fsm, state, collider, position, contact, history,
                                     hit, identity, declaredNailOnly, trigger: trigger)) return fsm;
+                                if (selected != null) return null;
                             }
                         }
 
@@ -541,7 +572,7 @@ namespace CupheadHallownest
                     else fsm.SendEvent(targetEvent);
                 }
                 accepted = !confirm || fsm == null || !fsm.isActiveAndEnabled || collider == null || !collider.isActiveAndEnabled ||
-                    fsm.Fsm.ActiveState != state || (hits != null && hits.Value < before);
+                    (hits != null ? hits.Value < before : fsm.Fsm.ActiveState != state);
                 return accepted;
             }
             finally

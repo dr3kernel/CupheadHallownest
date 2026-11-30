@@ -149,7 +149,7 @@ static partial class AthenaRules
         Require(ParryGeometry.Classify(false, false, false, false, false, false, true, true) == ParryTargetKind.None &&
                 ParryGeometry.Classify(false, false, false, false, true, false, false, false) == ParryTargetKind.None &&
                 ParryGeometry.Classify(false, false, false, false, true, false, true, false) == ParryTargetKind.Whetstone &&
-                ParryGeometry.Classify(false, false, false, false, true, true, true, true) == ParryTargetKind.NativeHealth,
+                ParryGeometry.Classify(false, false, false, false, true, true, false, true) == ParryTargetKind.NativeHealth,
                 "scenery is excluded and an immune enemy only accepts a downward progression pogo");
         Require(ParryGeometry.Classify(false, false, false, true, false, false, false, false) == ParryTargetKind.None &&
                 ParryGeometry.Classify(false, false, false, true, false, false, false, true) == ParryTargetKind.NativeHazard &&

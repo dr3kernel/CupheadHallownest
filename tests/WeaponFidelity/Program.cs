@@ -138,6 +138,10 @@ namespace CupheadHallownest
             Run("matching FSM action receives one scoped Nail carrier", NativeAction);
             Run("Native contact routing preserves breakables and Whetstone respects enemy immunity", ParryNativeContacts);
             Run("Offensive roll retries refused HP, Geo and Soul contacts without duplicate damage", OffensiveRollConfirmation);
+            Run("Z roll scans native receivers and skips a refused enemy before breaking scenery", LiveOffensiveRoll);
+            Run("Z roll confirms GeoRock only when its native Hits counter decreases", LiveGeoRock);
+            Run("Z Whetstone retries evasion, honors directional shields and spends on confirmed HP", LiveWhetstone);
+            Run("Z keeps native pogo on an immune enemy below the hero", LiveProgressionPogo);
             Run("Equipment capture clears Cuphead combat commands until release", EquipmentCapture);
             Run("Ground P. Sugar presents a roll only after Dash and releases to Idle", GroundSugarPose);
             Run("two colliders dispatch independently per projectile without bypassing immunity", Immunity);
@@ -2417,6 +2421,179 @@ namespace CupheadHallownest
                 Check(Roll(collider) && !Roll(collider) && reactions == 1 && fsm.Events.Count == 0,
                     "Geo and Soul use their native damage paths exactly once");
             }
+        }
+
+        private static readonly BindingFlags QueueHook = BindingFlags.NonPublic | BindingFlags.Static;
+
+        private static bool PressParryZ(ModEntry mod)
+        {
+            Time.frameCount++;
+            Input.Down.Add(KeyCode.Z);
+            try
+            {
+                return (bool)typeof(CupheadQueueInputPatch).GetMethod("FilterJump", QueueHook)
+                    .Invoke(null, new object[] { false, mod.Hero });
+            }
+            finally { Input.Down.Remove(KeyCode.Z); }
+        }
+
+        private static void PollParry(ModEntry mod) =>
+            typeof(CupheadQueueInputPatch).GetMethod("Postfix", QueueHook).Invoke(null, new object[] { mod.Hero });
+
+        private static ModEntry AirborneParry()
+        {
+            var mod = Fixture();
+            Time.timeScale = TimeController.GenericTimeScale = 1f;
+            mod.Hero.cState.onGround = false;
+            mod.Parry.Live = new ParryBridge(mod.Hero, mod);
+            return mod;
+        }
+
+        private static Collider2D ParryCollider(GameObject target, Vector2 point)
+        {
+            target.transform.position = point;
+            var collider = target.AddComponent<Collider2D>();
+            collider.bounds.center = point;
+            collider.isTrigger = true;
+            return collider;
+        }
+
+        private static void LiveOffensiveRoll()
+        {
+            var mod = AirborneParry();
+            var enemy = new GameObject("evading enemy");
+            var health = enemy.AddComponent<HealthManager>();
+            health.Evading = true;
+            int attempts = 0;
+            health.OnAttempt = hit => attempts++;
+            var first = ParryCollider(enemy, new Vector2(.30f, .1f));
+            var duplicate = ParryCollider(enemy, new Vector2(.30f, .1f));
+            var crate = new GameObject("crate");
+            var breakable = crate.AddComponent<Breakable>();
+            var second = ParryCollider(crate, new Vector2(.9f, .1f));
+            var distant = new GameObject("out of reach").AddComponent<Breakable>();
+            var outside = ParryCollider(distant.gameObject, new Vector2(1.61f, 0f));
+            Physics2D.Overlap = (_, __) => new[] { first, duplicate, second, outside };
+            mod.Hero.NativeDoubleJump = true;
+            Check(!PressParryZ(mod), "nearby native receiver gives Z priority over double jump");
+            Check(attempts == 0 && !breakable.isBroken, "Z preflight performs no native damage");
+            PollParry(mod);
+            Check(attempts == 1 && health.hp == 500 && breakable.isBroken && !distant.isBroken &&
+                mod.ParryEvents.Count(entry => entry.StartsWith("SUCCESS_HIT")) == 1,
+                "one refused receiver across colliders, one accepted break, original reach");
+            Time.time = Time.unscaledTime = .21f;
+            mod.Parry.AdvanceHitStop();
+            health.Evading = false;
+            Check(!PressParryZ(mod), "another Z can return to the refused receiver");
+            PollParry(mod);
+            Check(attempts == 2 && health.hp == 492, "confirmed roll delivers eight exactly once");
+        }
+
+        private static void LiveGeoRock()
+        {
+            foreach (string nativeEvent in new[] { "TAKE DAMAGE", "HIT" })
+            {
+                var mod = AirborneParry();
+                var target = new GameObject("GeoRock");
+                target.AddComponent<GeoRock>();
+                var fsm = target.AddComponent<PlayMakerFSM>();
+                fsm.Fsm.ActiveState = State(nativeEvent);
+                var hits = new FsmInt("Hits") { Value = 2 };
+                fsm.FsmVariables.IntVariables = new[] { hits };
+                var first = ParryCollider(target, new Vector2(1f, 0));
+                var duplicate = ParryCollider(target, new Vector2(1f, 0));
+                Physics2D.Overlap = (_, __) => new[] { first, duplicate };
+                int attempts = 0;
+                bool accept = false;
+                fsm.Fsm.OnProcessEvent = (evt, sender) =>
+                {
+                    attempts++;
+                    Check(evt.Name == nativeEvent && sender.SentByFsm == mod.SuperContact.Fsm.Fsm &&
+                        sender.SentByGameObject.tag == "Nail Attack" &&
+                        mod.SuperContact.Fsm.FsmVariables.FindFsmInt("damageDealt").Value == 8,
+                        "Geo receives the declared event with native Nail sender and roll payload");
+                    fsm.Fsm.ActiveState = State(nativeEvent);
+                    if (accept) hits.Value--;
+                };
+                Check(!PressParryZ(mod), "Z opens a roll window");
+                PollParry(mod);
+                Check(attempts == 1 && hits.Value == 2 && !mod.Parry.IsFrozen &&
+                    !mod.ParryEvents.Any(entry => entry.StartsWith("SUCCESS_HIT")),
+                    "a changed state with unchanged Hits is a refusal");
+                accept = true;
+                Time.time = .02f;
+                PollParry(mod);
+                Check(attempts == 2 && hits.Value == 1 && mod.Parry.IsFrozen,
+                    "same rock can accept on a later tick of the original Z window");
+                Time.time = Time.unscaledTime = .21f;
+                mod.Parry.AdvanceHitStop();
+                PressParryZ(mod);
+                PollParry(mod);
+                Check(attempts == 2 && hits.Value == 1, "accepted GeoRock remains deduplicated while in reach");
+            }
+        }
+
+        private static void LiveWhetstone()
+        {
+            var mod = AirborneParry();
+            mod.Charms.HasWhetstone = true;
+            mod.Host.Body.velocity = Vector2.up;
+            var shell = new GameObject("enemy hitbox") { layer = LayerMask.NameToLayer("Enemies") };
+            var receiver = new GameObject("native receiver");
+            receiver.transform.SetParent(shell.transform, false);
+            var health = receiver.AddComponent<HealthManager>();
+            var secondary = shell.AddComponent<Breakable>();
+            var point = (Vector2)mod.Visual.ParryVisualCenter + Vector2.right * .4f;
+            var first = ParryCollider(shell, point);
+            var second = ParryCollider(receiver, point);
+            Physics2D.Overlap = (_, __) => new[] { first, second };
+            health.IsInvincible = true;
+            health.BlockedDirection = DirectionUtils.GetCardinalDirection(0);
+            int attempts = 0;
+            health.OnAttempt = hit =>
+            {
+                attempts++;
+                Check(hit.AttackType == AttackTypes.Nail && hit.Source == mod.Hero.gameObject &&
+                    hit.DamageDealt == 16 && !hit.IgnoreInvulnerable, "axe preserves its native hit payload");
+            };
+
+            Check(!PressParryZ(mod) && StateIs(mod, "parry_axe"), "Z starts the existing axe animation");
+            PollParry(mod);
+            Check(attempts == 0 && health.hp == 500 && !mod.Parry.IsFrozen, "shielded side rejects the axe");
+            health.BlockedDirection = DirectionUtils.GetCardinalDirection(90);
+            health.Evading = true;
+            Time.time = .02f;
+            PollParry(mod);
+            Check(attempts == 1 && health.hp == 500 && mod.Charms.CanUseWhetstone(true) &&
+                !mod.ParryEvents.Any(entry => entry.StartsWith("SUCCESS_HIT")), "evasion preserves the attempt and axe charge");
+            health.Evading = false;
+            Time.time = .04f;
+            PollParry(mod);
+            Check(attempts == 2 && health.hp == 484 && !secondary.isBroken && mod.Parry.IsFrozen &&
+                !mod.Charms.CanUseWhetstone(true) && mod.Meter.Value == 40f,
+                "open side takes sixteen once without spilling to another receiver or awarding meter");
+            Time.unscaledTime = .14f;
+            mod.Parry.AdvanceHitStop();
+            Check(!mod.Parry.IsFrozen && mod.Host.Body.velocity.y > 0f, "confirmed axe keeps reduced hit-stop and bounce");
+            PressParryZ(mod);
+            PollParry(mod);
+            Check(attempts == 2 && health.hp == 484, "spent axe cannot immediately roll into the same enemy");
+        }
+
+        private static void LiveProgressionPogo()
+        {
+            var mod = AirborneParry();
+            mod.Charms.HasWhetstone = true;
+            mod.Host.Body.velocity = Vector2.down;
+            var enemy = new GameObject("immune progression target") { layer = LayerMask.NameToLayer("Enemies") };
+            var health = enemy.AddComponent<HealthManager>();
+            health.IsInvincible = true;
+            var collider = ParryCollider(enemy, new Vector2(0f, -.5f));
+            Physics2D.Overlap = (_, __) => new[] { collider };
+            Check(!PressParryZ(mod), "Z opens a descending parry");
+            PollParry(mod);
+            Check(mod.Hero.cState.bouncing && health.hp == 500 && !mod.Parry.IsFrozen &&
+                mod.Charms.CanUseWhetstone(true), "native pogo keeps its bounce and immunity without spending the axe");
         }
 
         private static void Immunity()

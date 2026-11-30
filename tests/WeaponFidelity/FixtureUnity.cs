@@ -27,6 +27,7 @@ namespace UnityEngine
             return offset.magnitude <= distance ? b : a + offset.normalized * distance;
         }
         public static Vector2 Min(Vector2 a, Vector2 b) => new Vector2(Math.Min(a.x, b.x), Math.Min(a.y, b.y));
+        public static float Distance(Vector2 a, Vector2 b) => (a - b).magnitude;
         public static Vector2 Max(Vector2 a, Vector2 b) => new Vector2(Math.Max(a.x, b.x), Math.Max(a.y, b.y));
         public static Vector2 Reflect(Vector2 v, Vector2 n) => v - n * (2f * (v.x * n.x + v.y * n.y));
         public static implicit operator Vector2(Vector3 v) => new Vector2(v.x, v.y);
@@ -89,6 +90,9 @@ namespace UnityEngine
 
     public sealed class GameObject
     {
+        internal static int NextInstanceId;
+        private readonly int id = ++NextInstanceId;
+        public int GetInstanceID() => id;
         public bool activeInHierarchy = true;
         public string tag;
         public int layer;
@@ -181,13 +185,15 @@ namespace UnityEngine
 
     public class Component
     {
-        private static int nextId;
-        private readonly int id = ++nextId;
+        private readonly int id = ++GameObject.NextInstanceId;
         public GameObject gameObject = new GameObject();
         public Transform transform => gameObject.transform;
         public string name = "fixture";
         public int GetInstanceID() => id;
         public T GetComponent<T>() where T : class => transform.GetComponent<T>();
+        public T GetComponentInChildren<T>() where T : class =>
+            Array.Find(GetComponentsBelow<T>(), component => component != null);
+        private T[] GetComponentsBelow<T>() where T : class => transform.GetComponentsInChildren<T>(false);
         protected static void Destroy(GameObject value) { value.activeInHierarchy = false; }
     }
 
@@ -269,7 +275,6 @@ namespace UnityEngine
                 if (node.GetComponent<T>() is T component) return component;
             return null;
         }
-        public T GetComponentInChildren<T>() where T : class => GetComponent<T>();
     }
     public sealed class CircleCollider2D : Collider2D { }
     public sealed class BoxCollider2D : Collider2D { public Vector2 offset, size; }
@@ -282,7 +287,11 @@ namespace UnityEngine
         public float distance;
     }
 
-    public static class LayerMask { public static int GetMask(params string[] names) => 0; }
+    public static class LayerMask
+    {
+        public static int GetMask(params string[] names) => 0;
+        public static int NameToLayer(string name) => name == "Enemies" ? 11 : -1;
+    }
 
     public static class Physics2D
     {
@@ -308,6 +317,19 @@ namespace UnityEngine
             LastOverlapBuffer = buffer;
             return Copy(Overlap?.Invoke(at, radius), buffer);
         }
+        public static int OverlapCircle(Vector2 at, float radius, ContactFilter2D filter, Collider2D[] buffer)
+        {
+            LastOverlapBuffer = buffer;
+            int count = 0;
+            foreach (var col in Overlap?.Invoke(at, radius) ?? Array.Empty<Collider2D>())
+            {
+                if (!col.isActiveAndEnabled || (col.isTrigger && !filter.useTriggers) ||
+                    (col.ClosestPoint(at) - at).sqrMagnitude > radius * radius) continue;
+                buffer[count++] = col;
+                if (count == buffer.Length) break;
+            }
+            return count;
+        }
         public static int OverlapBoxNonAlloc(Vector2 at, Vector2 size, float angle, Collider2D[] buffer, int mask)
         {
             LastOverlapBuffer = buffer;
@@ -328,6 +350,7 @@ namespace UnityEngine
         public static float time, fixedTime, fixedDeltaTime, unscaledTime, deltaTime;
         public static float timeScale = 1f;
         public static float unscaledDeltaTime => deltaTime;
+        public static double realtimeSinceStartupAsDouble => unscaledTime;
         public static int frameCount;
     }
 
@@ -346,4 +369,10 @@ namespace UnityEngine
         public static bool GetKey(KeyCode key) => Held.Contains(key);
         public static bool GetKeyDown(KeyCode key) => Down.Contains(key);
     }
+}
+
+namespace UnityEngine.SceneManagement
+{
+    public struct Scene { public int handle; }
+    public static class SceneManager { public static Scene GetActiveScene() => default; }
 }

@@ -38,10 +38,10 @@ namespace CupheadHallownest
             target == ParryTargetKind.MarkedProjectile ? 1f : target == ParryTargetKind.Turret ? .1f : 0f;
 
         internal static ParryTargetKind Classify(bool marked, bool projectile, bool mushroom, bool spike, bool enemy,
-                                                  bool invincible, bool hasWhetstone, bool downwardPogo)
+                                                  bool invincible, bool axeEligible, bool downwardPogo)
         {
             if (marked && !invincible) return projectile ? ParryTargetKind.MarkedProjectile : ParryTargetKind.Marked;
-            if (enemy && !invincible && hasWhetstone) return ParryTargetKind.Whetstone;
+            if (enemy && axeEligible) return ParryTargetKind.Whetstone;
             if (!downwardPogo) return ParryTargetKind.None;
             if (mushroom) return ParryTargetKind.NativeShroom;
             if (spike) return ParryTargetKind.NativeHazard;
