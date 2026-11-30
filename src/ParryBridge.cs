@@ -510,7 +510,9 @@ namespace CupheadHallownest
                 var shroom = col.GetComponentInParent<BounceShroom>();
                 if (shroom != null && (!shroom.active || !shroom.isActiveAndEnabled)) continue;
                 var hazard = col.GetComponentInParent<DamageHero>();
-                bool spike = hazard != null && hazard.isActiveAndEnabled && hazard.damageDealt > 0 &&
+                bool enemy = IsHostileEnemy(health, col, hazard);
+                // DamageHero defaults to SPIKES, including on native enemy bodies.
+                bool spike = !enemy && hazard != null && hazard.isActiveAndEnabled && hazard.damageDealt > 0 &&
                     hazard.hazardType == (int)GlobalEnums.HazardType.SPIKES;
                 var entity = health != null ? health.gameObject : shroom != null ? shroom.gameObject :
                     hazard != null ? hazard.gameObject : col.gameObject;
@@ -522,7 +524,6 @@ namespace CupheadHallownest
                     HasParryTag(hazard.gameObject) &&
                     hazard.hazardType == (int)GlobalEnums.HazardType.NON_HAZARD;
                 if (markedProjectile && hazard.damageDealt <= 0) continue;
-                bool enemy = IsHostileEnemy(health, col, hazard);
                 bool immune = health != null && health.IsInvincible;
                 Vector2 axePoint = col.ClosestPoint(visual.Center);
                 bool axeInReach = enemy && mod.Charms.CanUseWhetstone(true) &&

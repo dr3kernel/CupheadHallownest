@@ -141,9 +141,11 @@ namespace CupheadHallownest
             Run("Offensive roll retries refused HP, Geo and Soul contacts without duplicate damage", OffensiveRollConfirmation);
             Run("Z roll scans native receivers and skips a refused enemy before breaking scenery", LiveOffensiveRoll);
             Run("Z roll uses the enemy hurtbox instead of its attack-range trigger and nearby clutter", LiveEnemyRoll);
+            Run("Z roll sends eight damage to an enemy whose contact damage uses the spike code", LiveEnemyContactDamageRoll);
             Run("Z roll confirms GeoRock only when its native Hits counter decreases", LiveGeoRock);
             Run("Z Whetstone retries evasion, honors directional shields and spends on confirmed HP", LiveWhetstone);
             Run("Z keeps native pogo on an immune enemy below the hero", LiveProgressionPogo);
+            Run("Z keeps native pogo on actual spikes with the same damage code", LiveSpikePogo);
             Run("Equipment capture clears Cuphead combat commands until release", EquipmentCapture);
             Run("Ground P. Sugar presents a roll only after Dash and releases to Idle", GroundSugarPose);
             Run("two colliders dispatch independently per projectile without bypassing immunity", Immunity);
@@ -2577,6 +2579,7 @@ namespace CupheadHallownest
             mod.Charms.HasWhetstone = true;
             mod.Host.Body.velocity = Vector2.up;
             var shell = new GameObject("enemy hitbox") { layer = LayerMask.NameToLayer("Enemies") };
+            shell.AddComponent<DamageHero>();
             var receiver = new GameObject("native receiver");
             receiver.transform.SetParent(shell.transform, false);
             var health = receiver.AddComponent<HealthManager>();
@@ -2624,6 +2627,7 @@ namespace CupheadHallownest
             mod.Charms.HasWhetstone = true;
             mod.Host.Body.velocity = Vector2.down;
             var enemy = new GameObject("immune progression target") { layer = LayerMask.NameToLayer("Enemies") };
+            enemy.AddComponent<DamageHero>();
             var health = enemy.AddComponent<HealthManager>();
             health.IsInvincible = true;
             var collider = ParryCollider(enemy, new Vector2(0f, -.5f));
@@ -2632,6 +2636,42 @@ namespace CupheadHallownest
             PollParry(mod);
             Check(mod.Hero.cState.bouncing && health.hp == 500 && !mod.Parry.IsFrozen &&
                 mod.Charms.CanUseWhetstone(true), "native pogo keeps its bounce and immunity without spending the axe");
+        }
+
+        private static void LiveEnemyContactDamageRoll()
+        {
+            var mod = AirborneParry();
+            mod.Host.Body.velocity = Vector2.down;
+            var enemy = new GameObject("Zombie Runner") { layer = LayerMask.NameToLayer("Enemies") };
+            var health = enemy.AddComponent<HealthManager>();
+            health.hp = 15;
+            enemy.AddComponent<DamageHero>();
+            var body = ParryCollider(enemy, new Vector2(.15f, -.3f));
+            body.isTrigger = false;
+            var detector = new GameObject("Attack Range") { layer = 13 };
+            detector.transform.SetParent(enemy.transform, false);
+            var sensor = ParryCollider(detector, new Vector2(.05f, -.15f));
+            Physics2D.Overlap = (_, __) => new[] { sensor, body };
+            Check(!PressParryZ(mod), "second Z opens the falling manual roll");
+            PollParry(mod);
+            Check(health.hp == 7 && mod.Parry.IsFrozen && !mod.Hero.cState.bouncing,
+                "enemy body dispatches a confirmed eight-damage Nail hit instead of a progression pogo");
+            Check(FixtureCombat.Hits.Count == 1 && FixtureCombat.Hits[0].Type == AttackTypes.Nail,
+                "the sensor cannot create a second hit");
+        }
+
+        private static void LiveSpikePogo()
+        {
+            var mod = AirborneParry();
+            mod.Host.Body.velocity = Vector2.down;
+            var spike = new GameObject("spikes");
+            spike.AddComponent<DamageHero>();
+            var collider = ParryCollider(spike, new Vector2(0f, -.5f));
+            Physics2D.Overlap = (_, __) => new[] { collider };
+            Check(!PressParryZ(mod), "Z opens a descending window on real spikes");
+            PollParry(mod);
+            Check(mod.Hero.cState.bouncing && !mod.Parry.IsFrozen && FixtureCombat.Hits.Count == 0,
+                "the spike remains a native progression pogo");
         }
 
         private static void Immunity()

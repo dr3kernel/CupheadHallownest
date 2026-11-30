@@ -66,7 +66,7 @@ public sealed class EnemyDeathEffects : MonoBehaviour { }
 public sealed class NonBouncer : MonoBehaviour { public bool active; }
 public sealed class DamageHero : MonoBehaviour
 {
-    public int damageDealt, hazardType;
+    public int damageDealt = 1, hazardType = (int)GlobalEnums.HazardType.SPIKES;
     public bool resetOnEnable;
 }
 public sealed class BounceShroom : MonoBehaviour
