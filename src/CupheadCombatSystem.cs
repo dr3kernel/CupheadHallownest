@@ -190,12 +190,13 @@ namespace CupheadHallownest
                                                 bool rapidProjectile = false, PeashooterExPulses pulses = null,
                                                 float distance = 0f, float spacing = 0f, bool weaponDamage = false,
                                                 CycloneHits cyclone = null, RoundaboutExHits rebound = null,
-                                                bool offensiveRoll = false, HealthManager whetstoneTarget = null)
+                                                bool offensiveRoll = false, HealthManager whetstoneTarget = null,
+                                                Component rollReceiver = null)
         {
             try
             {
                 return HitTarget(hero, col, position, contact, history, hit, buildMeter, rapidProjectile, pulses,
-                    distance, spacing, weaponDamage, cyclone, rebound, offensiveRoll, whetstoneTarget);
+                    distance, spacing, weaponDamage, cyclone, rebound, offensiveRoll, whetstoneTarget, rollReceiver);
             }
             catch (Exception ex)
             {
@@ -209,14 +210,15 @@ namespace CupheadHallownest
                                        bool rapidProjectile = false, PeashooterExPulses pulses = null,
                                        float distance = 0f, float spacing = 0f, bool weaponDamage = false,
                                        CycloneHits cyclone = null, RoundaboutExHits rebound = null,
-                                       bool offensiveRoll = false, HealthManager whetstoneTarget = null)
+                                       bool offensiveRoll = false, HealthManager whetstoneTarget = null,
+                                       Component rollReceiver = null)
         {
             if (BelongsToHero(col, hero) || !col.isActiveAndEnabled) return false;
 
             Component selected = null;
             if (offensiveRoll)
             {
-                selected = FindOffensiveRollReceiver(col, contact);
+                selected = rollReceiver ?? FindOffensiveRollReceiver(col, contact);
                 if (selected == null) return false;
                 if (selected is GeoRock rollRock) return HitGeoRockWithRoll(rollRock, contactPosition, contact, history, hit);
                 if (selected is PlayMakerFSM machine)

@@ -64,6 +64,7 @@ namespace CupheadHallownest
             internal BounceShroom Shroom;
             internal DamageHero ProjectileDamage;
             internal HealthManager Enemy;
+            internal Component RollReceiver;
             internal int Identity;
             internal ParryTargetKind Kind;
             internal Reach Reach;
@@ -359,7 +360,7 @@ namespace CupheadHallownest
             {
                 return CupheadCombatSystem.HitCupheadContact(hero, target.Collider,
                     target.ContactPoint, mod.SuperContact, slapHits, hit, false, offensiveRoll: offensive,
-                    whetstoneTarget: offensive ? null : target.Enemy);
+                    whetstoneTarget: offensive ? null : target.Enemy, rollReceiver: target.RollReceiver);
             }
             finally { DispatchingParryDamage = false; }
         }
@@ -427,7 +428,7 @@ namespace CupheadHallownest
         {
             Vector2 direction = point - reach.Center;
             if (direction.sqrMagnitude == 0f) direction = (Vector2)collider.bounds.center - reach.Center;
-            if (direction.sqrMagnitude == 0f) direction = Vector2.up;
+            if (direction.sqrMagnitude == 0f) direction = hero.cState.facingRight ? Vector2.right : Vector2.left;
             var hit = CupheadCombatSystem.CreateHit(hero, damage, AttackTypes.Nail, direction);
             hit.MagnitudeMultiplier = 1f;
             return hit;
@@ -496,6 +497,7 @@ namespace CupheadHallownest
             }
 
             Target best = default;
+            int bestPriority = -1;
             float bestFraction = 1f;
             contacts.BeginScan();
             for (int i = 0; i < count; i++)
@@ -530,6 +532,7 @@ namespace CupheadHallownest
                 var kind = ParryGeometry.Classify(marked && shroom == null, markedProjectile, shroom != null, spike,
                     enemy, immune, axeInReach, downwardPogo);
                 int identity = health != null ? health.GetInstanceID() : entity.GetInstanceID();
+                Component rollReceiver = null;
                 Vector2 rollPoint = default;
                 if ((manual || contacts.Any) && shroom == null && !spike &&
                     (kind == ParryTargetKind.None || kind == ParryTargetKind.NativeHealth))
@@ -540,6 +543,9 @@ namespace CupheadHallownest
                         var receiver = CupheadCombatSystem.FindOffensiveRollReceiver(col, mod.SuperContact);
                         if (receiver != null)
                         {
+                            // Attack-range triggers can belong to the enemy without being its hurtbox.
+                            if (receiver is HealthManager && col.isTrigger && col.gameObject != receiver.gameObject &&
+                                col.gameObject.layer != EnemyLayer) continue;
                             int receiverId = receiver.GetInstanceID();
                             if (contacts.See(receiverId)) continue;
                             if (manual && !BlocksStrike(receiver as HealthManager, roll, col, rollPoint) &&
@@ -548,6 +554,7 @@ namespace CupheadHallownest
                                 identity = receiverId;
                                 entity = receiver.gameObject;
                                 kind = ParryGeometry.WithOffensiveRoll(kind, manual, true);
+                                rollReceiver = receiver;
                             }
                         }
                     }
@@ -569,11 +576,11 @@ namespace CupheadHallownest
                 float fraction = (point - reach.Center).sqrMagnitude / reach.LimitSquared;
                 if ((!offensive && fraction >= 1f) || contacts.See(identity) ||
                     Array.IndexOf(refusedIds, identity, 0, refusedCount) >= 0) continue;
-                int priority = ParryGeometry.ContactPriority(kind);
-                int bestPriority = ParryGeometry.ContactPriority(best.Kind);
+                int priority = ParryGeometry.ContactPriority(kind, enemy && rollReceiver is HealthManager);
                 if ((best.Found && (priority < bestPriority || (priority == bestPriority && fraction >= bestFraction))) ||
                     (!offensive && !CupheadCombatSystem.HasLineOfSight(reach.Center, point))) continue;
                 bestFraction = fraction;
+                bestPriority = priority;
                 best = new Target
                 {
                     Collider = col,
@@ -582,6 +589,7 @@ namespace CupheadHallownest
                     Shroom = shroom,
                     ProjectileDamage = kind == ParryTargetKind.MarkedProjectile ? hazard : null,
                     Enemy = health,
+                    RollReceiver = rollReceiver,
                     Kind = kind,
                     Reach = reach,
                     ContactPoint = point
@@ -590,7 +598,7 @@ namespace CupheadHallownest
             contacts.EndScan();
 
             var turretReach = ParryGeometry.UsesVisualSpace(profile, ParryTargetKind.Turret) ? visual : native;
-            float turretFraction = ParryGeometry.ContactPriority(best.Kind) < 2 ? 1f : bestFraction;
+            float turretFraction = bestPriority < ParryGeometry.ContactPriority(ParryTargetKind.Turret) ? 1f : bestFraction;
             var turret = mod.Pool?.FindParryTurret(hero, turretReach.Center, turretReach.LimitSquared * turretFraction);
             return turret == null ? best : new Target
             {

@@ -31,8 +31,9 @@ namespace CupheadHallownest
                 ? ParryTargetKind.OffensiveRoll : kind;
         }
 
-        internal static int ContactPriority(ParryTargetKind kind) =>
-            IsProgressionPogo(kind) ? 0 : kind == ParryTargetKind.OffensiveRoll ? 1 : 2;
+        internal static int ContactPriority(ParryTargetKind kind, bool hostileRoll = false) =>
+            IsProgressionPogo(kind) ? 0 :
+            kind == ParryTargetKind.OffensiveRoll ? (hostileRoll ? 2 : 1) : 3;
 
         internal static float RewardMultiplier(ParryTargetKind target) =>
             target == ParryTargetKind.MarkedProjectile ? 1f : target == ParryTargetKind.Turret ? .1f : 0f;

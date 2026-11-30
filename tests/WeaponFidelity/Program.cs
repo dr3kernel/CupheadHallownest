@@ -139,6 +139,7 @@ namespace CupheadHallownest
             Run("Native contact routing preserves breakables and Whetstone respects enemy immunity", ParryNativeContacts);
             Run("Offensive roll retries refused HP, Geo and Soul contacts without duplicate damage", OffensiveRollConfirmation);
             Run("Z roll scans native receivers and skips a refused enemy before breaking scenery", LiveOffensiveRoll);
+            Run("Z roll uses the enemy hurtbox instead of its attack-range trigger and nearby clutter", LiveEnemyRoll);
             Run("Z roll confirms GeoRock only when its native Hits counter decreases", LiveGeoRock);
             Run("Z Whetstone retries evasion, honors directional shields and spends on confirmed HP", LiveWhetstone);
             Run("Z keeps native pogo on an immune enemy below the hero", LiveProgressionPogo);
@@ -2531,6 +2532,42 @@ namespace CupheadHallownest
                 PollParry(mod);
                 Check(attempts == 2 && hits.Value == 1, "accepted GeoRock remains deduplicated while in reach");
             }
+        }
+
+        private static void LiveEnemyRoll()
+        {
+            var mod = AirborneParry();
+            var enemy = new GameObject("Zombie Runner") { layer = LayerMask.NameToLayer("Enemies") };
+            var health = enemy.AddComponent<HealthManager>();
+            var body = ParryCollider(enemy, new Vector2(-1.6f, 0f));
+            body.isTrigger = false;
+            var detector = new GameObject("Attack Range") { layer = 13 };
+            detector.transform.SetParent(enemy.transform, false);
+            var sensor = ParryCollider(detector, new Vector2(.1f, 0f));
+            var clutter = new GameObject("crossroads breakable").AddComponent<Breakable>();
+            var prop = ParryCollider(clutter.gameObject, new Vector2(.2f, 0f));
+            Physics2D.Overlap = (_, __) => new[] { sensor, prop };
+            Check(!PressParryZ(mod), "Z opens a manual roll");
+            PollParry(mod);
+            Check(health.hp == 500 && clutter.isBroken, "the attack-range sensor alone cannot stand in for the enemy body");
+
+            Time.time = Time.unscaledTime = .21f;
+            mod.Parry.AdvanceHitStop();
+            clutter = new GameObject("another crossroads breakable").AddComponent<Breakable>();
+            prop = ParryCollider(clutter.gameObject, new Vector2(.2f, 0f));
+            Physics2D.Overlap = (_, __) => new[] { sensor, prop, body };
+            float direction = 0f;
+            health.OnAttempt = hit =>
+            {
+                direction = hit.Direction;
+                Check(hit.AttackType == AttackTypes.Nail && hit.Source == mod.Hero.gameObject &&
+                    hit.DamageDealt == 8 && !hit.IgnoreInvulnerable, "roll uses a native Nail hit with base 8");
+            };
+            Check(!PressParryZ(mod), "Z rearms after the accepted obstacle hit");
+            PollParry(mod);
+            Check(health.hp == 492 && !clutter.isBroken && mod.Parry.IsFrozen,
+                "the hostile body takes precedence and HP confirms the roll");
+            Near(direction, 180f, "the hit points toward the body on the opposite side from the sensor");
         }
 
         private static void LiveWhetstone()
