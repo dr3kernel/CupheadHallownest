@@ -116,6 +116,7 @@ namespace CupheadHallownest
             Run("airborne diagonal input uses directional aim; progression keeps its chord", Direction);
             Run("eight-way aiming agrees across input, poses, muzzle and all nine weapons", EightWayAiming);
             Run("upper-left keyboard shot keeps a direction already sampled by the host", UpperLeftKeyboardChord);
+            Run("keyboard fire and EX share digital aim when the combined input drops an axis", KeyboardWeaponAim);
             Run("ordinary shots preserve distinct simultaneous projectile identities", ConcurrentShots);
             Run("aim lock affects native horizontal speeds only on the ground", AimLockMotion);
             Run("source jump release preserves ascent and restores host fields", JumpReleaseMotion);
@@ -3010,6 +3011,66 @@ namespace CupheadHallownest
             Step(twist, .04f);
             Check(bullet.transform.position.y > start.y && bullet.transform.position.x < start.x,
                 "Twist-Up rotates its existing arc into the selected vertical axis");
+        }
+
+        private static void KeyboardWeaponAim()
+        {
+            var upperLeft = new Vector2(-1f, 1f).normalized;
+            foreach (string weapon in Enum.GetNames(typeof(ModEntry.Weapon)))
+            {
+                var m = Fixture(weapon);
+                m.Hero.cState.onGround = false;
+                var actions = m.Hero.inputHandler.inputActions;
+                actions.moveVector = new MoveVectorAction { Vector = Vector2.up };
+                actions.up.IsPressed = actions.left.IsPressed = true;
+                Input.Held.UnionWith(new[] { KeyCode.UpArrow, KeyCode.X });
+                m.Inputs.PollInput();
+                if (weapon == "Charge")
+                {
+                    Input.Held.Remove(KeyCode.X);
+                    Input.Held.Add(KeyCode.LeftArrow);
+                    Time.time = .10f;
+                    Time.frameCount++;
+                    m.Inputs.PollInput();
+                    Input.Held.Remove(KeyCode.LeftArrow);
+                }
+                int centerLane = weapon == "Spread" ? 2 : weapon == "Converge" ? 1 : 0;
+                var basic = m.Trace[centerLane];
+                Check((basic.Direction - upperLeft).sqrMagnitude < .0001f &&
+                    m.LastEmission.Pose == "shoot_diagonal_up_fire" && !m.Visual.FacingRight,
+                    weapon + " uses the same upper-left for base fire and pose");
+                Near(basic.Position.x, m.LastEmission.Muzzle.x, weapon + " left muzzle X");
+                Near(basic.Position.y, m.LastEmission.Muzzle.y, weapon + " upper muzzle Y");
+
+                int initialCount = m.Trace.Count;
+                Input.Held.Remove(KeyCode.X);
+                Input.Down.Add(KeyCode.V);
+                m.Inputs.PollInput();
+                var ex = m.Trace.Skip(initialCount).ToArray();
+                Check(ex.Length > 0 && ex.All(lane => lane.EX) &&
+                    ex.Any(lane => (lane.Direction - upperLeft).sqrMagnitude < .0001f) &&
+                    (m.LastEmission.Direction - upperLeft).sqrMagnitude < .0001f &&
+                    m.LastEmission.Pose == "shoot_diagonal_up_fire" && !m.Visual.FacingRight,
+                    weapon + " EX preserves its authored launch pattern and matching pose");
+            }
+
+            var shared = Fixture();
+            shared.Hero.cState.onGround = false;
+            Input.Held.UnionWith(new[] { KeyCode.UpArrow, KeyCode.LeftArrow, KeyCode.X });
+            Input.Down.Add(KeyCode.V);
+            shared.Atlas.OnProjectile = () => Input.Held.Remove(KeyCode.LeftArrow);
+            shared.Inputs.PollInput();
+            Check(shared.Trace.Count == 2 && shared.Trace.All(shot => (shot.Direction - upperLeft).sqrMagnitude < .0001f),
+                "base and EX emitted in one poll share the same input sample");
+
+            var missing = Fixture();
+            Input.Held.Add(KeyCode.UpArrow);
+            missing.Inputs.PollInput();
+            Check(missing.Trace.Count == 0, "a shot key that never arrives cannot produce a shot");
+            Input.Held.Add(KeyCode.X);
+            missing.Inputs.PollInput();
+            Check((missing.Trace.Single().Direction - Vector2.up).sqrMagnitude < .0001f,
+                "a missing arrow without corroboration stays cardinal");
         }
 
         private static void DashPresentation()

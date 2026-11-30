@@ -159,7 +159,8 @@ namespace CupheadHallownest
             bool shootActive = shootKeyboard || shootGamepad;
 
             bool bufferedShot = mod.Parry?.TakeBufferedInput(ParryInput.Shoot) == true;
-            mod.Weapons.HandleAttackInput(hero, shootActive || bufferedShot);
+            Aim aim = ReadAim();
+            mod.Weapons.HandleAttackInput(hero, shootActive || bufferedShot, aim);
 
             if (Input.GetKeyDown(KeyHeal)) TryHeal();
 
@@ -169,12 +170,12 @@ namespace CupheadHallownest
             }
             else if (Input.GetKeyDown(KeyEX))
             {
-                mod.Weapons.TriggerEXShot(hero);
+                mod.Weapons.TriggerEXShot(hero, aim);
             }
             else if (specialDownGamepad && !Input.GetKeyDown(KeyHeal) && mod.Super != null)
             {
                 if (mod.Super.CanUseSuper()) mod.Super.TriggerSuper();
-                else mod.Weapons.TriggerEXShot(hero);
+                else mod.Weapons.TriggerEXShot(hero, aim);
             }
 
             // 4. Switch Weapon (Tab key or Gamepad Dream Nail button)
@@ -259,19 +260,34 @@ namespace CupheadHallownest
             bool down = Input.GetKey(KeyCode.DownArrow), up = Input.GetKey(KeyCode.UpArrow);
             bool keyboard = left || right || down || up;
             var arrows = new Vector2((right ? 1 : 0) - (left ? 1 : 0), (up ? 1 : 0) - (down ? 1 : 0));
-            bool partialUpperLeftShot = !right && !down && (left != up) && Input.GetKey(KeyShoot);
-            if (keyboard && !partialUpperLeftShot) return arrows;
+            bool partialShot = arrows.sqrMagnitude == 1f && !(left && right) && !(up && down) &&
+                (Input.GetKey(KeyShoot) || Input.GetKey(KeyEX) || Input.GetKeyDown(KeyEX));
+            if (keyboard && !partialShot) return arrows;
 
             if (handler == null) handler = HollowKnightHostAdapter.InputHandlerField?.GetValue(hero) as InputHandler;
+            var actions = handler?.inputActions;
             var sampled = new Vector2(hero.move_input, hero.vertical_input);
-            var native = handler?.inputActions?.moveVector?.Vector ?? sampled;
-            if (!partialUpperLeftShot) return native;
+            var native = actions?.moveVector?.Vector ?? sampled;
+            if (!partialShot) return native;
 
-            // A partial arrow sample must not discard an upper-left chord already seen by the host.
+            // The individual native actions can still contain both axes when the combined vector drops one.
+            var digital = new Vector2(
+                (actions?.right?.IsPressed == true ? 1 : 0) - (actions?.left?.IsPressed == true ? 1 : 0),
+                (actions?.up?.IsPressed == true ? 1 : 0) - (actions?.down?.IsPressed == true ? 1 : 0));
+            if (IsMatchingDiagonal(digital, arrows)) return digital;
             MuzzleRules.AimAxes(native.x, native.y, false, out int x, out int y);
-            bool upperLeft = (x < 0 && y > 0) ||
-                (x <= 0 && y >= 0 && sampled.x < -.25f && sampled.y > .25f);
-            return upperLeft ? new Vector2(-1f, 1f) : arrows;
+            var combined = new Vector2(x, y);
+            if (IsMatchingDiagonal(combined, arrows)) return combined;
+
+            // Only recover an axis that another input sample actually reported.
+            var host = new Vector2(Mathf.Abs(sampled.x) > .25f ? Mathf.Sign(sampled.x) : 0f,
+                Mathf.Abs(sampled.y) > .25f ? Mathf.Sign(sampled.y) : 0f);
+            return IsMatchingDiagonal(host, arrows) && (x == 0 || x == host.x) && (y == 0 || y == host.y)
+                ? host : arrows;
         }
+
+        private static bool IsMatchingDiagonal(Vector2 candidate, Vector2 arrow) =>
+            candidate.x != 0f && candidate.y != 0f &&
+            (arrow.x == 0f || arrow.x == candidate.x) && (arrow.y == 0f || arrow.y == candidate.y);
     }
 }

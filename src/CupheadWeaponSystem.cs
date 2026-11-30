@@ -126,7 +126,7 @@ namespace CupheadHallownest
 
         internal void TryShoot(HeroController hero) => TryShoot(hero, false);
 
-        private void TryShoot(HeroController hero, bool continuous)
+        private void TryShoot(HeroController hero, bool continuous, Aim? inputAim = null)
         {
             if (launchingVolley || mod.Parry?.IsFrozen == true || (weapon == Weapon.Charge && !chargeRelease)) return;
             if (!CanShoot(hero))
@@ -142,7 +142,7 @@ namespace CupheadHallownest
             bool fullCharge = weapon == Weapon.Charge && chargeDuration >= WeaponProfiles.ChargeFullSeconds;
             if (fullCharge) shot = WeaponProfiles.ChargeFull;
 
-            Aim aim = mod.Inputs.ReadAim();
+            Aim aim = inputAim ?? mod.Inputs.ReadAim();
             Vector3 muzzle = PrepareMuzzle(hero, aim);
             Vector3 origin = CupheadCombatSystem.ClipMuzzle(mod.Host.BodyCollider.bounds.center, muzzle, out Collider2D wall);
             if (!LaunchVolley(hero, origin, aim, wall, shot, ex: false, fullCharge: fullCharge)) return;
@@ -176,14 +176,14 @@ namespace CupheadHallownest
                    !s.swimming && !s.inAcid && h.hero_state != GlobalEnums.ActorStates.hard_landing;
         }
 
-        internal void TriggerEXShot(HeroController h)
+        internal void TriggerEXShot(HeroController h, Aim? inputAim = null)
         {
             if (launchingVolley || !CanShoot(h) || mod.Super == null) return;
 
             var collider = mod.Host.BodyCollider;
             var shot = Profile.EX;
             if (collider == null || mod.Pool == null || !mod.Pool.HasCapacity(shot.Count) || !mod.Super.CanUseEX()) return;
-            Aim aim = mod.Inputs.ReadAim();
+            Aim aim = inputAim ?? mod.Inputs.ReadAim();
             Vector3 muzzle = PrepareMuzzle(h, aim);
             Vector2 dir = aim.Direction;
 
@@ -373,7 +373,7 @@ namespace CupheadHallownest
             mod.Effects.Spawn(point, mod.Atlas.MuzzleFlash(shotWeapon), angle, extent, false);
         }
 
-        internal void HandleAttackInput(HeroController h, bool isHeld)
+        internal void HandleAttackInput(HeroController h, bool isHeld, Aim? inputAim = null)
         {
             if (!ModEntry.Applies(h) || h.cState == null) return;
 
@@ -412,7 +412,7 @@ namespace CupheadHallownest
                     chargeDuration = Time.time - chargeStarted;
                     chargeRelease = true;
                 }
-                TryShoot(h);
+                TryShoot(h, false, inputAim);
                 return;
             }
 
@@ -421,7 +421,7 @@ namespace CupheadHallownest
                 float now = Time.time;
                 bool continuous = now - lastHeldFrame <= Time.deltaTime * 1.01f;
                 lastHeld = lastHeldFrame = now;
-                TryShoot(h, continuous);
+                TryShoot(h, continuous, inputAim);
             }
             else
             {

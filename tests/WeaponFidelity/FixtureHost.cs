@@ -177,6 +177,8 @@ public sealed class MoveVectorAction { public Vector2 Vector; }
 public sealed class HeroActions
 {
     public MoveVectorAction moveVector;
+    public readonly ActionState left = new ActionState(), right = new ActionState(),
+        up = new ActionState(), down = new ActionState();
     public readonly ActionState jump = new ActionState(), dash = new ActionState(), attack = new ActionState(),
         cast = new ActionState(), dreamNail = new ActionState(), superDash = new ActionState();
 }
