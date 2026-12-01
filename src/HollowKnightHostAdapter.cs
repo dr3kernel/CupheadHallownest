@@ -253,26 +253,36 @@ namespace CupheadHallownest
                 MaxVelocityCurrent(__instance) = __state.MaxVelocityCurrent;
                 __instance.maxVelocityFalling = __state.MaxVelocityFalling;
                 __instance.dampTimeY = __state.DampTimeY;
-                var mod = ModEntry.Instance;
-                var hero = HeroController.SilentInstance;
-                if (mod != null && mod.EnableDiagnostics.Value && hero != null &&
-                    camDiagRemaining > 0 && Time.unscaledTime >= nextCamDiagAt)
+                try
                 {
-                    camDiagRemaining--;
-                    nextCamDiagAt = Time.unscaledTime + 0.25f;
-                    var hp = hero.transform.position;
-                    var targetObj = CamTargetField?.GetValue(__instance) as Component;
-                    var tp = targetObj != null ? targetObj.transform.position : Vector3.zero;
-                    var cp = __instance.transform.position;
-                    var camObj = CamField?.GetValue(__instance);
-                    var vp = Vector3.zero;
-                    if (camObj != null)
+                    var mod = ModEntry.Instance;
+                    var hero = HeroController.SilentInstance;
+                    if (mod != null && mod.EnableDiagnostics.Value && hero != null &&
+                        camDiagRemaining > 0 && Time.unscaledTime >= nextCamDiagAt)
                     {
-                        var toVp = AccessTools.Method(camObj.GetType(), "WorldToViewportPoint", new[] { typeof(Vector3) });
-                        if (toVp != null && toVp.Invoke(camObj, new object[] { hp }) is Vector3 v) vp = v;
+                        camDiagRemaining--;
+                        nextCamDiagAt = Time.unscaledTime + 0.25f;
+                        var hp = hero.transform.position;
+                        var cp = __instance.transform.position;
+                        var targetObj = CamTargetField?.GetValue(__instance) as Component;
+                        string targetStr = targetObj != null
+                            ? FormattableString.Invariant($"({targetObj.transform.position.x:F2},{targetObj.transform.position.y:F2})")
+                            : "UNAVAILABLE";
+                        string viewportStr = "UNAVAILABLE";
+                        var camObj = CamField?.GetValue(__instance);
+                        if (camObj != null)
+                        {
+                            var toVp = AccessTools.Method(camObj.GetType(), "WorldToViewportPoint", new[] { typeof(Vector3) });
+                            if (toVp != null && toVp.Invoke(camObj, new object[] { hp }) is Vector3 v)
+                                viewportStr = FormattableString.Invariant($"({v.x:F2},{v.y:F2})");
+                        }
+                        mod.Log(FormattableString.Invariant(
+                            $"CH_CAMERA_DIAG hero=({hp.x:F2},{hp.y:F2}) target={targetStr} cam=({cp.x:F2},{cp.y:F2}) viewport={viewportStr} mode={__instance.mode}"));
                     }
-                    mod.Log(FormattableString.Invariant(
-                        $"CH_CAMERA_DIAG hero=({hp.x:F2},{hp.y:F2}) target=({tp.x:F2},{tp.y:F2}) cam=({cp.x:F2},{cp.y:F2}) viewport=({vp.x:F2},{vp.y:F2}) mode={__instance.mode}"));
+                }
+                catch (Exception diagError)
+                {
+                    ModEntry.Instance?.Log("CH_CAMERA_DIAG_ERROR " + diagError.Message);
                 }
             }
             return __exception;

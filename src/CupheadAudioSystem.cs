@@ -449,9 +449,20 @@ namespace CupheadHallownest
             }
         }
 
+        private static float nextVariationDiagAt;
+        private static int variationDiagRemaining = 32;
+
         internal static void PlayVariation(string groupPrefix, float volumeMultiplier = 1f)
         {
-            TryPlayVariation(groupPrefix, volumeMultiplier);
+            if (TryPlayVariation(groupPrefix, volumeMultiplier)) return;
+            var mod = ModEntry.Instance;
+            if (mod == null || !mod.EnableDiagnostics.Value || variationDiagRemaining <= 0 || Time.unscaledTime < nextVariationDiagAt)
+                return;
+            variationDiagRemaining--;
+            nextVariationDiagAt = Time.unscaledTime + 2f;
+            string reason = instance == null || instance.sfxSources == null ? "audio_uninitialized" :
+                GameManager.instance != null && GameManager.instance.isPaused ? "paused" : "clip_missing";
+            mod.Log($"CH_AUDIO_VARIATION_SKIPPED group={groupPrefix} reason={reason}");
         }
 
         internal static bool TryPlayVariation(string groupPrefix, float volumeMultiplier = 1f)
