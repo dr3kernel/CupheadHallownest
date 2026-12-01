@@ -39,9 +39,9 @@ namespace CupheadHallownest
                 try { Load(root, "atlas_weaponcharms_dlc"); }
                 catch (Exception e) { DlcError = e.Message; }
                 try { Load(root, "atlas_playerfx"); }
-                catch { }
+                catch (Exception e) { Debug.LogWarning("[CupheadHallownest] CH_ATLAS_OPTIONAL_FAILED atlas_playerfx: " + e.Message); }
                 try { Load(root, "atlas_equip_icons"); }
-                catch { }
+                catch (Exception e) { Debug.LogWarning("[CupheadHallownest] CH_ATLAS_OPTIONAL_FAILED atlas_equip_icons: " + e.Message); }
 
                 // Pre-cache key sequences
                 foreach (string prefix in new[] {

@@ -220,7 +220,7 @@ namespace CupheadHallownest
                 clips.Add("intro", new Clip(introSeq, introTimes, introSeq.Length / 24f, false));
                 clips.Add("hard_land", new Clip(introSeq, introTimes, introSeq.Length / 24f, false));
             }
-            catch { }
+            catch (Exception e) { Debug.LogWarning("[CupheadHallownest] CH_ANIM_OPTIONAL_FAILED intro/hard_land: " + e.Message); }
 
             // POWERUP / ABILITY ACQUIRED (24 FPS, 40 frames)
             try
@@ -230,7 +230,7 @@ namespace CupheadHallownest
                 for (int i = 0; i < powerTimes.Length; i++) powerTimes[i] = i / 24f;
                 clips.Add("powerup", new Clip(powerSeq, powerTimes, powerSeq.Length / 24f, false));
             }
-            catch { }
+            catch (Exception e) { Debug.LogWarning("[CupheadHallownest] CH_ANIM_OPTIONAL_FAILED powerup: " + e.Message); }
 
             // sharedassets8.assets 56 and 51, in serialized playback order.
             var death = new[] { "cuphead_hit_air_0001", "cuphead_hit_air_0002", "cuphead_hit_air_0003",

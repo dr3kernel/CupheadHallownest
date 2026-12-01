@@ -68,11 +68,21 @@ namespace CupheadHallownest
                 size, true, true, whetstone ? "parry-axe" : "parry-slap", ParryEffectKind.Spark);
         }
 
+        private int auraSkipLogsRemaining = 16;
+
         internal void ParryAura(CupheadAnimationSystem visual, ParryAuraVariant variant)
         {
             if (visual == null || !visual.HasRenderer) return;
             pool.DespawnParry(auraOnly: true);
-            if (!ParryArt.CanComposeAura(variant, auraA?.Length ?? 0, auraB?.Length ?? 0, pool.AvailableCount)) return;
+            if (!ParryArt.CanComposeAura(variant, auraA?.Length ?? 0, auraB?.Length ?? 0, pool.AvailableCount))
+            {
+                if (variant != ParryAuraVariant.Disabled && auraSkipLogsRemaining > 0)
+                {
+                    auraSkipLogsRemaining--;
+                    ModEntry.Instance?.ParryLog($"AURA_SKIPPED variant={variant} a={auraA?.Length ?? 0} b={auraB?.Length ?? 0} avail={pool.AvailableCount}");
+                }
+                return;
+            }
 
             // Unity's Time.time is constant across these activations in the same host frame.
             if (!SpawnAuraLayer(visual, auraA, 1, "parry-aura-a") ||
