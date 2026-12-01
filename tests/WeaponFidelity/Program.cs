@@ -1653,58 +1653,38 @@ namespace CupheadHallownest
             var releasePrefix = typeof(SourceJumpReleasePatch).GetMethod("Prefix", flags);
             var releaseFinalizer = typeof(SourceJumpReleasePatch).GetMethod("Finalizer", flags);
 
-            // 1. Default Hybrid V3 mode: +5-10% height over Native, -15-20% air time over Hybrid V2, native variable jump
+            // 1. Default S03 Natural Hybrid mode: +4% initial impulse (+6.3% height), 100% natural native gravity & hold
             Check(m.VerticalPhysicsProfile.Value == VerticalMotionProfile.Hybrid, "Hybrid vertical profile is the default");
             object[] jumpArgs = { hero, null };
             jumpPrefix.Invoke(null, jumpArgs);
-            Near(hero.JUMP_SPEED, 18f * CupheadMotor.HybridJumpSpeedMultiplier, "Hybrid V3 applies calibrated initial impulse");
-            Check(hero.JUMP_STEPS == CupheadMotor.HybridJumpSteps(8), "Hybrid V3 uses tighter hold window");
+            Near(hero.JUMP_SPEED, 18f * CupheadMotor.HybridJumpSpeedMultiplier, "Natural Hybrid applies gentle +4% impulse");
+            Check(hero.JUMP_STEPS == 8, "Natural Hybrid preserves native JUMP_STEPS hold window");
             jumpFinalizer.Invoke(null, new[] { hero, jumpArgs[1], null });
 
             body.velocity = new Vector2(2f, 18f);
             m.Host.BeginSourceAscent();
             object[] releaseArgs = { hero, null };
             releasePrefix.Invoke(null, releaseArgs);
-            Check(hero.JUMP_STEPS_MIN == 3, "Hybrid V3 preserves native JUMP_STEPS_MIN");
+            Check(hero.JUMP_STEPS_MIN == 3, "Natural Hybrid preserves native JUMP_STEPS_MIN");
             body.velocity = new Vector2(2f, 0f);
             releaseFinalizer.Invoke(null, new[] { hero, releaseArgs[1], null });
-            Near(body.velocity.y, 0f, "Hybrid V3 preserves native variable jump cut");
+            Near(body.velocity.y, 0f, "Natural Hybrid preserves native variable jump cut");
 
-            // While post-hold ascending (cState.jumping == false, velocity.y > 0), Hybrid V3 applies HybridAscentGravity
-            body.velocity = new Vector2(2f, 10f);
-            Check(m.Host.CanUseHybridCoast() && !m.Host.CanUseHybridDescent(), "Hybrid V3 owns post-hold apex coast");
+            // Free air in Natural Hybrid leaves native gravity untouched (no artificial slam)
+            body.velocity = new Vector2(2f, -4f);
+            Check(!m.Host.CanUseSourceGravity(), "Natural Hybrid preserves native gravity in free air");
             m.Host.CompletePhysicsStep();
-            Check(m.Host.VerticalGravityOwner == "hybrid", "telemetry reports hybrid during apex coast");
-            Near(body.velocity.y, 10f - CupheadMotor.HybridAscentGravity(m.MotionScale) * Time.fixedDeltaTime,
-                "Hybrid V3 apex coast steps by HybridAscentGravity");
-            m.Host.RestoreGravity();
+            Check(m.Host.VerticalGravityOwner == "native", "Natural Hybrid reports native gravity ownership");
+            Near(body.gravityScale, 0.79f, "Natural Hybrid leaves native gravityScale untouched");
+            Near(body.velocity.y, -4f, "Natural Hybrid applies zero artificial gravity slam");
 
-            // At apex / descent (velocity.y <= 0), Hybrid V3 applies HybridFallGravity
-            body.velocity = new Vector2(2f, 0f);
-            Check(m.Host.CanUseHybridDescent(), "Hybrid V3 activates dynamic descent at apex");
-            m.Host.CompletePhysicsStep();
-            Check(m.Host.VerticalGravityOwner == "hybrid", "telemetry distinguishes hybrid descent from native");
-            Near(body.velocity.y, -CupheadMotor.HybridFallGravity(m.MotionScale) * Time.fixedDeltaTime,
-                "Hybrid V3 descent steps by HybridFallGravity");
-            Near(body.velocity.x, 2f, "Hybrid V3 descent preserves horizontal reach velocity");
-            m.Visual.Tick();
-            Check(StateIs(m, "jump_descend"), "Hybrid V3 descent immediately synchronizes jump_descend animation");
-            m.Host.RestoreGravity();
-
-            // Verify experimental kinematic targets (Native vs Hybrid V2 vs Hybrid V3)
+            // Verify vertical accessibility: strictly higher and >= horizontal reach vs bed702f Native
             const float hkJumpSpeed = 16.65f, hkHoldSec = 0.20f, hkNativeG = 36f;
             float nativeH = hkJumpSpeed * hkHoldSec + (hkJumpSpeed * hkJumpSpeed) / (2f * hkNativeG);
-            float v2Time = hkHoldSec + hkJumpSpeed / hkNativeG + (float)Math.Sqrt(2f * nativeH / (CupheadMotor.OriginGravity(m.MotionScale) * 0.65f));
-            float v3Speed = hkJumpSpeed * CupheadMotor.HybridJumpSpeedMultiplier;
-            float v3Hold = hkHoldSec * CupheadMotor.HybridJumpStepsRatio;
-            float v3GUp = CupheadMotor.HybridAscentGravity(m.MotionScale);
-            float v3GDown = CupheadMotor.HybridFallGravity(m.MotionScale);
-            float v3H = v3Speed * v3Hold + (v3Speed * v3Speed) / (2f * v3GUp);
-            float v3Time = v3Hold + v3Speed / v3GUp + (float)Math.Sqrt(2f * v3H / v3GDown);
-            float heightGain = (v3H - nativeH) / nativeH;
-            float timeReduction = (v2Time - v3Time) / v2Time;
-            Check(heightGain >= 0.05f && heightGain <= 0.10f, "Hybrid V3 height gain +5-10% over Native, got " + heightGain);
-            Check(timeReduction >= 0.15f && timeReduction <= 0.20f, "Hybrid V3 air time -15-20% vs Hybrid V2, got " + timeReduction);
+            float s03Speed = hkJumpSpeed * CupheadMotor.HybridJumpSpeedMultiplier;
+            float s03H = s03Speed * hkHoldSec + (s03Speed * s03Speed) / (2f * hkNativeG);
+            float heightGain = (s03H - nativeH) / nativeH;
+            Check(heightGain >= 0.05f && heightGain <= 0.08f, "S03 Natural Hybrid height is slightly higher (+5-8%) over Native, got " + heightGain);
 
             // Hybrid Parry bounce delegates to native HeroController.Bounce()
             var bridge = new ParryBridge(hero, m);
@@ -1722,7 +1702,7 @@ namespace CupheadHallownest
             m.VerticalPhysicsProfile.Value = VerticalMotionProfile.Native;
             hero.cState.bouncing = false;
             body.velocity = new Vector2(2f, -3f);
-            Check(!m.Host.CanUseSourceGravity() && !m.Host.CanUseHybridDescent(), "Native profile never overrides gravity");
+            Check(!m.Host.CanUseSourceGravity(), "Native profile never overrides gravity");
             m.Host.CompletePhysicsStep();
             Near(body.gravityScale, 0.79f, "Native profile leaves gravityScale untouched on fall");
             Near(body.velocity.y, -3f, "Native profile leaves fall velocity untouched");

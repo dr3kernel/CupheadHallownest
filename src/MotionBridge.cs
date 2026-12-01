@@ -219,7 +219,6 @@ namespace CupheadHallownest
             else
             {
                 __instance.JUMP_SPEED = __state.Speed * CupheadMotor.HybridJumpSpeedMultiplier;
-                __instance.JUMP_STEPS = CupheadMotor.HybridJumpSteps(__state.Steps);
             }
 
             if (!logged)

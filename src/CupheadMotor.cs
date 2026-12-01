@@ -77,29 +77,14 @@ namespace CupheadHallownest
         internal static float OriginGravity(float scale) =>
             VerticalLimitPixelsPerSecond * VerticalLimitPixelsPerSecond / (FallingTimeCoefficient * SourceReferenceHz) * scale;
 
-        // Hybrid V3 profile: slightly higher (+6.3%) and snappier (-16.6% air time vs V2) jump
-        // while keeping native variable-jump release, Parry, pogo, double jump, wall-jump and Dash intact.
-        internal const float HybridJumpSpeedMultiplier = 1.32f;
-        internal const float HybridJumpStepsRatio = 0.80f;
-        internal static float HybridAscentGravity(float scale) => OriginGravity(scale) * 0.54f;
-        internal static float HybridFallGravity(float scale) => OriginGravity(scale) * 0.90f;
-
-        internal static int HybridJumpSteps(int nativeSteps) =>
-            Math.Max(1, (int)Math.Round(nativeSteps * HybridJumpStepsRatio));
+        // S03 Natural Hybrid profile: preserves bed702f native Knight gravity, hold window,
+        // variable jump cut, Parry, pogo, double jump, wall-jump and Dash, adjusting only
+        // initial jump impulse by +4% (+6.3% peak height, zero artificial gravity slam).
+        internal const float HybridJumpSpeedMultiplier = 1.04f;
 
         internal static float StepFreeAir(float verticalSpeed, float scale, float fixedSeconds)
         {
             return Math.Max(-VerticalLimitPixelsPerSecond * scale, verticalSpeed - OriginGravity(scale) * fixedSeconds);
-        }
-
-        internal static float StepHybridCoast(float verticalSpeed, float scale, float fixedSeconds)
-        {
-            return Math.Max(-VerticalLimitPixelsPerSecond * scale, verticalSpeed - HybridAscentGravity(scale) * fixedSeconds);
-        }
-
-        internal static float StepHybridDescent(float verticalSpeed, float scale, float fixedSeconds)
-        {
-            return Math.Max(-VerticalLimitPixelsPerSecond * scale, verticalSpeed - HybridFallGravity(scale) * fixedSeconds);
         }
     }
 }
