@@ -795,7 +795,7 @@ namespace CupheadHallownest
                     var col = colliders[i];
                     if (CupheadCombatSystem.BelongsToHero(col, owner) || !col.isActiveAndEnabled ||
                         (turretBody && !IsTargetable(CupheadCombatSystem.FindEnemyBody(col))) ||
-                        !CupheadCombatSystem.HasLineOfSight(origin, col, projectile: !turretBody)) continue;
+                        !CupheadCombatSystem.HasLineOfSight(origin, col, projectile: true)) continue;
                     Vector2 point = col.ClosestPoint(center);
                     var hit = CupheadCombatSystem.CreateHit(owner, damage, AttackTypes.Spell, (point - origin).normalized);
                     bool contacted = CupheadCombatSystem.HitCupheadContact(owner, col, point, contact, impacts, hit, false, weaponDamage: true);
@@ -1020,7 +1020,7 @@ namespace CupheadHallownest
                         {
                             var col = colliders[j];
                             if (CupheadCombatSystem.BelongsToHero(col, owner) || !col.isActiveAndEnabled ||
-                                !CupheadCombatSystem.HasLineOfSight(start, col, projectile: !TurretDeploying)) continue;
+                                !CupheadCombatSystem.HasLineOfSight(start, col, projectile: true)) continue;
                             var enemy = LobberEx || TurretDeploying ? CupheadCombatSystem.FindEnemyBody(col) : null;
                             if (LobberEx && enemy != null)
                             {

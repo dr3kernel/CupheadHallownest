@@ -241,7 +241,7 @@ namespace CupheadHallownest
             if (!confirmParryDamage)
             {
                 responder = col.GetComponentInParent<IHitResponder>();
-                if (responder == null && (UnrestrictedCombat || !IsSolid(col))) responder = col.GetComponentInChildren<IHitResponder>();
+                if (responder == null && ((UnrestrictedCombat && weaponDamage) || !IsSolid(col))) responder = col.GetComponentInChildren<IHitResponder>();
             }
             var health = responder as HealthManager;
             if (!confirmParryDamage && health == null)
