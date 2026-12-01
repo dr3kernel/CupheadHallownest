@@ -206,6 +206,8 @@ namespace CupheadHallownest
             __state = default;
             var hero = HeroController.SilentInstance;
             if (!ModEntry.Applies(hero) || hero.cState == null) return;
+            var s = hero.cState;
+            if (s.dead || s.hazardDeath || s.hazardRespawning) return;
             if (__instance.mode != CameraController.CameraMode.FOLLOWING &&
                 __instance.mode != CameraController.CameraMode.LOCKED) return;
 
@@ -219,7 +221,7 @@ namespace CupheadHallownest
                 (hero.transitionState == GlobalEnums.HeroTransitionState.ENTERING_SCENE &&
                  hero.gatePosition == GlobalEnums.GatePosition.top);
             bool fastFall = vel.y < -10f || topGateDrop;
-            float neededVelocity = Mathf.Max(speedX, speedY) + 6f;
+            float neededVelocity = Mathf.Min(40f, Mathf.Max(speedX, speedY) + 6f);
             float currentCap = MaxVelocityCurrent(__instance);
 
             if (!fastFall && neededVelocity <= currentCap) return;
