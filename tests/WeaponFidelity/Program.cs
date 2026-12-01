@@ -172,6 +172,7 @@ namespace CupheadHallownest
             Run("native Knight vertical jump, gravity, variable jump and Parry bounce are default with opt-in Cuphead vertical physics", NativeKnightVerticalPhysicsAndOptInCuphead);
             Run("Cuphead Classic HUD renders retro HP, EX cards, SOUL cup, Geo, A/B weapons, Charm and supports legacy fallback", CupheadClassicHudAndFallback);
             Run("Super Arts I/II/III enforce Energy Beam midair hover, Invincibility FX pulse and Giant Ghost spatial bounds", SuperArtsMidairHoverInvincibilityFxAndGhostBounds);
+            Run("Aim Lock recovers ghosted keyboard diagonal axis and hot-path pool recycling stays bounded", DiagonalAimLockAndPoolStability);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -2232,6 +2233,37 @@ namespace CupheadHallownest
                   Mathf.Abs(pos.y - anchor.y) <= CupheadSuperSystem.GhostMaxVerticalRange + 0.01f,
                 "Giant Ghost stays within spatial combat bounds");
             m.Super.CancelSuper("test");
+        }
+
+        private static void DiagonalAimLockAndPoolStability()
+        {
+            var m = Fixture();
+            var hero = m.Hero;
+            hero.cState.onGround = true;
+
+            // 1. Aim Lock recovers ghosted diagonal axis when keyboard drops one arrow under Shift
+            Input.Held.Clear();
+            Input.Held.Add(KeyCode.LeftArrow);
+            Input.Held.Add(m.Inputs.KeyLockAim);
+            hero.inputHandler.inputActions.left.IsPressed = true;
+            hero.inputHandler.inputActions.up.IsPressed = true;
+            m.Inputs.PollInput();
+            var aim = m.Inputs.ReadAim();
+            Check(aim.Locked && aim.Direction.x < -0.5f && aim.Direction.y > 0.5f,
+                "Aim Lock recovers upper-left diagonal from native action when keyboard chord ghosts");
+            Input.Held.Clear();
+            hero.inputHandler.inputActions.left.IsPressed = false;
+            hero.inputHandler.inputActions.up.IsPressed = false;
+
+            // 2. Bounded pool recycling across 200 spawn/despawn cycles without saturation or leak
+            for (int i = 0; i < 200; i++)
+            {
+                var bullet = m.Pool.Spawn();
+                Check(bullet != null, "BulletPool never saturates when recycled");
+                m.Pool.Despawn(bullet);
+            }
+            Check(m.Pool.ActiveCount == 0 && m.Pool.HasCapacity(16),
+                "BulletPool returns cleanly to zero active with full capacity");
         }
 
         private static void StableVisualAnchor()

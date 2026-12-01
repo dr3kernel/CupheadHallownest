@@ -261,7 +261,7 @@ namespace CupheadHallownest
             bool keyboard = left || right || down || up;
             var arrows = new Vector2((right ? 1 : 0) - (left ? 1 : 0), (up ? 1 : 0) - (down ? 1 : 0));
             bool partialShot = arrows.sqrMagnitude == 1f && !(left && right) && !(up && down) &&
-                (Input.GetKey(KeyShoot) || Input.GetKey(KeyEX) || Input.GetKeyDown(KeyEX));
+                (Input.GetKey(KeyShoot) || Input.GetKey(KeyEX) || Input.GetKeyDown(KeyEX) || IsAimLocked);
             if (keyboard && !partialShot) return arrows;
 
             if (handler == null) handler = HollowKnightHostAdapter.InputHandlerField?.GetValue(hero) as InputHandler;
