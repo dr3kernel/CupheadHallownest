@@ -170,6 +170,7 @@ namespace CupheadHallownest
             Run("Whetstone keeps its own body frame through hit-stop and leaves bench poses behind", WhetstonePresentation);
             Run("keyboard routes A to Soul healing, V to EX and B to Super", KeyboardHealExAndSuper);
             Run("Parry ascent preserves launch impulse, reaches full-jump clearance and resists JumpReleased", ParryAscentHeightAndReleaseProtection);
+            Run("Cuphead Classic HUD renders retro HP, EX cards, SOUL cup, Geo, A/B weapons, Charm and supports legacy fallback", CupheadClassicHudAndFallback);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -2052,6 +2053,79 @@ namespace CupheadHallownest
             {
                 Screen.width = 1280;
                 Screen.height = 720;
+            }
+        }
+
+        private static void CupheadClassicHudAndFallback()
+        {
+            var directory = Directory.CreateTempSubdirectory("origin-classic-hud-");
+            try
+            {
+                var assets = Directory.CreateDirectory(Path.Combine(directory.FullName, "hud"));
+                for (int i = 1; i <= 6; i++)
+                    File.WriteAllBytes(Path.Combine(assets.FullName, $"hud_ch_card_flip_{i:D4}.png"), new byte[] { 1 });
+                File.WriteAllBytes(Path.Combine(assets.FullName, "hud_hp_3.png"), new byte[] { 1 });
+                File.WriteAllBytes(Path.Combine(assets.FullName, "equip_icon_weapon_peashot_0001.png"), new byte[] { 1 });
+                File.WriteAllBytes(Path.Combine(assets.FullName, "equip_icon_weapon_spread_grey_0001.png"), new byte[] { 1 });
+
+                var hud = new HudScene(soulAvailable: true);
+                hud.Mod.AssetRoot = directory.FullName;
+                hud.Mod.ClassicHUD.Value = true;
+                hud.Mod.EquippedWeaponB = ModEntry.Weapon.Spread;
+                hud.Mod.IsUsingWeaponB = false;
+                var data = hud.Mod.Hero.playerData;
+                data.health = 3;
+                data.geo = 4321;
+                data.MPCharge = 66;
+                data.maxMP = 99;
+                data.MPReserve = 22;
+                data.MPReserveMax = 33;
+                hud.Mod.Meter.Set(45f);
+                hud.LateUpdate();
+
+                foreach (var (width, height) in new[] { (800, 600), (1280, 720), (2560, 1080), (640, 960) })
+                {
+                    Screen.width = width;
+                    Screen.height = height;
+                    PaintHud(hud);
+                    Check(hud.HealthMask.forceRenderingOff && hud.SoulOrb.forceRenderingOff && hud.GeoCounter.forceRenderingOff,
+                        "Classic HUD suppresses native HP, Soul and Geo when enabled");
+                    Check(GUI.Labels.Contains("/ 5"), "Classic HUD shows retro HP capacity");
+                    Check(GUI.Labels.Contains("66/99"), "Classic HUD shows SOUL cup readout");
+                    Check(GUI.Labels.Contains("Geo 4321"), "Classic HUD shows Geo counter");
+                    Check(GUI.Labels.Contains("A") && GUI.Labels.Contains("B") && GUI.Labels.Contains("Peashooter"),
+                        "Classic HUD shows A/B weapon slots and active weapon name");
+                    Check(GUI.Labels.Contains("Smoke Bomb"), "Classic HUD shows equipped Charm");
+                    Near(GUI.CroppedTextures.Single().Draw.height, 7.5f, "Classic HUD renders original partial EX card");
+                    foreach (var item in GUI.LabelLayouts)
+                        Check(item.Bounds.x >= 0f && item.Bounds.y >= 0f &&
+                            (item.Bounds.x + item.Bounds.width) * item.Scale.x <= width + .01f &&
+                            (item.Bounds.y + item.Bounds.height) * item.Scale.y <= height + .01f,
+                            item.Text + " stays inside viewport in Classic HUD at " + width + "x" + height);
+                }
+
+                // Fallback to previous upper-left HUD
+                Screen.width = 1280;
+                Screen.height = 720;
+                hud.Mod.ClassicHUD.Value = false;
+                PaintHud(hud);
+                Check(GUI.LabelLayouts.Single(item => item.Text == "Peashooter").Bounds.y == 52f,
+                    "disabling ClassicHUD restores the previous upper-left HUD");
+
+                // Native HUD restoration preserved
+                hud.Mod.ClassicHUD.Value = true;
+                hud.Mod.SuppressNativeHUD.Value = false;
+                PaintHud(hud);
+                Check(!hud.HealthMask.forceRenderingOff && !hud.SoulOrb.forceRenderingOff && !hud.GeoCounter.forceRenderingOff,
+                    "disabling SuppressNativeHUD restores native Hollow Knight HUD");
+
+                hud.Mod.UI.ReleaseAssets();
+            }
+            finally
+            {
+                Screen.width = 1280;
+                Screen.height = 720;
+                directory.Delete(recursive: true);
             }
         }
 

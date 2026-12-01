@@ -213,8 +213,12 @@ namespace CupheadHallownest
         internal string AssetRoot = "fixture-no-game";
         internal readonly Setting<string> HudAssetDirectory = new Setting<string>();
         internal readonly Setting<bool> EnableHUD = new Setting<bool> { Value = true };
+        internal readonly Setting<bool> ClassicHUD = new Setting<bool> { Value = false };
         internal readonly Setting<bool> ShowSoulStatus = new Setting<bool>();
         internal readonly Setting<bool> SuppressNativeHUD = new Setting<bool> { Value = true };
+        internal Weapon EquippedWeaponA => Weapons?.CurrentWeapon ?? Weapon.Peashooter;
+        internal Weapon EquippedWeaponB { get; set; } = Weapon.Spread;
+        internal bool IsUsingWeaponB { get; set; }
         internal readonly CupheadCharmSystem Charms = new CupheadCharmSystem();
         internal readonly AttackContact SuperContact = new AttackContact(new GameObject());
         internal readonly BulletPool Pool = new BulletPool();

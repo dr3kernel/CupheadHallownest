@@ -59,7 +59,10 @@ namespace CupheadHallownest
         private ConfigEntry<CupheadCharm> charm;
         private ConfigEntry<bool> useShotB;
         private bool open, help;
-        private bool UsingB => useShotB.Value;
+        private bool UsingB => useShotB != null && useShotB.Value;
+        internal Weapon WeaponA => shotA != null ? shotA.Value : (mod?.Weapons?.CurrentWeapon ?? Weapon.Peashooter);
+        internal Weapon WeaponB => shotB != null ? shotB.Value : Weapon.Spread;
+        internal bool IsUsingWeaponB => UsingB;
         private bool releasePending;
         private int closedFrame;
         private HeroActions capturedActions;

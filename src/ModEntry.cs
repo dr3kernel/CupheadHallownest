@@ -44,6 +44,7 @@ namespace CupheadHallownest
         internal ConfigEntry<bool> AutoActivate;
         internal ConfigEntry<bool> EnableDiagnostics;
         internal ConfigEntry<bool> EnableHUD;
+        internal ConfigEntry<bool> ClassicHUD;
         internal ConfigEntry<bool> SuppressNativeHUD;
         internal ConfigEntry<bool> ShowSoulStatus;
         internal ConfigEntry<string> HudAssetDirectory;
@@ -76,6 +77,9 @@ namespace CupheadHallownest
 
         public enum Weapon { Peashooter, Spread, Chaser, Roundabout, Lobber, Charge, Crackshot, Converge, TwistUp }
         public Weapon CurrentWeapon => Weapons?.CurrentWeapon ?? Weapon.Peashooter;
+        internal Weapon EquippedWeaponA => equipment != null ? equipment.WeaponA : CurrentWeapon;
+        internal Weapon EquippedWeaponB => equipment != null ? equipment.WeaponB : Weapon.Spread;
+        internal bool IsUsingWeaponB => equipment?.IsUsingWeaponB == true;
         private HeroController respawnHero;
         private int respawnSceneHandle;
         private bool respawnEntryComplete;
@@ -114,6 +118,8 @@ namespace CupheadHallownest
                 VisualSize = Config.Bind("OriginalVisual", "SizeMultiplier", 1f, "Scale multiplier for Cuphead sprite visual.");
                 VisualY = Config.Bind("OriginalVisual", "VerticalOffset", 0f, "Vertical offset in world units.");
                 EnableHUD = Config.Bind("UI", "EnableHUD", true, "Show on-screen Cuphead weapon and card status.");
+                ClassicHUD = Config.Bind("UI", "ClassicHUD", true,
+                    "Use the Cuphead Classic bottom-left HUD (retro HP, EX cards, SOUL cup, Geo, A/B weapons and Charm). Set false to fall back to the previous upper-left HUD.");
                 SuppressNativeHUD = Config.Bind("UI", "SuppressNativeHUD", true,
                     "Replace native HP, Soul and Geo renderers when the Cuphead HUD can present their information.");
                 ShowSoulStatus = Config.Bind("UI", "ShowSoulStatus", false,
