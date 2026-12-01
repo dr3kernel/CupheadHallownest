@@ -47,6 +47,7 @@ namespace CupheadHallownest
         internal ConfigEntry<bool> AutoActivate;
         internal ConfigEntry<bool> EnableDiagnostics;
         internal ConfigEntry<bool> EnableHUD;
+        internal ConfigEntry<HudPresentationStyle> HudStyle;
         internal ConfigEntry<bool> ClassicHUD;
         internal ConfigEntry<bool> SuppressNativeHUD;
         internal ConfigEntry<bool> ShowSoulStatus;
@@ -129,8 +130,10 @@ namespace CupheadHallownest
                 VisualSize = Config.Bind("OriginalVisual", "SizeMultiplier", 1f, "Scale multiplier for Cuphead sprite visual.");
                 VisualY = Config.Bind("OriginalVisual", "VerticalOffset", 0f, "Vertical offset in world units.");
                 EnableHUD = Config.Bind("UI", "EnableHUD", true, "Show on-screen Cuphead weapon and card status.");
+                HudStyle = Config.Bind("UI", "HudStyle", HudPresentationStyle.Hallownest,
+                    "HUD visual presentation: Hallownest (integrated Hollow Knight aesthetic, default), Classic (Cuphead bottom-left plaque), or Legacy (previous upper-left row).");
                 ClassicHUD = Config.Bind("UI", "ClassicHUD", true,
-                    "Use the Cuphead Classic bottom-left HUD (retro HP, EX cards, SOUL cup, Geo, A/B weapons and Charm). Set false to fall back to the previous upper-left HUD.");
+                    "Legacy toggle preserved for compatibility. Use UI.HudStyle = Classic or Legacy to switch presentation.");
                 SuppressNativeHUD = Config.Bind("UI", "SuppressNativeHUD", true,
                     "Replace native HP, Soul and Geo renderers when the Cuphead HUD can present their information.");
                 ShowSoulStatus = Config.Bind("UI", "ShowSoulStatus", false,

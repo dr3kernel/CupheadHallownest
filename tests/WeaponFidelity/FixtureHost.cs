@@ -231,6 +231,7 @@ namespace CupheadHallownest
         internal string AssetRoot = "fixture-no-game";
         internal readonly Setting<string> HudAssetDirectory = new Setting<string>();
         internal readonly Setting<bool> EnableHUD = new Setting<bool> { Value = true };
+        internal readonly Setting<HudPresentationStyle> HudStyle = new Setting<HudPresentationStyle> { Value = HudPresentationStyle.Legacy };
         internal readonly Setting<bool> ClassicHUD = new Setting<bool> { Value = false };
         internal readonly Setting<bool> ShowSoulStatus = new Setting<bool>();
         internal readonly Setting<bool> SuppressNativeHUD = new Setting<bool> { Value = true };

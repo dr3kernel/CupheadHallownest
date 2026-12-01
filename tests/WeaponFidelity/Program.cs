@@ -176,6 +176,7 @@ namespace CupheadHallownest
             Run("CameraFollowPatch tracks fast falls, horizontal dash and top-gate drops without disturbing cinematics", CameraFollowTracksFastFallsTopGatesAndPreservesLockedModes);
             Run("Aim Integrity unifies all 8 directions on ground/air for Z+X+Up+Left and anti-ghosting WASD", AimIntegrityAllEightDirectionsAndAntiGhostingPreset);
             Run("UnrestrictedCombat profile passes through terrain to hit enemies and barrels while preserving Lobber bounces and deduplication", UnrestrictedCombatProfileAndLobberBounces);
+            Run("Hallownest HUD renders frameless integrated aesthetic with masks, SOUL vessel, EX cards, Geo, A/B, Charm and Classic fallback", HallownestHudPresentationAndClassicFallback);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -2415,6 +2416,70 @@ namespace CupheadHallownest
             for (int i = 0; i < 100 && m.Pool.ActiveCount != 0; i++) Step(m, 0.02f);
             Check(m.Pool.ActiveCount == 0 && floorContacts == 3,
                 "Lobber preserves two rebounds and one terminal floor impact in UnrestrictedCombat");
+        }
+
+        private static void HallownestHudPresentationAndClassicFallback()
+        {
+            var directory = Directory.CreateTempSubdirectory("origin-hallownest-hud-");
+            try
+            {
+                var assets = Directory.CreateDirectory(Path.Combine(directory.FullName, "hud"));
+                for (int i = 1; i <= 6; i++)
+                    File.WriteAllBytes(Path.Combine(assets.FullName, $"hud_ch_card_flip_{i:D4}.png"), new byte[] { 1 });
+                File.WriteAllBytes(Path.Combine(assets.FullName, "hud_hp_3.png"), new byte[] { 1 });
+                File.WriteAllBytes(Path.Combine(assets.FullName, "equip_icon_weapon_peashot_0001.png"), new byte[] { 1 });
+                File.WriteAllBytes(Path.Combine(assets.FullName, "equip_icon_weapon_spread_grey_0001.png"), new byte[] { 1 });
+
+                var hud = new HudScene(soulAvailable: true);
+                hud.Mod.AssetRoot = directory.FullName;
+                hud.Mod.HudStyle.Value = HudPresentationStyle.Hallownest;
+                hud.Mod.EquippedWeaponB = ModEntry.Weapon.Spread;
+                var data = hud.Mod.Hero.playerData;
+                data.health = 3;
+                data.healthBlue = 2;
+                data.geo = 8888;
+                data.MPCharge = 75;
+                data.maxMP = 99;
+                data.MPReserve = 33;
+                data.MPReserveMax = 66;
+                hud.Mod.Meter.Set(45f);
+                hud.LateUpdate();
+
+                foreach (var (width, height) in new[] { (800, 600), (1280, 720), (2560, 1080), (640, 960) })
+                {
+                    Screen.width = width;
+                    Screen.height = height;
+                    PaintHud(hud);
+                    Check(GUI.TextureRects.All(r => r.width < 500f),
+                        "Hallownest HUD removes the predominant rectangular plaque");
+                    Check(GUI.Labels.Contains("/ 5") && GUI.Labels.Contains("75/99") && GUI.Labels.Contains("Geo 8888"),
+                        "Hallownest HUD displays HP, SOUL vessel readout and Geo");
+                    Check(GUI.Labels.Contains("A") && GUI.Labels.Contains("B") && GUI.Labels.Contains("Peashooter") &&
+                          GUI.Labels.Contains("Smoke Bomb"), "Hallownest HUD displays A/B weapons and Charm");
+                    Near(GUI.CroppedTextures.Single().Draw.height, 7.5f, "Hallownest HUD renders original partial EX card");
+                    foreach (var item in GUI.LabelLayouts)
+                        Check(item.Bounds.x >= 0f && item.Bounds.y >= 0f &&
+                            (item.Bounds.x + item.Bounds.width) * item.Scale.x <= width + .01f &&
+                            (item.Bounds.y + item.Bounds.height) * item.Scale.y <= height + .01f,
+                            item.Text + " stays inside viewport in Hallownest HUD at " + width + "x" + height);
+                }
+
+                // Fallback to Classic HUD works seamlessly
+                Screen.width = 1280;
+                Screen.height = 720;
+                hud.Mod.HudStyle.Value = HudPresentationStyle.Classic;
+                PaintHud(hud);
+                Check(GUI.TextureRects.Any(r => r.width >= 550f),
+                    "switching HudStyle to Classic restores the Cuphead Classic plaque HUD");
+
+                hud.Mod.UI.ReleaseAssets();
+            }
+            finally
+            {
+                Screen.width = 1280;
+                Screen.height = 720;
+                directory.Delete(recursive: true);
+            }
         }
 
         private static void StableVisualAnchor()

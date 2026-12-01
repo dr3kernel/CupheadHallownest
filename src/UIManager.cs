@@ -5,6 +5,13 @@ using UnityEngine;
 
 namespace CupheadHallownest
 {
+    public enum HudPresentationStyle
+    {
+        Hallownest,
+        Classic,
+        Legacy
+    }
+
     /// <summary>
     /// Authentic Cuphead HUD Manager.
     /// Directly renders original extracted Studio MDHR sprites:
@@ -41,6 +48,13 @@ namespace CupheadHallownest
         private const float CharmLabelWidth = 176f;
         private const float MinimumLayoutWidth = CharmX + RowHeight + 6f + CharmLabelWidth + 24f;
         private const float ClassicLayoutWidth = 604f;
+        private const float HallownestLayoutWidth = 620f;
+
+        private static readonly Color BoneIvory = new Color(0.93f, 0.92f, 0.88f, 0.95f);
+        private static readonly Color VoidShadow = new Color(0.08f, 0.09f, 0.11f, 0.82f);
+        private static readonly Color PaleSoul = new Color(0.92f, 0.97f, 1.0f, 0.96f);
+        private static readonly Color PaleFiligree = new Color(0.76f, 0.78f, 0.82f, 0.55f);
+        private static readonly Color LifebloodBlue = new Color(0.38f, 0.78f, 0.98f, 0.96f);
 
         private static readonly Color InkColor = new Color(0.11f, 0.09f, 0.08f, 0.90f);
         private static readonly Color CreamBorder = new Color(0.95f, 0.88f, 0.70f, 0.95f);
@@ -397,14 +411,17 @@ namespace CupheadHallownest
 
             try
             {
-                bool useClassic = mod.ClassicHUD?.Value == true;
-                float layoutWidth = useClassic ? ClassicLayoutWidth : MinimumLayoutWidth;
+                HudPresentationStyle style = ResolveHudStyle();
+                float layoutWidth = style == HudPresentationStyle.Hallownest ? HallownestLayoutWidth :
+                    style == HudPresentationStyle.Classic ? ClassicLayoutWidth : MinimumLayoutWidth;
                 // Keep the 720-high reference scale while reserving room for the entire row.
                 float uiScale = Mathf.Min(ScaleSystem.HudScale(Screen.width, Screen.height),
                     Screen.width / layoutWidth);
                 GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1f));
 
-                if (useClassic)
+                if (style == HudPresentationStyle.Hallownest)
+                    PaintHallownestHud(hero, exclusive, showHealth);
+                else if (style == HudPresentationStyle.Classic)
                     PaintClassicHud(hero, exclusive, showHealth, uiScale);
                 else
                     PaintLegacyHud(hero, exclusive, showHealth);
@@ -417,6 +434,241 @@ namespace CupheadHallownest
                 GUI.color = previousColor;
                 GUI.matrix = previousMatrix;
             }
+        }
+
+        private HudPresentationStyle ResolveHudStyle()
+        {
+            if (mod.HudStyle != null)
+            {
+                var configured = mod.HudStyle.Value;
+                if (configured == HudPresentationStyle.Legacy && mod.ClassicHUD?.Value == true)
+                    return HudPresentationStyle.Classic;
+                return configured;
+            }
+            return mod.ClassicHUD?.Value == true ? HudPresentationStyle.Classic : HudPresentationStyle.Legacy;
+        }
+
+        private void PaintHallownestHud(HeroController hero, bool exclusive, bool showHealth)
+        {
+            const float left = 24f;
+            const float top = 18f;
+
+            // 1. Floating Hallownest SOUL vessel (no rectangular box)
+            if (exclusive || mod.ShowSoulStatus?.Value == true)
+                DrawHallownestSoulVessel(hero, left, top);
+
+            // Delicate horizontal bone filigree dividing masks and EX cards
+            Color prev = GUI.color;
+            try
+            {
+                GUI.color = PaleFiligree;
+                GUI.DrawTexture(new Rect(left + 64f, top + 40f, 250f, 1.5f), Texture2D.whiteTexture);
+                GUI.color = BoneIvory;
+                GUI.DrawTexture(new Rect(left + 64f, top + 39f, 18f, 3f), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(left + 306f, top + 39f, 8f, 3f), Texture2D.whiteTexture);
+            }
+            finally { GUI.color = prev; }
+
+            // 2. Masks / Retro HP floating above the filigree
+            const float vitalsX = left + 68f;
+            if (showHealth) DrawOriginalHP(hero, vitalsX, top + 2f, 32f, 78f);
+            else if (exclusive) DrawNumericHealth(hero, vitalsX, top + 2f, 110f, 32f);
+            if (exclusive && hero.playerData != null)
+                DrawHallownestMaskPips(hero, vitalsX + 124f, top + 10f);
+
+            // 3. Original 5 EX Cards floating below the filigree
+            DrawOriginalCards(mod.Meter, vitalsX, top + 46f, 32f, 128f);
+
+            // 4. Geo diamond emblem + counter beside EX cards
+            if (exclusive)
+            {
+                DrawHallownestGeo(hero, vitalsX + 106f, top + 46f);
+                DrawSpecialHealth(hero, vitalsX, top + 84f, 510f);
+            }
+
+            // 5. Floating Weapons A/B + Charm loadout (right of vitals, no box)
+            const float equipX = left + 332f;
+            DrawHallownestWeaponsAB(equipX, top + 2f);
+            DrawHallownestCharm(equipX, top + 46f);
+        }
+
+        private void DrawHallownestSoulVessel(HeroController hero, float x, float y)
+        {
+            var data = hero.playerData;
+            if (data == null) return;
+            var soul = (Charge: data.MPCharge, Capacity: data.maxMP, Reserve: data.MPReserve,
+                ReserveCapacity: data.MPReserveMax, Limited: data.soulLimited || BossSequenceController.BoundShell);
+            if (classicSoulLabel == null || !lastSoul.Equals(soul))
+            {
+                lastSoul = soul;
+                soulLabel = "SOUL   " + soul.Charge + " / " + soul.Capacity + (soul.Limited ? "  ·  Limited" : "");
+                classicSoulLabel = soul.Charge + "/" + soul.Capacity + (soul.Limited ? "!" : "");
+                reserveLabel = soul.ReserveCapacity > 0 ? "Reserve   " + soul.Reserve + " / " + soul.ReserveCapacity : null;
+            }
+
+            float fill = soul.Capacity > 0 ? Mathf.Clamp01((float)soul.Charge / soul.Capacity) : 0f;
+            Color prev = GUI.color;
+            try
+            {
+                // Ornamental Hallownest crest arch above vessel
+                GUI.color = BoneIvory;
+                GUI.DrawTexture(new Rect(x + 14f, y + 1f, 24f, 2f), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(x + 22f, y - 2f, 8f, 3f), Texture2D.whiteTexture);
+
+                // Octagonal/layered void vessel silhouette (no rectangular frame)
+                GUI.color = BoneIvory;
+                GUI.DrawTexture(new Rect(x + 8f, y + 6f, 36f, 44f), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(x + 4f, y + 12f, 44f, 32f), Texture2D.whiteTexture);
+
+                var inner = new Rect(x + 8f, y + 10f, 36f, 36f);
+                GUI.color = VoidShadow;
+                GUI.DrawTexture(inner, Texture2D.whiteTexture);
+
+                if (fill > 0f)
+                {
+                    float h = inner.height * fill;
+                    float ly = inner.y + inner.height - h;
+                    GUI.color = soul.Limited ? SoulLimitedLiquid : PaleSoul;
+                    GUI.DrawTexture(new Rect(inner.x + 2f, ly, inner.width - 4f, h), Texture2D.whiteTexture);
+                    GUI.color = Color.white;
+                    GUI.DrawTexture(new Rect(inner.x + 2f, ly, inner.width - 4f, Mathf.Min(2.5f, h)), Texture2D.whiteTexture);
+                }
+
+                // Small reserve Soul vessel pips below the main orb
+                if (soul.ReserveCapacity > 0)
+                {
+                    int vessels = Mathf.Clamp(soul.ReserveCapacity / 33, 1, 3);
+                    float perVessel = (float)soul.ReserveCapacity / vessels;
+                    for (int i = 0; i < vessels; i++)
+                    {
+                        float vx = x + 6f + i * 14f;
+                        float vFill = Mathf.Clamp01((soul.Reserve - i * perVessel) / perVessel);
+                        GUI.color = BoneIvory;
+                        GUI.DrawTexture(new Rect(vx, y + 54f, 10f, 10f), Texture2D.whiteTexture);
+                        GUI.color = VoidShadow;
+                        GUI.DrawTexture(new Rect(vx + 1.5f, y + 55.5f, 7f, 7f), Texture2D.whiteTexture);
+                        if (vFill > 0f)
+                        {
+                            GUI.color = soul.Limited ? SoulLimitedLiquid : PaleSoul;
+                            float vh = 7f * vFill;
+                            GUI.DrawTexture(new Rect(vx + 1.5f, y + 62.5f - vh, 7f, vh), Texture2D.whiteTexture);
+                        }
+                    }
+                }
+            }
+            finally { GUI.color = prev; }
+
+            GUI.Label(new Rect(x - 2f, y + 66f, 56f, 18f), classicSoulLabel, ClassicSmallStyle());
+        }
+
+        private static void DrawHallownestMaskPips(HeroController hero, float x, float y)
+        {
+            var data = hero.playerData;
+            if (data == null) return;
+            int max = Mathf.Clamp(data.CurrentMaxHealth, 1, 11);
+            int cur = Mathf.Clamp(data.health, 0, max);
+            int blue = Mathf.Clamp(data.healthBlue, 0, 6);
+            Color prev = GUI.color;
+            try
+            {
+                for (int i = 0; i < max; i++)
+                {
+                    float mx = x + i * 11f;
+                    GUI.color = VoidShadow;
+                    GUI.DrawTexture(new Rect(mx, y, 8f, 12f), Texture2D.whiteTexture);
+                    GUI.color = i < cur ? BoneIvory : PaleFiligree;
+                    GUI.DrawTexture(new Rect(mx + 1f, y + 1f, 6f, 10f), Texture2D.whiteTexture);
+                    if (i < cur)
+                    {
+                        GUI.color = VoidShadow;
+                        GUI.DrawTexture(new Rect(mx + 2f, y + 5f, 1.5f, 3f), Texture2D.whiteTexture);
+                        GUI.DrawTexture(new Rect(mx + 4.5f, y + 5f, 1.5f, 3f), Texture2D.whiteTexture);
+                    }
+                }
+                for (int i = 0; i < blue; i++)
+                {
+                    float bx = x + (max + i) * 11f;
+                    GUI.color = LifebloodBlue;
+                    GUI.DrawTexture(new Rect(bx + 1f, y + 1f, 6f, 10f), Texture2D.whiteTexture);
+                }
+            }
+            finally { GUI.color = prev; }
+        }
+
+        private void DrawHallownestGeo(HeroController hero, float x, float y)
+        {
+            int geo = hero.playerData.geo;
+            if (geoLabel == null || lastGeo != geo) geoLabel = "Geo " + (lastGeo = geo);
+            Color prev = GUI.color;
+            try
+            {
+                // Hallownest pale geo emblem
+                GUI.color = BoneIvory;
+                GUI.DrawTexture(new Rect(x + 2f, y + 8f, 12f, 16f), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(x, y + 11f, 16f, 10f), Texture2D.whiteTexture);
+                GUI.color = VoidShadow;
+                GUI.DrawTexture(new Rect(x + 5f, y + 13f, 6f, 6f), Texture2D.whiteTexture);
+            }
+            finally { GUI.color = prev; }
+            GUI.Label(new Rect(x + 20f, y, 118f, 32f), geoLabel, StatusStyle());
+        }
+
+        private void DrawHallownestWeaponsAB(float x, float y)
+        {
+            if (mod.Weapons == null) return;
+            var weaponA = mod.EquippedWeaponA;
+            var weaponB = mod.EquippedWeaponB;
+            bool usingB = mod.IsUsingWeaponB;
+            var activeWeapon = mod.Weapons.CurrentWeapon;
+            if (lastWeapon != activeWeapon)
+            {
+                lastWeapon = activeWeapon;
+                weaponLabel = activeWeapon == ModEntry.Weapon.TwistUp ? "Twist-Up" : activeWeapon.ToString();
+            }
+
+            DrawHallownestWeaponPip(x, y, "A", weaponA, !usingB);
+            DrawHallownestWeaponPip(x + 36f, y, "B", weaponB, usingB);
+            GUI.Label(new Rect(x + 76f, y, 140f, 32f), weaponLabel, StatusStyle());
+        }
+
+        private void DrawHallownestWeaponPip(float x, float y, string tag, ModEntry.Weapon weapon, bool active)
+        {
+            var icon = active ? GetWeaponIcon(weapon) : (GetWeaponGreyIcon(weapon) ?? GetWeaponIcon(weapon));
+            Color prev = GUI.color;
+            try
+            {
+                // Subtle underline accent only (no rectangular box)
+                GUI.color = active ? BoneIvory : PaleFiligree;
+                GUI.DrawTexture(new Rect(x + 4f, y + 30f, 24f, active ? 2f : 1f), Texture2D.whiteTexture);
+                if (icon != null)
+                {
+                    if (!active && GetWeaponGreyIcon(weapon) == null)
+                        GUI.color = new Color(0.60f, 0.60f, 0.60f, 0.78f);
+                    else GUI.color = Color.white;
+                    float fit = 26f / Mathf.Max(icon.width, icon.height);
+                    float w = icon.width * fit, h = icon.height * fit;
+                    GUI.DrawTexture(new Rect(x + (32f - w) * 0.5f, y + (28f - h) * 0.5f, w, h), icon);
+                }
+            }
+            finally { GUI.color = prev; }
+            GUI.Label(new Rect(x, y, 14f, 14f), tag, ClassicTagStyle());
+        }
+
+        private void DrawHallownestCharm(float x, float y)
+        {
+            var charm = mod.Charms;
+            if (charm == null) return;
+            EnsureCharmCache(charm);
+            if (charmIcon != null)
+            {
+                float w = charmUV.width * charmIcon.width;
+                float h = charmUV.height * charmIcon.height;
+                float fit = 28f / Mathf.Max(w, h);
+                float dw = w * fit, dh = h * fit;
+                GUI.DrawTextureWithTexCoords(new Rect(x + (32f - dw) * 0.5f, y + (32f - dh) * 0.5f, dw, dh),
+                    charmIcon, charmUV);
+            }
+            GUI.Label(new Rect(x + 38f, y, 178f, 32f), charmLabel, StatusStyle());
         }
 
         private void PaintLegacyHud(HeroController hero, bool exclusive, bool showHealth)
@@ -688,7 +940,7 @@ namespace CupheadHallownest
             GUI.Label(new Rect(x, y, width, height), numericHealthLabel, StatusStyle());
         }
 
-        private void DrawSpecialHealth(HeroController hero, float x, float y)
+        private void DrawSpecialHealth(HeroController hero, float x, float y, float width = 560f)
         {
             var data = hero.playerData;
             var status = (data.healthBlue, data.equippedCharm_27, data.equippedCharm_29, BossSequenceController.BoundShell);
@@ -700,7 +952,7 @@ namespace CupheadHallownest
                     (status.BoundShell ? "  Shell bound" : "");
             }
             if (!string.IsNullOrEmpty(specialHealthLabel))
-                GUI.Label(new Rect(x, y, 560f, 24f), specialHealthLabel, StatusStyle());
+                GUI.Label(new Rect(x, y, width, 24f), specialHealthLabel, StatusStyle());
         }
 
         private void TrackHealth(HeroController hero)
