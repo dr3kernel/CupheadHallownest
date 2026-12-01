@@ -2352,20 +2352,28 @@ namespace CupheadHallownest
             hero.inputHandler.inputActions.left.IsPressed = false;
             hero.inputHandler.inputActions.up.IsPressed = false;
 
-            // 3. Anti-ghosting WASD preset resolves all 8 directions cleanly in midair
+            // 3. Anti-ghosting WASD preset resolves all 8 directions cleanly in midair and remaps Heal off A -> H
             m.UseAlternativeWASD.Value = true;
-            Input.Held.Clear();
-            Input.Held.Add(KeyCode.W);
-            Input.Held.Add(KeyCode.A);
-            aim = m.Inputs.ReadAim();
-            Near(aim.Direction.x, -0.70710677f, "WASD upper-left horizontal component");
-            Near(aim.Direction.y, 0.70710677f, "WASD upper-left vertical component");
-            Input.Held.Clear();
-            Input.Held.Add(KeyCode.S);
-            Input.Held.Add(KeyCode.D);
-            aim = m.Inputs.ReadAim();
-            Near(aim.Direction.x, 0.70710677f, "WASD lower-right horizontal component");
-            Near(aim.Direction.y, -0.70710677f, "WASD lower-right vertical component");
+            Check(m.Inputs.EffectiveHealKey == KeyCode.H, "UseAlternativeWASD remaps Heal from A to H to avoid conflict");
+            var eightDirs = new (KeyCode[] keys, float ex, float ey)[]
+            {
+                (new[] { KeyCode.D }, 1f, 0f),
+                (new[] { KeyCode.W, KeyCode.D }, 0.70710677f, 0.70710677f),
+                (new[] { KeyCode.W }, 0f, 1f),
+                (new[] { KeyCode.W, KeyCode.A }, -0.70710677f, 0.70710677f),
+                (new[] { KeyCode.A }, -1f, 0f),
+                (new[] { KeyCode.S, KeyCode.A }, -0.70710677f, -0.70710677f),
+                (new[] { KeyCode.S }, 0f, -1f),
+                (new[] { KeyCode.S, KeyCode.D }, 0.70710677f, -0.70710677f)
+            };
+            foreach (var (keys, ex, ey) in eightDirs)
+            {
+                Input.Held.Clear();
+                foreach (var k in keys) Input.Held.Add(k);
+                aim = m.Inputs.ReadAim();
+                Near(aim.Direction.x, ex, "8-way WASD x for (" + ex + "," + ey + ")");
+                Near(aim.Direction.y, ey, "8-way WASD y for (" + ex + "," + ey + ")");
+            }
             Input.Held.Clear();
         }
 

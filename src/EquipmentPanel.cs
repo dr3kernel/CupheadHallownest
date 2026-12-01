@@ -203,7 +203,7 @@ namespace CupheadHallownest
             var keys = mod.Inputs;
             return Input.GetKey(keys.KeyJump) || Input.GetKey(KeyCode.Space) || Input.GetKey(keys.KeyShoot) ||
                 Input.GetKey(keys.KeyDash) || Input.GetKey(keys.KeyEX) || Input.GetKey(keys.KeySuper) ||
-                Input.GetKey(keys.KeyHeal) || Input.GetKey(keys.KeySwitchWeapon) || Input.GetKey(keys.KeyLockAim) ||
+                Input.GetKey(keys.EffectiveHealKey) || Input.GetKey(keys.KeySwitchWeapon) || Input.GetKey(keys.KeyLockAim) ||
                 Input.GetKey(keys.KeyLockAimAlt) || Input.GetKey(KeyCode.LeftControl);
         }
 
@@ -260,7 +260,7 @@ namespace CupheadHallownest
                 GUI.Label(new Rect(26, Screen.height - 77, Screen.width - 52, 22),
                     "Setas: mira  " + Key(key.KeyJump) + " Salto/Parry  " + Key(key.KeyShoot) + " Tiro  " + Key(key.KeyDash) + " Dash");
                 GUI.Label(new Rect(26, Screen.height - 53, Screen.width - 52, 22),
-                    Key(key.KeyEX) + " EX  " + Key(key.KeySuper) + " Super  " + Key(key.KeyHeal) + " Cura  " +
+                    Key(key.KeyEX) + " EX  " + Key(key.KeySuper) + " Super  " + Key(key.EffectiveHealKey) + " Cura  " +
                     Key(key.KeyLockAim) + " Mira fixa  " + Key(key.KeySwitchWeapon) + " Troca");
             }
         }

@@ -49,6 +49,9 @@ namespace CupheadHallownest
         public KeyCode KeyLockAimAlt = KeyCode.RightShift;
         public KeyCode KeySwitchWeapon = KeyCode.Tab;
 
+        internal KeyCode EffectiveHealKey =>
+            mod?.UseAlternativeWASD?.Value == true && KeyHeal == KeyCode.A ? KeyCode.H : KeyHeal;
+
         internal bool IsAimLocked { get; private set; }
 
         private bool GamepadModifierHeld => mod.CupheadGamepadModifier.Value != KeyCode.None &&
@@ -162,7 +165,7 @@ namespace CupheadHallownest
             Aim aim = ReadAim();
             mod.Weapons.HandleAttackInput(hero, shootActive || bufferedShot, aim);
 
-            if (Input.GetKeyDown(KeyHeal)) TryHeal();
+            if (Input.GetKeyDown(EffectiveHealKey)) TryHeal();
 
             if (Input.GetKeyDown(KeySuper))
             {
@@ -172,7 +175,7 @@ namespace CupheadHallownest
             {
                 mod.Weapons.TriggerEXShot(hero, aim);
             }
-            else if (specialDownGamepad && !Input.GetKeyDown(KeyHeal) && mod.Super != null)
+            else if (specialDownGamepad && !Input.GetKeyDown(EffectiveHealKey) && mod.Super != null)
             {
                 if (mod.Super.CanUseSuper()) mod.Super.TriggerSuper();
                 else mod.Weapons.TriggerEXShot(hero, aim);
@@ -212,7 +215,7 @@ namespace CupheadHallownest
             if (nativeAction == "CanCast" || nativeAction == "CanFocus")
             {
                 if (checkingHeal && nativeAction == "CanFocus") return false;
-                if (Input.GetKey(KeyHeal) || Input.GetKey(KeyEX) || Input.GetKey(KeySuper)) return true;
+                if (Input.GetKey(EffectiveHealKey) || Input.GetKey(KeyEX) || Input.GetKey(KeySuper)) return true;
             }
             if (!GamepadModifierHeld || handler == null) return false;
             var actions = handler.inputActions;
