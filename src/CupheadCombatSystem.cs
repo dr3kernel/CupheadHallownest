@@ -137,8 +137,11 @@ namespace CupheadHallownest
             return HasLineOfSight(start, target.ClosestPoint(start));
         }
 
+        internal static bool UnrestrictedCombat => ModEntry.Instance?.UnrestrictedCombat?.Value == true;
+
         internal static bool HasLineOfSight(Vector2 start, Vector2 point)
         {
+            if (UnrestrictedCombat) return true;
             Vector2 offset = point - start;
             float distance = offset.magnitude;
             if (distance <= 0.02f) return true;
@@ -149,6 +152,7 @@ namespace CupheadHallownest
         internal static Vector3 ClipMuzzle(Vector2 bodyCenter, Vector3 muzzle, out Collider2D obstruction)
         {
             obstruction = null;
+            if (UnrestrictedCombat) return muzzle;
             if (Physics2D.Linecast(bodyCenter, (Vector2)muzzle, TerrainFilter, SightHit) == 0) return muzzle;
             var hit = SightHit[0];
             obstruction = hit.collider;
@@ -237,7 +241,7 @@ namespace CupheadHallownest
             if (!confirmParryDamage)
             {
                 responder = col.GetComponentInParent<IHitResponder>();
-                if (responder == null && !IsSolid(col)) responder = col.GetComponentInChildren<IHitResponder>();
+                if (responder == null && (UnrestrictedCombat || !IsSolid(col))) responder = col.GetComponentInChildren<IHitResponder>();
             }
             var health = responder as HealthManager;
             if (!confirmParryDamage && health == null)

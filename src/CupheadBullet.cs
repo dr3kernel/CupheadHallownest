@@ -906,8 +906,9 @@ namespace CupheadHallownest
             Vector2 start = transform.position;
             Vector2 center = start + (localAxis * shapeOffset.x +
                 new Vector2(-localAxis.y, localAxis.x) * shapeOffset.y) * shapeScale;
+            bool unrestricted = CupheadCombatSystem.UnrestrictedCombat && weaponName != "Lobber";
             Vector2 centerOffset = center - start;
-            if (shapeOffset.x > 0f && CupheadCombatSystem.TryTerrainRay(start, centerOffset.normalized,
+            if (!unrestricted && shapeOffset.x > 0f && CupheadCombatSystem.TryTerrainRay(start, centerOffset.normalized,
                 centerOffset.magnitude, out var ahead) && CupheadCombatSystem.IsSolid(ahead.collider))
             {
                 var hit = CupheadCombatSystem.CreateHit(owner, damage, isEX ? AttackTypes.Spell : AttackTypes.Nail, direction);
@@ -946,7 +947,7 @@ namespace CupheadHallownest
                     var hit = hits[i];
                     var collider = hit.collider;
                     if (CupheadCombatSystem.BelongsToHero(collider, owner) || !collider.isActiveAndEnabled) continue;
-                    bool solid = CupheadCombatSystem.IsSolid(collider);
+                    bool solid = !unrestricted && CupheadCombatSystem.IsSolid(collider);
                     var enemy = LobberEx || TurretDeploying ? CupheadCombatSystem.FindEnemyBody(collider) : null;
                     if (LobberEx && (enemy != null || solid))
                     {

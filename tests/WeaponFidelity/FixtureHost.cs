@@ -215,6 +215,7 @@ namespace CupheadHallownest
         internal readonly Setting<bool> SourceJumpHold = new Setting<bool> { Value = false };
         internal readonly Setting<bool> OriginGravity = new Setting<bool> { Value = false };
         internal readonly Setting<bool> UseOriginalChargeDamage = new Setting<bool>();
+        internal readonly Setting<bool> UnrestrictedCombat = new Setting<bool>();
         internal readonly Setting<bool> EnableDiagnostics = new Setting<bool>();
         internal readonly Setting<bool> UseAlternativeWASD = new Setting<bool>();
         internal readonly Setting<KeyCode> CupheadGamepadModifier = new Setting<KeyCode>();

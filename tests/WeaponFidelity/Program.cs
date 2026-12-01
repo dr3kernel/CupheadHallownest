@@ -175,6 +175,7 @@ namespace CupheadHallownest
             Run("Aim Lock recovers ghosted keyboard diagonal axis and hot-path pool recycling stays bounded", DiagonalAimLockAndPoolStability);
             Run("CameraFollowPatch tracks fast falls, horizontal dash and top-gate drops without disturbing cinematics", CameraFollowTracksFastFallsTopGatesAndPreservesLockedModes);
             Run("Aim Integrity unifies all 8 directions on ground/air for Z+X+Up+Left and anti-ghosting WASD", AimIntegrityAllEightDirectionsAndAntiGhostingPreset);
+            Run("UnrestrictedCombat profile passes through terrain to hit enemies and barrels while preserving Lobber bounces and deduplication", UnrestrictedCombatProfileAndLobberBounces);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -2365,6 +2366,55 @@ namespace CupheadHallownest
             Near(aim.Direction.x, 0.70710677f, "WASD lower-right horizontal component");
             Near(aim.Direction.y, -0.70710677f, "WASD lower-right vertical component");
             Input.Held.Clear();
+        }
+
+        private static void UnrestrictedCombatProfileAndLobberBounces()
+        {
+            var m = Fixture("Peashooter");
+            m.UnrestrictedCombat.Value = true;
+            var wall = Target(0, 1.5f, true);
+            var enemy = Target(7, 3.5f);
+            Physics2D.Line = (origin, end) => new[] { Sample(wall, 0.5f) };
+
+            // 1. ClipMuzzle and HasLineOfSight bypass terrain obstacles in UnrestrictedCombat
+            var muzzle = CupheadCombatSystem.ClipMuzzle(Vector2.zero, new Vector3(3f, 0f, 0f), out var obstruction);
+            Check(obstruction == null && muzzle.x == 3f, "UnrestrictedCombat ClipMuzzle does not clip on terrain");
+            Check(CupheadCombatSystem.HasLineOfSight(Vector2.zero, new Vector2(4f, 0f)),
+                "UnrestrictedCombat HasLineOfSight passes through terrain");
+
+            // 2. Peashooter passes through solid wall and hits target behind it once (deduplicated)
+            m.Weapons.TryShoot(m.Hero);
+            Physics2D.Cast = (origin, radius, dir, dist) => new[] { Sample(wall, 0.05f), Sample(enemy, 0.15f) };
+            Step(m, 0.02f);
+            Check(FixtureCombat.Hits.Count == 1 && FixtureCombat.Hits[0].Id == 7,
+                "Peashooter passes through terrain wall and damages target behind it once");
+
+            // 3. Lobber still performs its 2 floor bounces + 1 terminal floor impact in UnrestrictedCombat
+            m = Fixture("Lobber");
+            m.UnrestrictedCombat.Value = true;
+            m.Hero.cState.onGround = false;
+            m.Hero.vertical_input = -1f;
+            m.Weapons.TryShoot(m.Hero);
+            float floorY = m.Trace.Single().Position.y - .16f;
+            var floor = Target(0, 0, true);
+            int floorContacts = 0;
+            Physics2D.Cast = (start, radius, direction, distance) =>
+            {
+                if (direction.y >= 0 || start.y + direction.y * distance > floorY) return null;
+                floorContacts++;
+                return new[]
+                {
+                    new RaycastHit2D
+                    {
+                        collider = floor, distance = (floorY - start.y) / direction.y,
+                        centroid = new Vector2(start.x, floorY), point = new Vector2(start.x, floorY - radius),
+                        normal = Vector2.up
+                    }
+                };
+            };
+            for (int i = 0; i < 100 && m.Pool.ActiveCount != 0; i++) Step(m, 0.02f);
+            Check(m.Pool.ActiveCount == 0 && floorContacts == 3,
+                "Lobber preserves two rebounds and one terminal floor impact in UnrestrictedCombat");
         }
 
         private static void StableVisualAnchor()

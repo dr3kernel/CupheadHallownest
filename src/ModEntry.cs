@@ -55,6 +55,7 @@ namespace CupheadHallownest
         internal ConfigEntry<KeyCode> CupheadGamepadModifier;
         internal ConfigEntry<float> SpatialScale;
         internal ConfigEntry<bool> UseOriginalChargeDamage;
+        internal ConfigEntry<bool> UnrestrictedCombat;
         internal ConfigEntry<WeaponDamageProfile> DamageProfile;
         private ConfigEntry<string> keyboardLayout;
         internal ConfigEntry<bool> UseAlternativeWASD;
@@ -108,6 +109,8 @@ namespace CupheadHallownest
                 ShowPerformance = Config.Bind("Diagnostics", "ShowPerformance", false, "Show FPS, frame time and active projectiles.");
                 UseOriginalChargeDamage = Config.Bind("OriginalCombat", "UseOriginalChargeDamage", false,
                     "Use the recovered integer Charge damages (6 and 46) instead of the Hallownest calibration (4 and 28).");
+                UnrestrictedCombat = Config.Bind("OriginalCombat", "UnrestrictedCombat", false,
+                    "Allow Cuphead shots to fire in any direction and pass through terrain obstacles to hit enemies and destructibles (including barrels), while preserving deduplication, range and Lobber floor bounces.");
                 AutoActivate = Config.Bind("General", "AutoActivate", true, "Automatically replace the Knight with Cuphead when entering gameplay.");
                 SourceMovement = Config.Bind("Movement", "SourceProfile", true, "Use the Athena motion profile (at 1/55 scale: run 8.91 un/s and dash 20.0 un/s).");
                 VerticalPhysicsProfile = Config.Bind("Movement", "VerticalPhysicsProfile", VerticalMotionProfile.Hybrid,
