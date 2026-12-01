@@ -418,6 +418,10 @@ namespace CupheadHallownest
             missingSequences.Clear();
             normalProjectiles.Clear();
             exProjectiles.Clear();
+            projectileTracks.Clear();
+            beamSprites.Clear();
+            Array.Clear(peaIntros, 0, peaIntros.Length);
+            peaExDeath = null;
         }
     }
 }
