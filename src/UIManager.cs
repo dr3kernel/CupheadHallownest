@@ -161,10 +161,20 @@ namespace CupheadHallownest
                    hpTextures != null && hpTextures[data.health] != null;
         }
 
+        private static float nextCamerasErrorLogAt;
+
         private static GameCameras TryGetCameras()
         {
             try { return GameCameras.instance; }
-            catch { return null; }
+            catch (Exception error)
+            {
+                if (Time.unscaledTime >= nextCamerasErrorLogAt)
+                {
+                    nextCamerasErrorLogAt = Time.unscaledTime + 5f;
+                    Debug.LogWarning("[CupheadHallownest] CH_HUD_CAMERAS_ERROR " + error.Message);
+                }
+                return null;
+            }
         }
 
         private void RefreshNativeHud(bool showHealth)

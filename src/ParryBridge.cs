@@ -35,18 +35,26 @@ namespace CupheadHallownest
         private static readonly Func<HeroController, bool> CanWallJump = NativeCheck("CanWallJump");
         private static readonly Func<HeroController, bool> CanJump = NativeCheck("CanJump");
         private static readonly Func<HeroController, bool> CanDoubleJump = NativeCheck("CanDoubleJump");
-        private static readonly AccessTools.FieldRef<HeroController, bool> JumpQueue =
-            AccessTools.FieldRefAccess<HeroController, bool>("jumpQueuing");
-        private static readonly AccessTools.FieldRef<HeroController, bool> DoubleQueue =
-            AccessTools.FieldRefAccess<HeroController, bool>("doubleJumpQueuing");
-        private static readonly AccessTools.FieldRef<HeroController, bool> AirDashed =
-            AccessTools.FieldRefAccess<HeroController, bool>("airDashed");
-        private static readonly Action<HeroController> CancelDoubleJump =
-            (Action<HeroController>)Delegate.CreateDelegate(typeof(Action<HeroController>),
-                AccessTools.Method(typeof(HeroController), "CancelDoubleJump", Type.EmptyTypes));
-        private static readonly Action<HeroController> CancelBounce =
-            AccessTools.Method(typeof(HeroController), "CancelBounce", Type.EmptyTypes) is System.Reflection.MethodInfo cancelBounce
-                ? (Action<HeroController>)Delegate.CreateDelegate(typeof(Action<HeroController>), cancelBounce) : null;
+        private static readonly AccessTools.FieldRef<HeroController, bool> JumpQueue = NativeBoolField("jumpQueuing");
+        private static readonly AccessTools.FieldRef<HeroController, bool> DoubleQueue = NativeBoolField("doubleJumpQueuing");
+        private static readonly AccessTools.FieldRef<HeroController, bool> AirDashed = NativeBoolField("airDashed");
+        private static readonly Action<HeroController> CancelDoubleJump = NativeAction("CancelDoubleJump");
+        private static readonly Action<HeroController> CancelBounce = NativeAction("CancelBounce");
+
+        internal static bool VerifyNativeContracts(out string missing)
+        {
+            var absent = new System.Collections.Generic.List<string>(8);
+            if (!CupheadQueueInputPatch.PatchApplied) absent.Add("LookForQueueInput.Transpiler");
+            if (CanWallJump == null) absent.Add("CanWallJump");
+            if (CanJump == null) absent.Add("CanJump");
+            if (CanDoubleJump == null) absent.Add("CanDoubleJump");
+            if (JumpQueue == null) absent.Add("jumpQueuing");
+            if (DoubleQueue == null) absent.Add("doubleJumpQueuing");
+            if (AirDashed == null) absent.Add("airDashed");
+            if (CancelDoubleJump == null) absent.Add("CancelDoubleJump");
+            missing = string.Join(",", absent);
+            return absent.Count == 0;
+        }
 
         private static Collider2D[] ParryBuffer = new Collider2D[16];
         private static readonly ContactFilter2D ParryFilter = new ContactFilter2D { useTriggers = true };
@@ -100,7 +108,22 @@ namespace CupheadHallownest
         private static Func<HeroController, bool> NativeCheck(string method)
         {
             var info = AccessTools.Method(typeof(HeroController), method, Type.EmptyTypes);
-            return info == null ? null : (Func<HeroController, bool>)Delegate.CreateDelegate(typeof(Func<HeroController, bool>), info);
+            return info != null && info.ReturnType == typeof(bool)
+                ? (Func<HeroController, bool>)Delegate.CreateDelegate(typeof(Func<HeroController, bool>), info) : null;
+        }
+
+        private static Action<HeroController> NativeAction(string method)
+        {
+            var info = AccessTools.Method(typeof(HeroController), method, Type.EmptyTypes);
+            return info != null && info.ReturnType == typeof(void)
+                ? (Action<HeroController>)Delegate.CreateDelegate(typeof(Action<HeroController>), info) : null;
+        }
+
+        private static AccessTools.FieldRef<HeroController, bool> NativeBoolField(string name)
+        {
+            var field = AccessTools.Field(typeof(HeroController), name);
+            return field != null && field.FieldType == typeof(bool)
+                ? AccessTools.FieldRefAccess<HeroController, bool>(name) : null;
         }
 
         private bool Eligible()

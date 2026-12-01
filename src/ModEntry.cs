@@ -299,7 +299,15 @@ namespace CupheadHallownest
             if (Visual != null) Visual.Dispose();
             hero = h;
             Host = new HollowKnightHostAdapter(this, h);
-            Parry = new ParryBridge(h, this);
+            if (ParryBridge.VerifyNativeContracts(out string missingParryContracts))
+            {
+                Parry = new ParryBridge(h, this);
+            }
+            else
+            {
+                Parry = null;
+                Logger.LogError("CH_PARRY_DISABLED missing=" + missingParryContracts);
+            }
             Inputs = new CupheadInputController(this, h);
             if (!Inputs.TryApplyKeyboardLayout(keyboardLayout.Value))
                 Logger.LogWarning("CH_KEYBOARD_LAYOUT invalid or conflicting, using defaults");
@@ -549,6 +557,8 @@ namespace CupheadHallownest
     [HarmonyPatch(typeof(HeroController), "EnableRenderer")]
     internal static class HeroEnableRendererPatch
     {
+        private static float nextErrorLogAt;
+
         private static void Postfix(HeroController __instance)
         {
             try
@@ -556,7 +566,14 @@ namespace CupheadHallownest
                 if (ModEntry.Applies(__instance))
                     ModEntry.Instance.Visual?.SuppressHostRenderer();
             }
-            catch { }
+            catch (Exception error)
+            {
+                if (Time.unscaledTime >= nextErrorLogAt)
+                {
+                    nextErrorLogAt = Time.unscaledTime + 5f;
+                    ModEntry.Instance?.Log("CH_RENDERER_SUPPRESS_ERROR " + error.Message);
+                }
+            }
         }
     }
 

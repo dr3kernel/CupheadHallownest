@@ -30,23 +30,70 @@ namespace CupheadHallownest
     [HarmonyPatch(typeof(HeroController), "LookForQueueInput")]
     internal static class CupheadQueueInputPatch
     {
+        internal static bool PatchApplied { get; private set; }
+
         private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> original)
         {
-            var code = new List<CodeInstruction>(original);
-            InsertEdgeFilter(code, "dash", nameof(FilterDash));
-            InsertEdgeFilter(code, "jump", nameof(FilterJump));
-            return code;
+            PatchApplied = false;
+            var source = new List<CodeInstruction>(original);
+            int dashIndex = FindUniqueEdge(source, "dash", out int dashMatches);
+            int jumpIndex = FindUniqueEdge(source, "jump", out int jumpMatches);
+            if (dashMatches != 1 || jumpMatches != 1)
+            {
+                ModEntry.Instance?.Log($"CH_TRANSPILER_SKIPPED LookForQueueInput dashMatches={dashMatches} jumpMatches={jumpMatches}");
+                return source;
+            }
+
+            var patched = new List<CodeInstruction>(source);
+            var dashFilter = AccessTools.Method(typeof(CupheadQueueInputPatch), nameof(FilterDash));
+            var jumpFilter = AccessTools.Method(typeof(CupheadQueueInputPatch), nameof(FilterJump));
+            if (dashFilter == null || jumpFilter == null)
+            {
+                ModEntry.Instance?.Log("CH_TRANSPILER_SKIPPED missing filter methods");
+                return source;
+            }
+
+            // Insert at the higher index first so the lower index stays valid.
+            if (dashIndex > jumpIndex)
+            {
+                InsertFilterAt(patched, dashIndex, dashFilter);
+                InsertFilterAt(patched, jumpIndex, jumpFilter);
+            }
+            else
+            {
+                InsertFilterAt(patched, jumpIndex, jumpFilter);
+                InsertFilterAt(patched, dashIndex, dashFilter);
+            }
+
+            PatchApplied = true;
+            return patched;
         }
 
-        private static void InsertEdgeFilter(List<CodeInstruction> code, string fieldName, string filter)
+        private static int FindUniqueEdge(List<CodeInstruction> code, string fieldName, out int matches)
         {
+            matches = 0;
+            int found = -1;
             var action = AccessTools.Field(typeof(HeroActions), fieldName);
-            int edge = code.FindIndex(i => i.opcode == OpCodes.Ldfld && Equals(i.operand, action));
-            if (edge < 0 || edge + 1 >= code.Count ||
-                !(code[edge + 1].operand is MethodInfo read) || read.Name != "get_WasPressed")
-                throw new InvalidOperationException("Native input edge was not found: " + fieldName);
+            if (action == null) return -1;
+            for (int i = 0; i < code.Count - 1; i++)
+            {
+                if (code[i].opcode != OpCodes.Ldfld || !Equals(code[i].operand, action)) continue;
+                var next = code[i + 1];
+                if ((next.opcode == OpCodes.Callvirt || next.opcode == OpCodes.Call) &&
+                    next.operand is MethodInfo read && read.Name == "get_WasPressed" &&
+                    read.GetParameters().Length == 0 && read.ReturnType == typeof(bool))
+                {
+                    matches++;
+                    found = i;
+                }
+            }
+            return matches == 1 ? found : -1;
+        }
+
+        private static void InsertFilterAt(List<CodeInstruction> code, int edge, MethodInfo filter)
+        {
             code.Insert(edge + 2, new CodeInstruction(OpCodes.Ldarg_0));
-            code.Insert(edge + 3, new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(CupheadQueueInputPatch), filter)));
+            code.Insert(edge + 3, new CodeInstruction(OpCodes.Call, filter));
         }
 
         private static bool Prefix(HeroController __instance)

@@ -174,7 +174,7 @@ namespace CupheadHallownest
             if (__state.HasValue) __instance.MAX_FALL_VELOCITY = __state.Value;
             if (__exception == null || !ModEntry.Applies(__instance)) return;
             ModEntry.Instance.Host.RestoreGravity();
-            ModEntry.Instance.Parry.CancelHitStop();
+            ModEntry.Instance.Parry?.CancelHitStop();
         }
     }
 
@@ -269,8 +269,8 @@ namespace CupheadHallownest
             if (!ModEntry.Applies(__instance) || Masks(__instance) >= __state) return;
             var mod = ModEntry.Instance;
             mod.Host.RestoreGravity();
-            mod.Parry.CancelHitStop();
-            mod.Parry.InterruptByAction();
+            mod.Parry?.CancelHitStop();
+            mod.Parry?.InterruptByAction();
             mod.Weapons.Suspend();
             if (__instance.cState != null && !__instance.cState.dead && __instance.playerData != null)
                 CupheadAudioSystem.PlayDamage(__instance.playerData.health);
