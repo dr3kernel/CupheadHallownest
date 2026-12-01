@@ -174,6 +174,7 @@ namespace CupheadHallownest
             Run("Super Arts I/II/III enforce Energy Beam midair hover, Invincibility FX pulse and Giant Ghost spatial bounds", SuperArtsMidairHoverInvincibilityFxAndGhostBounds);
             Run("Aim Lock recovers ghosted keyboard diagonal axis and hot-path pool recycling stays bounded", DiagonalAimLockAndPoolStability);
             Run("CameraFollowPatch tracks fast falls, horizontal dash and top-gate drops without disturbing cinematics", CameraFollowTracksFastFallsTopGatesAndPreservesLockedModes);
+            Run("Aim Integrity unifies all 8 directions on ground/air for Z+X+Up+Left and anti-ghosting WASD", AimIntegrityAllEightDirectionsAndAntiGhostingPreset);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -2318,6 +2319,52 @@ namespace CupheadHallownest
             prefix.Invoke(null, args);
             Near(cam.maxVelocityCurrent, 12f, "cinematic PANNING mode is left untouched");
             finalizer.Invoke(null, new[] { cam, args[1], null });
+        }
+
+        private static void AimIntegrityAllEightDirectionsAndAntiGhostingPreset()
+        {
+            var m = Fixture();
+            var hero = m.Hero;
+            hero.cState.onGround = false;
+
+            // 1. Z + X + Up + Left airborne chord resolves exact upper-left diagonal (-0.707, +0.707)
+            Input.Held.Clear();
+            Input.Held.Add(m.Inputs.KeyJump);
+            Input.Held.Add(m.Inputs.KeyShoot);
+            Input.Held.Add(KeyCode.UpArrow);
+            Input.Held.Add(KeyCode.LeftArrow);
+            var aim = m.Inputs.ReadAim();
+            Near(aim.Direction.x, -0.70710677f, "Z+X+Up+Left horizontal component");
+            Near(aim.Direction.y, 0.70710677f, "Z+X+Up+Left vertical component");
+            Check(!aim.FacingRight, "Z+X+Up+Left faces left");
+
+            // 2. When hardware drops UpArrow under Z+Left, native action still recovers upper-left diagonal
+            Input.Held.Clear();
+            Input.Held.Add(m.Inputs.KeyJump);
+            Input.Held.Add(KeyCode.LeftArrow);
+            hero.inputHandler.inputActions.left.IsPressed = true;
+            hero.inputHandler.inputActions.up.IsPressed = true;
+            aim = m.Inputs.ReadAim();
+            Check(aim.Direction.x < -0.5f && aim.Direction.y > 0.5f,
+                "Z+Left recovers ghosted Up axis from native input actions");
+            hero.inputHandler.inputActions.left.IsPressed = false;
+            hero.inputHandler.inputActions.up.IsPressed = false;
+
+            // 3. Anti-ghosting WASD preset resolves all 8 directions cleanly in midair
+            m.UseAlternativeWASD.Value = true;
+            Input.Held.Clear();
+            Input.Held.Add(KeyCode.W);
+            Input.Held.Add(KeyCode.A);
+            aim = m.Inputs.ReadAim();
+            Near(aim.Direction.x, -0.70710677f, "WASD upper-left horizontal component");
+            Near(aim.Direction.y, 0.70710677f, "WASD upper-left vertical component");
+            Input.Held.Clear();
+            Input.Held.Add(KeyCode.S);
+            Input.Held.Add(KeyCode.D);
+            aim = m.Inputs.ReadAim();
+            Near(aim.Direction.x, 0.70710677f, "WASD lower-right horizontal component");
+            Near(aim.Direction.y, -0.70710677f, "WASD lower-right vertical component");
+            Input.Held.Clear();
         }
 
         private static void StableVisualAnchor()

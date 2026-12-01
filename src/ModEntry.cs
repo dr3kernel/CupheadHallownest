@@ -57,6 +57,7 @@ namespace CupheadHallownest
         internal ConfigEntry<bool> UseOriginalChargeDamage;
         internal ConfigEntry<WeaponDamageProfile> DamageProfile;
         private ConfigEntry<string> keyboardLayout;
+        internal ConfigEntry<bool> UseAlternativeWASD;
         internal ConfigEntry<bool> ShowPerformance;
         private readonly ActivationGate activation = new ActivationGate();
         private bool CanAutoAttach => activation.CanAttach(ready, AutoActivate?.Value == true);
@@ -102,6 +103,8 @@ namespace CupheadHallownest
                     "Use original Cuphead weapon damage or retain the Hallownest campaign calibration.");
                 keyboardLayout = Config.Bind("Controls", "KeyboardLayout", "Z,X,C,V,B,A,LeftShift,Tab",
                     "Comma-separated keys for Jump, Shoot, Dash, EX, Super, Heal, Aim Lock, Swap. F1/F2 and arrows are reserved.");
+                UseAlternativeWASD = Config.Bind("Controls", "UseAlternativeWASD", false,
+                    "Enable anti-ghosting WASD 8-way directional aiming (pairs cleanly with Space/J/K/L on keyboards where Z+X+Up+Left hardware-ghosts).");
                 ShowPerformance = Config.Bind("Diagnostics", "ShowPerformance", false, "Show FPS, frame time and active projectiles.");
                 UseOriginalChargeDamage = Config.Bind("OriginalCombat", "UseOriginalChargeDamage", false,
                     "Use the recovered integer Charge damages (6 and 46) instead of the Hallownest calibration (4 and 28).");
