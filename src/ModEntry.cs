@@ -286,7 +286,7 @@ namespace CupheadHallownest
         private void Attach(HeroController h)
         {
             if (h == hero && Visual != null) return;
-            UI?.ResetNativeHud();
+            UI?.RecoverForNewSession();
             Parry?.ResetScene();
             Host?.RestoreGravity();
             Super?.CancelSuper("hero changed");
@@ -396,7 +396,7 @@ namespace CupheadHallownest
                 respawnHero = null;
                 respawnEntryComplete = false;
             }
-            UI?.ResetNativeHud();
+            UI?.RecoverForNewSession();
             Super?.CancelSuper("scene changed");
             Host?.RestoreGravity();
             Weapons?.Reset();

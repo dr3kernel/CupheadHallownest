@@ -88,6 +88,10 @@ namespace CupheadHallownest
         private Rect charmUV, charmRect;
         private string charmLabel;
         private bool renderingFailed;
+        private float equipmentRevealUntil;
+        private ModEntry.Weapon? lastObservedWeaponA, lastObservedWeaponB;
+        private bool lastObservedUsingB;
+        private CupheadCharm? lastObservedCharm;
         private (int Charge, int Capacity, int Reserve, int ReserveCapacity, bool Limited) lastSoul;
         private bool hasCardFrames;
 
@@ -157,10 +161,17 @@ namespace CupheadHallownest
                    hpTextures != null && hpTextures[data.health] != null;
         }
 
+        private static GameCameras TryGetCameras()
+        {
+            try { return GameCameras.instance; }
+            catch { return null; }
+        }
+
         private void RefreshNativeHud(bool showHealth)
         {
-            var cameras = GameCameras.instance;
-            var canvas = cameras != null && cameras.hudCanvas != null ? cameras.hudCanvas.transform : null;
+            var cameras = TryGetCameras();
+            if (cameras == null) return;
+            var canvas = cameras.hudCanvas != null ? cameras.hudCanvas.transform : null;
             if (cameras != cachedCameras || canvas != cachedCanvas || replacingHealth != showHealth)
             {
                 ResetNativeHud();
@@ -170,12 +181,20 @@ namespace CupheadHallownest
             }
             for (int i = 0; i < ownedRenderers.Count; i++)
                 if (ownedRenderers[i] != null) ownedRenderers[i].forceRenderingOff = true;
-            if (cameras == null || Time.unscaledTime < nextHudCheck) return;
+            if (Time.unscaledTime < nextHudCheck) return;
             nextHudCheck = Time.unscaledTime + 0.5f;
 
-            var health = showHealth ? canvas?.Find("Health") ?? cameras.soulOrbFSM?.transform.parent?.Find("Health") : null;
-            var soul = canvas?.Find("Soul Orb") ?? cameras.soulOrbFSM?.transform;
-            var geo = canvas?.Find("Geo Counter");
+            Transform orb = cameras.soulOrbFSM != null ? cameras.soulOrbFSM.transform : null;
+            Transform orbParent = orb != null ? orb.parent : null;
+            Transform health = null;
+            if (showHealth)
+            {
+                if (canvas != null) health = canvas.Find("Health");
+                if (health == null && orbParent != null) health = orbParent.Find("Health");
+            }
+            Transform soul = canvas != null ? canvas.Find("Soul Orb") : null;
+            if (soul == null) soul = orb;
+            Transform geo = canvas != null ? canvas.Find("Geo Counter") : null;
             for (int i = ownedRenderers.Count - 1; i >= 0; i--)
             {
                 var renderer = ownedRenderers[i];
@@ -241,6 +260,18 @@ namespace CupheadHallownest
             cachedCanvas = null;
             nextHudCheck = 0f;
             discoveredRenderers.Clear();
+        }
+
+        internal void RecoverForNewSession()
+        {
+            renderingFailed = false;
+            ResetNativeHud();
+            RevealEquipmentTemporary(3.5f);
+        }
+
+        internal void RevealEquipmentTemporary(float duration = 3.5f)
+        {
+            equipmentRevealUntil = Mathf.Max(equipmentRevealUntil, Time.unscaledTime + duration);
         }
 
         private void FailRendering(Exception error)
@@ -395,7 +426,7 @@ namespace CupheadHallownest
             if (!CanDraw(hero))
             {
                 if (!CanOwnHud() || !mod.SuppressNativeHUD.Value) RestoreNativeHud();
-                else RefreshNativeHud(true);
+                else if (hero != null && ModEntry.Applies(hero) && TryGetCameras() != null) RefreshNativeHud(true);
                 return;
             }
             EnsureAssets();
@@ -450,46 +481,79 @@ namespace CupheadHallownest
 
         private void PaintHallownestHud(HeroController hero, bool exclusive, bool showHealth)
         {
-            const float left = 24f;
-            const float top = 18f;
+            const float left = 26f;
+            const float top = 22f;
 
-            // 1. Floating Hallownest SOUL vessel (no rectangular box)
+            // Detect loadout changes to trigger temporary equipment fade-in
+            TrackEquipmentChanges();
+
+            // 1. Discreet upper-left vitals: original HP badge (no duplicate mask pips) + EX cards
+            if (showHealth) DrawOriginalHP(hero, left, top, 34f, 82f);
+            else if (exclusive) DrawNumericHealth(hero, left, top, 120f, 34f);
+
+            // 2. Original 5 EX cards directly beneath HP
+            DrawOriginalCards(mod.Meter, left, top + 40f, 32f, 128f);
+
+            // 3. SOUL & Geo discreetly grouped beside HP / EX cards (no provisional geometric boxes)
             if (exclusive || mod.ShowSoulStatus?.Value == true)
-                DrawHallownestSoulVessel(hero, left, top);
-
-            // Delicate horizontal bone filigree dividing masks and EX cards
-            Color prev = GUI.color;
-            try
-            {
-                GUI.color = PaleFiligree;
-                GUI.DrawTexture(new Rect(left + 64f, top + 40f, 250f, 1.5f), Texture2D.whiteTexture);
-                GUI.color = BoneIvory;
-                GUI.DrawTexture(new Rect(left + 64f, top + 39f, 18f, 3f), Texture2D.whiteTexture);
-                GUI.DrawTexture(new Rect(left + 306f, top + 39f, 8f, 3f), Texture2D.whiteTexture);
-            }
-            finally { GUI.color = prev; }
-
-            // 2. Masks / Retro HP floating above the filigree
-            const float vitalsX = left + 68f;
-            if (showHealth) DrawOriginalHP(hero, vitalsX, top + 2f, 32f, 78f);
-            else if (exclusive) DrawNumericHealth(hero, vitalsX, top + 2f, 110f, 32f);
-            if (exclusive && hero.playerData != null)
-                DrawHallownestMaskPips(hero, vitalsX + 124f, top + 10f);
-
-            // 3. Original 5 EX Cards floating below the filigree
-            DrawOriginalCards(mod.Meter, vitalsX, top + 46f, 32f, 128f);
-
-            // 4. Geo diamond emblem + counter beside EX cards
+                DrawHallownestSoulText(hero, left + 132f, top + 4f);
             if (exclusive)
             {
-                DrawHallownestGeo(hero, vitalsX + 106f, top + 46f);
-                DrawSpecialHealth(hero, vitalsX, top + 84f, 510f);
+                int geo = hero.playerData.geo;
+                if (geoLabel == null || lastGeo != geo) geoLabel = "Geo " + (lastGeo = geo);
+                GUI.Label(new Rect(left + 132f, top + 44f, 128f, 24f), geoLabel, StatusStyle());
+                DrawSpecialHealth(hero, left, top + 78f, 510f);
             }
 
-            // 5. Floating Weapons A/B + Charm loadout (right of vitals, no box)
-            const float equipX = left + 332f;
-            DrawHallownestWeaponsAB(equipX, top + 2f);
-            DrawHallownestCharm(equipX, top + 46f);
+            // 4. Temporary equipment display (Weapons A/B + Charm) with smooth fade-out
+            float remaining = equipmentRevealUntil - Time.unscaledTime;
+            if (remaining > 0f)
+            {
+                float alpha = Mathf.Clamp01(remaining / 0.8f);
+                Color prev = GUI.color;
+                try
+                {
+                    GUI.color = new Color(1f, 1f, 1f, alpha);
+                    const float equipX = left + 278f;
+                    DrawHallownestWeaponsAB(equipX, top, alpha);
+                    DrawHallownestCharm(equipX, top + 40f);
+                }
+                finally { GUI.color = prev; }
+            }
+        }
+
+        private void TrackEquipmentChanges()
+        {
+            var weaponA = mod.EquippedWeaponA;
+            var weaponB = mod.EquippedWeaponB;
+            bool usingB = mod.IsUsingWeaponB;
+            var charm = mod.Charms != null ? mod.Charms.ActiveCharm : CupheadCharm.None;
+            if (lastObservedWeaponA != weaponA || lastObservedWeaponB != weaponB ||
+                lastObservedUsingB != usingB || lastObservedCharm != charm)
+            {
+                lastObservedWeaponA = weaponA;
+                lastObservedWeaponB = weaponB;
+                lastObservedUsingB = usingB;
+                lastObservedCharm = charm;
+                RevealEquipmentTemporary(3.5f);
+            }
+        }
+
+        private void DrawHallownestSoulText(HeroController hero, float x, float y)
+        {
+            var data = hero.playerData;
+            if (data == null) return;
+            var soul = (Charge: data.MPCharge, Capacity: data.maxMP, Reserve: data.MPReserve,
+                ReserveCapacity: data.MPReserveMax, Limited: data.soulLimited || BossSequenceController.BoundShell);
+            if (classicSoulLabel == null || !lastSoul.Equals(soul))
+            {
+                lastSoul = soul;
+                soulLabel = "SOUL   " + soul.Charge + " / " + soul.Capacity + (soul.Limited ? "  ·  Limited" : "");
+                classicSoulLabel = "SOUL " + soul.Charge + "/" + soul.Capacity +
+                    (soul.ReserveCapacity > 0 ? " (+" + soul.Reserve + ")" : "") + (soul.Limited ? " !" : "");
+                reserveLabel = soul.ReserveCapacity > 0 ? "Reserve   " + soul.Reserve + " / " + soul.ReserveCapacity : null;
+            }
+            GUI.Label(new Rect(x, y, 160f, 26f), classicSoulLabel, StatusStyle());
         }
 
         private void DrawHallownestSoulVessel(HeroController hero, float x, float y)
@@ -613,7 +677,7 @@ namespace CupheadHallownest
             GUI.Label(new Rect(x + 20f, y, 118f, 32f), geoLabel, StatusStyle());
         }
 
-        private void DrawHallownestWeaponsAB(float x, float y)
+        private void DrawHallownestWeaponsAB(float x, float y, float alpha)
         {
             if (mod.Weapons == null) return;
             var weaponA = mod.EquippedWeaponA;
@@ -626,25 +690,21 @@ namespace CupheadHallownest
                 weaponLabel = activeWeapon == ModEntry.Weapon.TwistUp ? "Twist-Up" : activeWeapon.ToString();
             }
 
-            DrawHallownestWeaponPip(x, y, "A", weaponA, !usingB);
-            DrawHallownestWeaponPip(x + 36f, y, "B", weaponB, usingB);
+            DrawHallownestWeaponPip(x, y, "A", weaponA, !usingB, alpha);
+            DrawHallownestWeaponPip(x + 36f, y, "B", weaponB, usingB, alpha);
             GUI.Label(new Rect(x + 76f, y, 140f, 32f), weaponLabel, StatusStyle());
         }
 
-        private void DrawHallownestWeaponPip(float x, float y, string tag, ModEntry.Weapon weapon, bool active)
+        private void DrawHallownestWeaponPip(float x, float y, string tag, ModEntry.Weapon weapon, bool active, float alpha)
         {
             var icon = active ? GetWeaponIcon(weapon) : (GetWeaponGreyIcon(weapon) ?? GetWeaponIcon(weapon));
             Color prev = GUI.color;
             try
             {
-                // Subtle underline accent only (no rectangular box)
-                GUI.color = active ? BoneIvory : PaleFiligree;
-                GUI.DrawTexture(new Rect(x + 4f, y + 30f, 24f, active ? 2f : 1f), Texture2D.whiteTexture);
                 if (icon != null)
                 {
                     if (!active && GetWeaponGreyIcon(weapon) == null)
-                        GUI.color = new Color(0.60f, 0.60f, 0.60f, 0.78f);
-                    else GUI.color = Color.white;
+                        GUI.color = new Color(0.60f, 0.60f, 0.60f, 0.78f * alpha);
                     float fit = 26f / Mathf.Max(icon.width, icon.height);
                     float w = icon.width * fit, h = icon.height * fit;
                     GUI.DrawTexture(new Rect(x + (32f - w) * 0.5f, y + (28f - h) * 0.5f, w, h), icon);

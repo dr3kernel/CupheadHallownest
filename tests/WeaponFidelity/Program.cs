@@ -2449,14 +2449,15 @@ namespace CupheadHallownest
                 {
                     Screen.width = width;
                     Screen.height = height;
+                    hud.Mod.UI.RevealEquipmentTemporary(3.5f);
                     PaintHud(hud);
                     Check(GUI.TextureRects.All(r => r.width < 500f),
-                        "Hallownest HUD removes the predominant rectangular plaque");
-                    Check(GUI.Labels.Contains("/ 5") && GUI.Labels.Contains("75/99") && GUI.Labels.Contains("Geo 8888"),
-                        "Hallownest HUD displays HP, SOUL vessel readout and Geo");
+                        "Hallownest Dynamic HUD has no rectangular plaque");
+                    Check(GUI.Labels.Contains("/ 5") && GUI.Labels.Contains("SOUL 75/99 (+33)") && GUI.Labels.Contains("Geo 8888"),
+                        "Hallownest Dynamic HUD displays HP, SOUL and Geo cleanly");
                     Check(GUI.Labels.Contains("A") && GUI.Labels.Contains("B") && GUI.Labels.Contains("Peashooter") &&
-                          GUI.Labels.Contains("Smoke Bomb"), "Hallownest HUD displays A/B weapons and Charm");
-                    Near(GUI.CroppedTextures.Single().Draw.height, 7.5f, "Hallownest HUD renders original partial EX card");
+                          GUI.Labels.Contains("Smoke Bomb"), "Hallownest Dynamic HUD reveals A/B weapons and Charm temporarily");
+                    Near(GUI.CroppedTextures.Single().Draw.height, 7.5f, "Hallownest Dynamic HUD renders original partial EX card");
                     foreach (var item in GUI.LabelLayouts)
                         Check(item.Bounds.x >= 0f && item.Bounds.y >= 0f &&
                             (item.Bounds.x + item.Bounds.width) * item.Scale.x <= width + .01f &&
@@ -2464,9 +2465,25 @@ namespace CupheadHallownest
                             item.Text + " stays inside viewport in Hallownest HUD at " + width + "x" + height);
                 }
 
-                // Fallback to Classic HUD works seamlessly
+                // Temporary equipment fades out cleanly after 3.5s
                 Screen.width = 1280;
                 Screen.height = 720;
+                Time.unscaledTime += 4.0f;
+                PaintHud(hud);
+                Check(!GUI.Labels.Contains("Peashooter") && !GUI.Labels.Contains("Smoke Bomb"),
+                    "temporary equipment fades out after reveal window");
+
+                // Simulated Quit_To_Menu rendering failure recovers on new session attach
+                var failMethod = typeof(UIManager).GetMethod("FailRendering", BindingFlags.Instance | BindingFlags.NonPublic);
+                failMethod.Invoke(hud.Mod.UI, new object[] { new NullReferenceException("GameCameras.get_instance") });
+                PaintHud(hud);
+                Check(GUI.Labels.Count == 0, "failed render latches off within broken scene");
+                hud.Mod.UI.RecoverForNewSession();
+                PaintHud(hud);
+                Check(GUI.Labels.Contains("/ 5") && GUI.Labels.Contains("Geo 8888"),
+                    "RecoverForNewSession restores HUD cleanly on New Game / scene attach");
+
+                // Fallback to Classic HUD works seamlessly
                 hud.Mod.HudStyle.Value = HudPresentationStyle.Classic;
                 PaintHud(hud);
                 Check(GUI.TextureRects.Any(r => r.width >= 550f),
