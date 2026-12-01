@@ -15,8 +15,8 @@ namespace CupheadHallownest
         private InputHandler handler;
         private bool checkingHeal;
         private bool facingRight, lastNativeFacingRight, hasAimFacing;
-        private float nextAimDiagAt;
-        private int aimDiagRemaining = 64;
+        private int lastAimDiagFrame = -1;
+        private int aimDiagRemaining = 512;
 
         internal readonly struct Aim
         {
@@ -257,14 +257,22 @@ namespace CupheadHallownest
             if (groundUnlocked && y < 0) y = 0;
             if (x == 0 && y == 0) x = facingRight ? 1 : -1;
             var resolved = new Aim(new Vector2(x, y).normalized, facingRight, crouching, state.onGround, locked);
-            if (mod.EnableDiagnostics.Value && aimDiagRemaining > 0 && Time.unscaledTime >= nextAimDiagAt)
+            if (mod.EnableDiagnostics.Value && aimDiagRemaining > 0 && lastAimDiagFrame != Time.frameCount)
             {
-                aimDiagRemaining--;
-                nextAimDiagAt = Time.unscaledTime + 0.25f;
-                mod.Log(FormattableString.Invariant(
-                    $"AIM_TEST raw=({direction.x:F2},{direction.y:F2}) grounded={state.onGround} locked={locked} wasd={mod.UseAlternativeWASD?.Value == true}"));
-                mod.Log(FormattableString.Invariant(
-                    $"AIM_RESOLVED dir=({resolved.Direction.x:F2},{resolved.Direction.y:F2}) facingRight={resolved.FacingRight} crouch={resolved.Crouching}"));
+                bool kZ = Input.GetKey(KeyJump), kX = Input.GetKey(KeyShoot);
+                bool kU = Input.GetKey(KeyCode.UpArrow), kL = Input.GetKey(KeyCode.LeftArrow);
+                bool kD = Input.GetKey(KeyCode.DownArrow), kR = Input.GetKey(KeyCode.RightArrow);
+                var actions = handler?.inputActions;
+                bool icJ = actions?.jump?.IsPressed == true, icA = actions?.attack?.IsPressed == true;
+                bool icU = actions?.up?.IsPressed == true, icL = actions?.left?.IsPressed == true;
+                bool icD = actions?.down?.IsPressed == true, icR = actions?.right?.IsPressed == true;
+                if (kZ || kX || kU || kL || kD || kR || icJ || icA || icU || icL || icD || icR)
+                {
+                    aimDiagRemaining--;
+                    lastAimDiagFrame = Time.frameCount;
+                    mod.Log(FormattableString.Invariant(
+                        $"AIM_DIAG frame={Time.frameCount} keys(Z={(kZ ? 1 : 0)},X={(kX ? 1 : 0)},U={(kU ? 1 : 0)},L={(kL ? 1 : 0)},D={(kD ? 1 : 0)},R={(kR ? 1 : 0)}) ic(J={(icJ ? 1 : 0)},A={(icA ? 1 : 0)},U={(icU ? 1 : 0)},L={(icL ? 1 : 0)},D={(icD ? 1 : 0)},R={(icR ? 1 : 0)}) raw=({direction.x:F2},{direction.y:F2}) resolved=({resolved.Direction.x:F2},{resolved.Direction.y:F2}) grounded={state.onGround} locked={locked} facingRight={resolved.FacingRight} crouch={resolved.Crouching}"));
+                }
             }
             return resolved;
         }

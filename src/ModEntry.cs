@@ -77,7 +77,7 @@ namespace CupheadHallownest
         private Scene lastScene;
         private ConfigEntry<bool> traceManualCombat;
         private readonly TraceBudget emissionSamples = new TraceBudget(96);
-        private readonly TraceBudget projectileSamples = new TraceBudget(192);
+        private readonly TraceBudget projectileSamples = new TraceBudget(512);
         private readonly TraceBudget contactSamples = new TraceBudget(144);
         private readonly TraceBudget parrySamples = new TraceBudget(64);
 
@@ -363,7 +363,7 @@ namespace CupheadHallownest
         internal void TraceProjectile(int id, string stage, string weapon, bool ex, SpriteRenderer art, Vector3 position,
                                      Vector2 direction, int damage, float radius, float speed, float range)
         {
-            if (!TraceAllowed(projectileSamples)) return;
+            if (!((traceManualCombat?.Value == true || EnableDiagnostics?.Value == true) && projectileSamples.TryTake())) return;
             var sprite = art != null ? art.sprite : null;
             Vector3 size = sprite != null ? sprite.bounds.size : Vector3.zero;
             Vector3 scale = art != null ? art.transform.lossyScale : Vector3.zero;

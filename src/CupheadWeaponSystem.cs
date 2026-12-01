@@ -130,12 +130,24 @@ namespace CupheadHallownest
 
         internal void TryShoot(HeroController hero) => TryShoot(hero, false);
 
+        private int shotDiagRemaining = 512;
+        private int lastShotRefuseFrame = -1;
+        private int lastVolleyFirstId;
+
         private void TryShoot(HeroController hero, bool continuous, Aim? inputAim = null)
         {
             if (launchingVolley || mod.Parry?.IsFrozen == true || (weapon == Weapon.Charge && !chargeRelease)) return;
-            if (!CanShoot(hero))
+            string refuseReason = ShootRefuseReason(hero);
+            if (refuseReason != null)
             {
                 chargeRelease = false;
+                if (mod.EnableDiagnostics.Value && shotDiagRemaining > 0 && lastShotRefuseFrame != Time.frameCount)
+                {
+                    shotDiagRemaining--;
+                    lastShotRefuseFrame = Time.frameCount;
+                    mod.Log(FormattableString.Invariant(
+                        $"SHOT_DIAG frame={Time.frameCount} id=0 canShoot=False reason={refuseReason} weapon={WeaponNames[(int)weapon]}"));
+                }
                 return;
             }
 
@@ -168,19 +180,34 @@ namespace CupheadHallownest
             AthenaProbe.ObserveShot(name, lastShot, CurrentCadence, shot.Count);
 #endif
             mod.Host.ClearAttackQueue(hero);
+            if (mod.EnableDiagnostics.Value && shotDiagRemaining > 0)
+            {
+                shotDiagRemaining--;
+                mod.Log(FormattableString.Invariant(
+                    $"SHOT_DIAG frame={Time.frameCount} id={lastVolleyFirstId} canShoot=True weapon={name} dir=({aim.Direction.x:F2},{aim.Direction.y:F2}) muzzleBefore=({muzzle.x:F3},{muzzle.y:F3}) muzzleAfter=({origin.x:F3},{origin.y:F3}) clipped={wall != null}"));
+            }
             if (mod.EnableDiagnostics.Value && (++shots <= 12 || shots % 25 == 0))
                 mod.Log("CH_SHOT count=" + shots + " weapon=" + name + " dir=" + aim.Direction);
         }
 
-        private bool CanShoot(HeroController h)
+        private bool CanShoot(HeroController h) => ShootRefuseReason(h) == null;
+
+        private string ShootRefuseReason(HeroController h)
         {
-            if (!ModEntry.Applies(h) || mod.Inputs?.IsInputAllowed() != true || mod.Host.BodyCollider == null ||
-                mod.Parry?.IsFrozen == true || mod.Super?.BlocksWeaponEmission == true)
-                return false;
+            if (!ModEntry.Applies(h)) return "not_applied";
+            if (mod.Inputs?.IsInputAllowed() != true) return "input_disallowed";
+            if (mod.Host.BodyCollider == null) return "no_collider";
+            if (mod.Parry?.IsFrozen == true) return "parry_frozen";
+            if (mod.Super?.BlocksWeaponEmission == true) return "super_blocks";
             var s = h.cState;
-            return !s.casting && !s.focusing && !s.recoiling && !s.recoilFrozen &&
-                   !s.dashing && !s.shadowDashing && !s.superDashing && !s.wallSliding &&
-                   !s.swimming && !s.inAcid && h.hero_state != GlobalEnums.ActorStates.hard_landing;
+            if (s.casting) return "casting";
+            if (s.focusing) return "focusing";
+            if (s.recoiling || s.recoilFrozen) return "recoiling";
+            if (s.dashing || s.shadowDashing || s.superDashing) return "dashing";
+            if (s.wallSliding) return "wall_sliding";
+            if (s.swimming || s.inAcid) return "swimming_or_acid";
+            if (h.hero_state == GlobalEnums.ActorStates.hard_landing) return "hard_landing";
+            return null;
         }
 
         internal void TriggerEXShot(HeroController h, Aim? inputAim = null)
@@ -246,6 +273,7 @@ namespace CupheadHallownest
 
                 if (ex && !mod.Super.ConsumeEXCard()) return false;
                 committed = true;
+                lastVolleyFirstId = volleyCount > 0 ? volley[0].ProjectileId : 0;
                 if (ex && weapon == Weapon.Chaser)
                 {
                     // A failed volley leaves the previous orbit and the card intact.
