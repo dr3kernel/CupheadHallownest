@@ -132,16 +132,16 @@ namespace CupheadHallownest
             return collider == null || collider.transform.IsChildOf(hero.transform);
         }
 
-        internal static bool HasLineOfSight(Vector2 start, Collider2D target)
+        internal static bool HasLineOfSight(Vector2 start, Collider2D target, bool projectile = false)
         {
-            return HasLineOfSight(start, target.ClosestPoint(start));
+            return HasLineOfSight(start, target.ClosestPoint(start), projectile);
         }
 
         internal static bool UnrestrictedCombat => ModEntry.Instance?.UnrestrictedCombat?.Value == true;
 
-        internal static bool HasLineOfSight(Vector2 start, Vector2 point)
+        internal static bool HasLineOfSight(Vector2 start, Vector2 point, bool projectile = false)
         {
-            if (UnrestrictedCombat) return true;
+            if (projectile && UnrestrictedCombat) return true;
             Vector2 offset = point - start;
             float distance = offset.magnitude;
             if (distance <= 0.02f) return true;

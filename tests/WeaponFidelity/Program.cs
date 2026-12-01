@@ -2368,8 +2368,10 @@ namespace CupheadHallownest
             // 1. ClipMuzzle and HasLineOfSight bypass terrain obstacles in UnrestrictedCombat
             var muzzle = CupheadCombatSystem.ClipMuzzle(Vector2.zero, new Vector3(3f, 0f, 0f), out var obstruction);
             Check(obstruction == null && muzzle.x == 3f, "UnrestrictedCombat ClipMuzzle does not clip on terrain");
-            Check(CupheadCombatSystem.HasLineOfSight(Vector2.zero, new Vector2(4f, 0f)),
-                "UnrestrictedCombat HasLineOfSight passes through terrain");
+            Check(CupheadCombatSystem.HasLineOfSight(Vector2.zero, new Vector2(4f, 0f), projectile: true),
+                "UnrestrictedCombat HasLineOfSight passes through terrain for projectiles");
+            Check(!CupheadCombatSystem.HasLineOfSight(Vector2.zero, new Vector2(4f, 0f)),
+                "UnrestrictedCombat HasLineOfSight still respects terrain for Parry/Whetstone/Turret");
 
             // 2. Peashooter passes through solid wall and hits target behind it once (deduplicated)
             m.Weapons.TryShoot(m.Hero);

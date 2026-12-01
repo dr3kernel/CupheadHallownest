@@ -241,6 +241,11 @@ namespace CupheadHallownest
                 __instance.dampTimeY = __instance.dampTimeFalling;
         }
 
+        private static float nextCamDiagAt;
+        private static int camDiagRemaining = 64;
+        private static readonly FieldInfo CamTargetField = AccessTools.Field(typeof(CameraController), "camTarget");
+        private static readonly FieldInfo CamField = AccessTools.Field(typeof(CameraController), "cam");
+
         private static Exception Finalizer(CameraController __instance, Saved __state, Exception __exception)
         {
             if (__state.Active)
@@ -248,6 +253,27 @@ namespace CupheadHallownest
                 MaxVelocityCurrent(__instance) = __state.MaxVelocityCurrent;
                 __instance.maxVelocityFalling = __state.MaxVelocityFalling;
                 __instance.dampTimeY = __state.DampTimeY;
+                var mod = ModEntry.Instance;
+                var hero = HeroController.SilentInstance;
+                if (mod != null && mod.EnableDiagnostics.Value && hero != null &&
+                    camDiagRemaining > 0 && Time.unscaledTime >= nextCamDiagAt)
+                {
+                    camDiagRemaining--;
+                    nextCamDiagAt = Time.unscaledTime + 0.25f;
+                    var hp = hero.transform.position;
+                    var targetObj = CamTargetField?.GetValue(__instance) as Component;
+                    var tp = targetObj != null ? targetObj.transform.position : Vector3.zero;
+                    var cp = __instance.transform.position;
+                    var camObj = CamField?.GetValue(__instance);
+                    var vp = Vector3.zero;
+                    if (camObj != null)
+                    {
+                        var toVp = AccessTools.Method(camObj.GetType(), "WorldToViewportPoint", new[] { typeof(Vector3) });
+                        if (toVp != null && toVp.Invoke(camObj, new object[] { hp }) is Vector3 v) vp = v;
+                    }
+                    mod.Log(FormattableString.Invariant(
+                        $"CH_CAMERA_DIAG hero=({hp.x:F2},{hp.y:F2}) target=({tp.x:F2},{tp.y:F2}) cam=({cp.x:F2},{cp.y:F2}) viewport=({vp.x:F2},{vp.y:F2}) mode={__instance.mode}"));
+                }
             }
             return __exception;
         }

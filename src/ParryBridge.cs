@@ -25,6 +25,10 @@ namespace CupheadHallownest
         private int refusedCount;
         private int lastEdgeFrame = -1;
         private string phase;
+        private bool diagBounceActive;
+        private float diagBounceStartY, diagBouncePeakY, diagBounceInitialVy;
+        private ParryTargetKind diagBounceKind;
+        private int diagBounceRemaining = 32;
 #if ATHENA_VERIFICATION
         private static int nextAttemptId;
         private int attemptId;
@@ -150,6 +154,7 @@ namespace CupheadHallownest
             wasGrounded = hero != null && hero.cState != null && hero.cState.onGround;
             wasDashing = false;
             groundSugarUntil = -1f;
+            diagBounceActive = false;
             mod.Charms?.ResetAirborneParryState();
 #if ATHENA_VERIFICATION
             sampleBounce = false;
@@ -309,6 +314,22 @@ namespace CupheadHallownest
             }
 #endif
             bool grounded = state.onGround;
+            if (diagBounceActive)
+            {
+                float y = hero.transform.position.y;
+                if (y > diagBouncePeakY) diagBouncePeakY = y;
+                float vy = motion != null ? motion.velocity.y : 0f;
+                if (grounded || vy <= 0f)
+                {
+                    diagBounceActive = false;
+                    if (mod.EnableDiagnostics.Value && diagBounceRemaining > 0)
+                    {
+                        diagBounceRemaining--;
+                        mod.ParryLog(FormattableString.Invariant(
+                            $"BOUNCE_APEX kind={diagBounceKind} profile={mod.VerticalPhysicsProfile?.Value} initVy={diagBounceInitialVy:F2} startY={diagBounceStartY:F2} peakY={diagBouncePeakY:F2} deltaY={diagBouncePeakY - diagBounceStartY:F2}"));
+                    }
+                }
+            }
             bool dashing = state.dashing || state.shadowDashing;
             bool leftGround = !grounded && wasGrounded;
             bool endedDash = wasDashing && !dashing;
@@ -506,6 +527,13 @@ namespace CupheadHallownest
                 ParryGeometry.UsesVisualSpace(mod.ParryGeometryMode.Value, kind) ? VisualReach() : CompatibilityReach();
             mod.TraceParry("bounce", reach.Center, VisualFeet(), reach.Radius,
                 motion != null ? motion.velocity.y : 0f, kind, default);
+            if (mod.EnableDiagnostics.Value)
+            {
+                diagBounceActive = true;
+                diagBounceKind = kind;
+                diagBounceStartY = diagBouncePeakY = hero.transform.position.y;
+                diagBounceInitialVy = motion != null ? motion.velocity.y : 0f;
+            }
 #if ATHENA_VERIFICATION
             bounceFixedTime = Time.fixedTime;
             bounceDeadline = Time.time + ParryRules.WindowSeconds;

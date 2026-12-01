@@ -688,7 +688,7 @@ namespace CupheadHallownest
             Vector2 point = center + distance * direction;
             transform.position = new Vector3(point.x, point.y, transform.position.z);
             PointArt(new Vector2(-direction.y, direction.x));
-            bool clear = CupheadCombatSystem.HasLineOfSight(center, point);
+            bool clear = CupheadCombatSystem.HasLineOfSight(center, point, projectile: true);
             if (renderer != null) renderer.enabled = clear;
             int projectileId = contact.ProjectileId;
             if (clear && HitArea(point, center, radius) && IsCurrent(projectileId)) End();
@@ -795,7 +795,7 @@ namespace CupheadHallownest
                     var col = colliders[i];
                     if (CupheadCombatSystem.BelongsToHero(col, owner) || !col.isActiveAndEnabled ||
                         (turretBody && !IsTargetable(CupheadCombatSystem.FindEnemyBody(col))) ||
-                        !CupheadCombatSystem.HasLineOfSight(origin, col)) continue;
+                        !CupheadCombatSystem.HasLineOfSight(origin, col, projectile: !turretBody)) continue;
                     Vector2 point = col.ClosestPoint(center);
                     var hit = CupheadCombatSystem.CreateHit(owner, damage, AttackTypes.Spell, (point - origin).normalized);
                     bool contacted = CupheadCombatSystem.HitCupheadContact(owner, col, point, contact, impacts, hit, false, weaponDamage: true);
@@ -1020,7 +1020,7 @@ namespace CupheadHallownest
                         {
                             var col = colliders[j];
                             if (CupheadCombatSystem.BelongsToHero(col, owner) || !col.isActiveAndEnabled ||
-                                !CupheadCombatSystem.HasLineOfSight(start, col)) continue;
+                                !CupheadCombatSystem.HasLineOfSight(start, col, projectile: !TurretDeploying)) continue;
                             var enemy = LobberEx || TurretDeploying ? CupheadCombatSystem.FindEnemyBody(col) : null;
                             if (LobberEx && enemy != null)
                             {
@@ -1196,7 +1196,7 @@ namespace CupheadHallownest
             bool limited = !isEX && weaponName == "CrackshotHoming";
             float minDot = limited ? Mathf.Cos(WeaponProfiles.CrackshotCometMaxAngle * Mathf.Deg2Rad) : -1f;
             if (!IsTargetable(tracked) || trackedCollider == null || !trackedCollider.isActiveAndEnabled ||
-                !CupheadCombatSystem.HasLineOfSight(start, trackedCollider) ||
+                !CupheadCombatSystem.HasLineOfSight(start, trackedCollider, projectile: true) ||
                 !WithinCone(start, tracked.transform.position, initialDirection, minDot))
                 tracked = FindHomingTarget(start, out trackedCollider, initialDirection, minDot);
 
@@ -1248,7 +1248,7 @@ namespace CupheadHallownest
                     if (!IsTargetable(health)) continue;
                     float distance = ((Vector2)health.transform.position - start).sqrMagnitude;
                     if (distance >= best || !WithinCone(start, health.transform.position, heading, minDot) ||
-                        !CupheadCombatSystem.HasLineOfSight(start, col)) continue;
+                        !CupheadCombatSystem.HasLineOfSight(start, col, projectile: true)) continue;
                     best = distance;
                     closest = health;
                     selectedCollider = col;
