@@ -60,6 +60,7 @@ namespace CupheadHallownest
         internal ConfigEntry<WeaponDamageProfile> DamageProfile;
         private ConfigEntry<string> keyboardLayout;
         internal ConfigEntry<bool> UseAlternativeWASD;
+        internal ConfigEntry<bool> AimLockToggle;
         internal ConfigEntry<bool> ShowPerformance;
         private readonly ActivationGate activation = new ActivationGate();
         private bool CanAutoAttach => activation.CanAttach(ready, AutoActivate?.Value == true);
@@ -107,6 +108,8 @@ namespace CupheadHallownest
                     "Comma-separated keys for Jump, Shoot, Dash, EX, Super, Heal, Aim Lock, Swap. F1/F2 and arrows are reserved.");
                 UseAlternativeWASD = Config.Bind("Controls", "UseAlternativeWASD", false,
                     "Enable anti-ghosting WASD 8-way directional aiming (pairs cleanly with Space/J/K/L on keyboards where Z+X+Up+Left hardware-ghosts).");
+                AimLockToggle = Config.Bind("Controls", "AimLockToggle", false,
+                    "Toggle Aim Lock on key press instead of holding LeftControl/Shift, reducing simultaneous keys to 3 (Up+Left+X) while preserving traditional hold mode when false.");
                 ShowPerformance = Config.Bind("Diagnostics", "ShowPerformance", false, "Show FPS, frame time and active projectiles.");
                 UseOriginalChargeDamage = Config.Bind("OriginalCombat", "UseOriginalChargeDamage", false,
                     "Use the recovered integer Charge damages (6 and 46) instead of the Hallownest calibration (4 and 28).");
@@ -411,6 +414,7 @@ namespace CupheadHallownest
             if (Pool != null) Pool.DespawnAll();
             if (FXPool != null) FXPool.DespawnAll();
             Parry?.ResetScene();
+            Inputs?.ResetAimLock();
             Visual?.ResetScene();
             Charms?.ResetScene();
             if (Active && EnableDiagnostics.Value) Logger.LogInfo("CH_SCENE " + lastScene.name + " -> " + current.name);
@@ -502,6 +506,7 @@ namespace CupheadHallownest
         private void SuspendApplicationMode()
         {
             Parry?.CancelHitStop();
+            Inputs?.ResetAimLock();
             Host?.RestoreGravity();
             Weapons?.Suspend();
         }

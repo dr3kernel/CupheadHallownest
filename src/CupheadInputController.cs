@@ -82,6 +82,13 @@ namespace CupheadHallownest
             mod?.UseAlternativeWASD?.Value == true && KeyHeal == KeyCode.A ? KeyCode.H : KeyHeal;
 
         internal bool IsAimLocked { get; private set; }
+        private bool aimLockToggled;
+
+        internal void ResetAimLock()
+        {
+            aimLockToggled = false;
+            IsAimLocked = false;
+        }
 
         private bool GamepadModifierHeld => mod.CupheadGamepadModifier.Value != KeyCode.None &&
                                             Input.GetKey(mod.CupheadGamepadModifier.Value);
@@ -148,21 +155,33 @@ namespace CupheadHallownest
         {
             if (mod.EquipmentCapturesInput)
             {
-                IsAimLocked = false;
+                ResetAimLock();
                 mod.Weapons.Suspend();
                 return;
             }
             if (mod.Parry?.IsFrozen == true || mod.Parry?.NativeReplayPending == true) return;
             if (!IsInputAllowed())
             {
-                IsAimLocked = false;
+                ResetAimLock();
                 mod.Weapons.HandleAttackInput(hero, false);
                 return;
             }
 
             // 1. Lock Aim Stance (Configured key, Left/Right Shift, Left Ctrl or Gamepad Left Trigger)
-            bool lockAimKeyboard = Input.GetKey(KeyLockAim) || Input.GetKey(KeyLockAimAlt) ||
-                                   Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.LeftControl);
+            bool lockAimKeyboard;
+            if (mod.AimLockToggle?.Value == true)
+            {
+                if (Input.GetKeyDown(KeyLockAim) || Input.GetKeyDown(KeyLockAimAlt) ||
+                    Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.LeftControl))
+                    aimLockToggled = !aimLockToggled;
+                lockAimKeyboard = aimLockToggled;
+            }
+            else
+            {
+                aimLockToggled = false;
+                lockAimKeyboard = Input.GetKey(KeyLockAim) || Input.GetKey(KeyLockAimAlt) ||
+                                  Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.LeftControl);
+            }
             bool lockAimGamepad = false;
             bool shootGamepad = false;
             bool specialDownGamepad = false;
@@ -287,7 +306,7 @@ namespace CupheadHallownest
             var resolved = new Aim(new Vector2(x, y).normalized, facingRight, crouching, state.onGround, locked);
             if (mod.EnableDiagnostics.Value && aimDiagRemaining > 0)
             {
-                bool kLS = Input.GetKey(KeyLockAim), kRS = Input.GetKey(KeyLockAimAlt), kLC = Input.GetKey(KeyCode.LeftControl);
+                bool kLS = Input.GetKey(KeyCode.LeftShift), kRS = Input.GetKey(KeyCode.RightShift), kLC = Input.GetKey(KeyCode.LeftControl);
                 bool kZ = Input.GetKey(KeyJump), kX = Input.GetKey(KeyShoot);
                 bool kU = Input.GetKey(KeyCode.UpArrow), kL = Input.GetKey(KeyCode.LeftArrow);
                 bool kD = Input.GetKey(KeyCode.DownArrow), kR = Input.GetKey(KeyCode.RightArrow);

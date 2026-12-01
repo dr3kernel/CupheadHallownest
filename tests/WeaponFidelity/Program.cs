@@ -181,6 +181,7 @@ namespace CupheadHallownest
             Run("Shift+Up+Left+X and Shift+Up+Right+X resolve symmetrically across LeftShift and RightShift", ShiftAimLockUpperDiagonalsSymmetric);
             Run("BounceApexTracker waits for next physics step, tracks ascent to apex, flags inconclusive without upward impulse and handles interruption", BounceApexTelemetryTracksAscentApexInconclusiveAndInterruption);
             Run("LeftControl primary AimLock preserves Shift alternatives and supports all 8 directions, EX and airborne aiming", LeftControlPrimaryAimLockAndShiftFallbackAllEightDirections);
+            Run("AimLockToggle enables 3-key Up+Left+X locked diagonal, toggles off on second tap and resets on focus/menu loss", AimLockToggleModeSupportsThreeKeyUpperLeftDiagonalAndResetsSafely);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -4425,6 +4426,46 @@ namespace CupheadHallownest
             Near(m.Trace[0].Direction.x, -0.7071f, "airborne Up+Left aim.x", 0.01f);
             Near(m.Trace[0].Direction.y, 0.7071f, "airborne Up+Left aim.y", 0.01f);
             Input.Held.Clear();
+        }
+
+        private static void AimLockToggleModeSupportsThreeKeyUpperLeftDiagonalAndResetsSafely()
+        {
+            var m = Fixture("Peashooter");
+            m.Hero.cState.onGround = true;
+            m.AimLockToggle.Value = true;
+
+            // 1) Tap LeftControl once -> AimLock stays active after releasing LeftControl
+            Input.Down.Add(KeyCode.LeftControl);
+            m.Inputs.PollInput();
+            Input.Down.Clear();
+            Check(m.IsAimLocked, "first LeftControl tap latches AimLock");
+
+            // 2) Only 3 keys held (Up + Left + X, no modifier held!) -> fires Up-Left diagonal while locked
+            m.Trace.Clear();
+            Time.time += 0.25f;
+            Input.Held.Add(KeyCode.UpArrow);
+            Input.Held.Add(KeyCode.LeftArrow);
+            Input.Held.Add(KeyCode.X);
+            m.Inputs.PollInput();
+            Check(m.IsAimLocked, "AimLock remains active with only 3 keys held");
+            Check(m.Trace.Count == 1, "3-key Up+Left+X fires shot while AimLock toggled");
+            Near(m.Trace[0].Direction.x, -0.7071f, "toggled 3-key Up+Left aim.x", 0.01f);
+            Near(m.Trace[0].Direction.y, 0.7071f, "toggled 3-key Up+Left aim.y", 0.01f);
+            Input.Held.Clear();
+
+            // 3) Second tap turns AimLock off
+            Input.Down.Add(KeyCode.LeftControl);
+            m.Inputs.PollInput();
+            Input.Down.Clear();
+            Check(!m.IsAimLocked, "second LeftControl tap releases AimLock");
+
+            // 4) ResetAimLock clears toggle safely (focus loss / scene transition)
+            Input.Down.Add(KeyCode.LeftControl);
+            m.Inputs.PollInput();
+            Input.Down.Clear();
+            Check(m.IsAimLocked, "re-latched AimLock");
+            m.Inputs.ResetAimLock();
+            Check(!m.IsAimLocked, "ResetAimLock clears toggled state");
         }
     }
 }

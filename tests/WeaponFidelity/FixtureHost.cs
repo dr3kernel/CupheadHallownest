@@ -218,6 +218,7 @@ namespace CupheadHallownest
         internal readonly Setting<bool> UnrestrictedCombat = new Setting<bool>();
         internal readonly Setting<bool> EnableDiagnostics = new Setting<bool>();
         internal readonly Setting<bool> UseAlternativeWASD = new Setting<bool>();
+        internal readonly Setting<bool> AimLockToggle = new Setting<bool>();
         internal readonly Setting<KeyCode> CupheadGamepadModifier = new Setting<KeyCode>();
         internal readonly CupheadAnimationSystem Visual;
         internal readonly AnimationBank Animations = new AnimationBank();
