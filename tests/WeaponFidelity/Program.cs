@@ -1669,6 +1669,7 @@ namespace CupheadHallownest
             body.velocity = new Vector2(2f, 10f);
             Check(!m.Host.CanUseSourceGravity() && !m.Host.CanUseHybridDescent(), "Hybrid keeps native gravity during ascent");
             m.Host.CompletePhysicsStep();
+            Check(m.Host.VerticalGravityOwner == "native", "telemetry distinguishes native ascent in Hybrid mode");
             Near(body.gravityScale, 0.79f, "Hybrid leaves gravityScale untouched while rising");
             Near(body.velocity.y, 10f, "Hybrid does not alter rising velocity");
 
@@ -1676,9 +1677,12 @@ namespace CupheadHallownest
             body.velocity = new Vector2(2f, 0f);
             Check(m.Host.CanUseHybridDescent(), "Hybrid activates dynamic descent at apex");
             m.Host.CompletePhysicsStep();
+            Check(m.Host.VerticalGravityOwner == "hybrid", "telemetry distinguishes hybrid descent from native");
             Near(body.velocity.y, -CupheadMotor.HybridFallGravity(m.MotionScale) * Time.fixedDeltaTime,
                 "Hybrid descent steps by HybridFallGravity");
             Near(body.velocity.x, 2f, "Hybrid descent preserves horizontal reach velocity");
+            m.Visual.Tick();
+            Check(StateIs(m, "jump_descend"), "Hybrid descent immediately synchronizes jump_descend animation");
             m.Host.RestoreGravity();
 
             // Hybrid Parry bounce delegates to native HeroController.Bounce()

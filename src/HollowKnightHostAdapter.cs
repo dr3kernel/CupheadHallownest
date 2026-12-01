@@ -26,6 +26,8 @@ namespace CupheadHallownest
         internal Collider2D BodyCollider { get; }
         internal Rigidbody2D Body => body;
         internal bool ExternalClockWrite => parryTime.Active && !writingClock;
+        internal string VerticalGravityOwner { get; private set; } = "native";
+        internal bool IsHybridDescending => VerticalGravityOwner == "hybrid";
 
         internal HollowKnightHostAdapter(ModEntry mod, HeroController hero)
         {
@@ -126,10 +128,12 @@ namespace CupheadHallownest
                 ownsGravity = true;
                 body.gravityScale = 0f;
                 body.velocity = Vector2.zero;
+                VerticalGravityOwner = "super";
                 return;
             }
             bool useOrigin = CanUseSourceGravity();
             bool useHybridDescent = !useOrigin && CanUseHybridDescent();
+            VerticalGravityOwner = useOrigin ? "origin" : useHybridDescent ? "hybrid" : "native";
 
             if (useOrigin || useHybridDescent)
             {
@@ -143,7 +147,7 @@ namespace CupheadHallownest
                 body.velocity = velocity;
             }
 #if ATHENA_VERIFICATION
-            if (body != null && hero.cState != null) AthenaProbe.ObserveOriginMotion(hero, body, useOrigin);
+            if (body != null && hero.cState != null) AthenaProbe.ObserveOriginMotion(hero, body, VerticalGravityOwner);
 #endif
         }
 
@@ -167,7 +171,7 @@ namespace CupheadHallownest
             if (!ModEntry.Applies(__instance)) return;
             var mod = ModEntry.Instance;
             mod.Host.RestoreGravity();
-            if (!mod.Host.CanUseSourceGravity() && !mod.Host.CanUseHybridDescent()) return;
+            if (!mod.UsesHybridVerticalPhysics && !mod.Host.CanUseSourceGravity()) return;
             __state = __instance.MAX_FALL_VELOCITY;
             __instance.MAX_FALL_VELOCITY = CupheadMotor.VerticalLimitPixelsPerSecond * mod.MotionScale;
         }

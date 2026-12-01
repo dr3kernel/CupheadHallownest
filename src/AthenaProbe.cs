@@ -54,7 +54,7 @@ namespace CupheadHallownest
 
         private static bool Trace => session != null && (traceRequested || mod.TraceOriginFrames.Value);
 
-        internal static void ObserveOriginMotion(HeroController hero, Rigidbody2D body, bool ownsGravity)
+        internal static void ObserveOriginMotion(HeroController hero, Rigidbody2D body, string verticalOwner)
         {
             if (!Trace) return;
             Vector2 position = body.position;
@@ -62,7 +62,7 @@ namespace CupheadHallownest
             var s = hero.cState;
             Write("origin-physics", UnitySceneManager.GetActiveScene().name, Frame(), Number(Time.fixedTime),
                 Number(Time.fixedDeltaTime), Number(position.x), Number(position.y), Number(velocity.x), Number(velocity.y),
-                Number(body.gravityScale), ownsGravity ? "origin" : "native", s.onGround ? "1" : "0",
+                Number(body.gravityScale), verticalOwner ?? "native", s.onGround ? "1" : "0",
                 s.jumping ? "1" : "0", s.dashing ? "1" : "0", mod.Parry.IsFrozen ? "1" : "0");
         }
 

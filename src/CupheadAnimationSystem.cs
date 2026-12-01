@@ -432,7 +432,7 @@ namespace CupheadHallownest
                                         hero.gatePosition == GlobalEnums.GatePosition.top);
             if (isDroppingCinematic && !s.onGround) cinematicDropSeen = true;
             bool falling = !mod.Host.NativeWallAscent &&
-                (s.falling || (body != null && body.velocity.y < -0.1f) ||
+                (s.falling || mod.Host.IsHybridDescending || (body != null && body.velocity.y < -0.1f) ||
                  hkAnim.IndexOf("Fall", StringComparison.OrdinalIgnoreCase) >= 0);
             bool parry = mod.Parry != null && mod.Parry.PoseActive && !s.transitioning && !dashInProgress && !wallSlide;
 
