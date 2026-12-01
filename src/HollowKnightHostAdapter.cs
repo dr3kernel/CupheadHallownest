@@ -27,7 +27,7 @@ namespace CupheadHallownest
         internal Rigidbody2D Body => body;
         internal bool ExternalClockWrite => parryTime.Active && !writingClock;
         internal string VerticalGravityOwner { get; private set; } = "native";
-        internal bool IsHybridDescending => VerticalGravityOwner == "hybrid";
+        internal bool IsHybridDescending => VerticalGravityOwner == "hybrid" && body != null && body.velocity.y <= 0f;
 
         internal HollowKnightHostAdapter(ModEntry mod, HeroController hero)
         {
@@ -107,6 +107,17 @@ namespace CupheadHallownest
                    (!state.jumping || mod.UsesCupheadVerticalPhysics);
         }
 
+        internal bool CanUseHybridCoast()
+        {
+            if (body == null || !mod.UsesHybridVerticalPhysics || !MotionBridge.Eligible(hero, requireSourceMovement: false) ||
+                NativeWallAscent || body.gravityScale <= 0f)
+                return false;
+            var state = hero.cState;
+            return !state.onGround && !state.dashing && !state.shadowDashing &&
+                   !state.jumping && !state.doubleJumping && !state.bouncing && !state.shroomBouncing &&
+                   body.velocity.y > 0f;
+        }
+
         internal bool CanUseHybridDescent()
         {
             if (body == null || !mod.UsesHybridVerticalPhysics || !MotionBridge.Eligible(hero, requireSourceMovement: false) ||
@@ -132,10 +143,11 @@ namespace CupheadHallownest
                 return;
             }
             bool useOrigin = CanUseSourceGravity();
-            bool useHybridDescent = !useOrigin && CanUseHybridDescent();
-            VerticalGravityOwner = useOrigin ? "origin" : useHybridDescent ? "hybrid" : "native";
+            bool useHybridCoast = !useOrigin && CanUseHybridCoast();
+            bool useHybridDescent = !useOrigin && !useHybridCoast && CanUseHybridDescent();
+            VerticalGravityOwner = useOrigin ? "origin" : (useHybridCoast || useHybridDescent) ? "hybrid" : "native";
 
-            if (useOrigin || useHybridDescent)
+            if (useOrigin || useHybridCoast || useHybridDescent)
             {
                 previousGravity = body.gravityScale;
                 ownsGravity = true;
@@ -143,7 +155,9 @@ namespace CupheadHallownest
                 Vector2 velocity = body.velocity;
                 velocity.y = useOrigin
                     ? CupheadMotor.StepFreeAir(velocity.y, mod.MotionScale, Time.fixedDeltaTime)
-                    : CupheadMotor.StepHybridDescent(velocity.y, mod.MotionScale, Time.fixedDeltaTime);
+                    : useHybridCoast
+                        ? CupheadMotor.StepHybridCoast(velocity.y, mod.MotionScale, Time.fixedDeltaTime)
+                        : CupheadMotor.StepHybridDescent(velocity.y, mod.MotionScale, Time.fixedDeltaTime);
                 body.velocity = velocity;
             }
 #if ATHENA_VERIFICATION

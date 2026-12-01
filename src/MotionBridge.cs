@@ -203,19 +203,29 @@ namespace CupheadHallownest
         private static void Prefix(HeroController __instance, out Saved __state)
         {
             __state = default;
-            if (!MotionBridge.Eligible(__instance) || !ModEntry.Instance.UsesCupheadVerticalPhysics ||
-                ModEntry.Instance.Host.NativeWallAscent) return;
+            var mod = ModEntry.Instance;
+            if (!MotionBridge.Eligible(__instance) || mod.Host.NativeWallAscent) return;
+            bool cuphead = mod.UsesCupheadVerticalPhysics;
+            bool hybrid = mod.UsesHybridVerticalPhysics;
+            if (!cuphead && !hybrid) return;
 
             __state = new Saved { Active = true, Speed = __instance.JUMP_SPEED, Steps = __instance.JUMP_STEPS };
-            __instance.JUMP_SPEED = CupheadMotor.JumpSpeed(MotionBridge.Scale);
-
-            __instance.JUMP_STEPS = CupheadMotor.JumpHoldSteps(Time.fixedDeltaTime);
-            ModEntry.Instance.Host.BeginSourceAscent();
+            if (cuphead)
+            {
+                __instance.JUMP_SPEED = CupheadMotor.JumpSpeed(MotionBridge.Scale);
+                __instance.JUMP_STEPS = CupheadMotor.JumpHoldSteps(Time.fixedDeltaTime);
+                mod.Host.BeginSourceAscent();
+            }
+            else
+            {
+                __instance.JUMP_SPEED = __state.Speed * CupheadMotor.HybridJumpSpeedMultiplier;
+                __instance.JUMP_STEPS = CupheadMotor.HybridJumpSteps(__state.Steps);
+            }
 
             if (!logged)
             {
                 logged = true;
-                ModEntry.Instance.MotionLog("JUMP baseline=" + __state.Speed + " sourceInitial=" + __instance.JUMP_SPEED);
+                mod.MotionLog("JUMP baseline=" + __state.Speed + " active=" + __instance.JUMP_SPEED);
             }
         }
 
