@@ -1,14 +1,13 @@
-# Instruções de Reconstrução, Compilação e Deploy — Project Origin
+# Instruções de Reconstrução, Compilação, Instalação e Rollback — CupheadHallownest 1.0.0 (Windows Single-player Edition)
 
 ## 1. Pré-Requisitos e Ambiente
 
-1. **Sistema Operacional:** Windows 10 / 11 64-bit.
-2. **.NET SDK:** .NET SDK 9.0+ instalado (`C:\Program Files\dotnet\dotnet.exe`).
-3. **Antivírus & Integridade:** Norton 360 mantido ativo. Não utilize mecanismos de bypass, exclusão cega de pastas ou injeções de memória não autorizadas. Toda compilação deve gerar binários limpos e verificáveis.
-4. **Instalações Locais (Fontes Somente Leitura):**
-   - **Cuphead 1.3.4 + DLC:** `C:\Users\andre\Downloads\Cuphead+DLC (PT-BR 1.3.4) By-RuDroid777\Cuphead(v1.3.4.Incl.ALL.DLC) By RafaYoshi\Cuphead.v1.3.4.Incl.ALL.DLC`
-   - **Hollow Knight Teste:** `C:\Users\andre\Games\CupheadHallownest-Test`
-   - **Assets Originais Vinculados:** `C:\Users\andre\.gemini\antigravity\scratch\Cuphead-Hallownest\OriginalAssets`
+1. **Sistema Operacional:** Windows 10 / 11 64-bit (Single-player).
+2. **.NET SDK:** .NET SDK 9.0+ instalado (`dotnet`).
+3. **Integridade:** Compile sempre binários limpos e verificáveis por SHA-256, sem bypass de antivírus ou injeções fora do BepInEx.
+4. **Instalações Locais (Fornecidas pelo Usuário — Não Versionadas):**
+   - **Cuphead 1.3.4 + DLC (ativos extraídos localmente):** `<CupheadOriginalAssetsRoot>` (referenciado via `asset-root.txt`)
+   - **Hollow Knight (instalação Windows com BepInEx 5.4+):** `<HollowKnightRoot>`
 
 ---
 
@@ -72,10 +71,25 @@ Get-FileHash -Path "<caminho-do-Hollow-Knight>\BepInEx\plugins\CupheadHallownest
 
 ---
 
-## 6. Limpeza de Arquivos de Automação (`Restore.ps1`)
+## 6. Rollback e Restauração
 
-Para remover arquivos transitórios legados de automação (`skip_opening_video.txt`, `auto_start_slot3.txt`) da instalação indicada:
+Antes de cada instalação, faça backup da DLL e da configuração em `<HollowKnightRoot>\BepInEx\athena_backups\`:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "scripts\Restore.ps1" -GameRoot "<caminho-do-Hollow-Knight>"
+Copy-Item "<HollowKnightRoot>\BepInEx\plugins\CupheadHallownest\CupheadHallownest.dll" "<HollowKnightRoot>\BepInEx\athena_backups\CupheadHallownest.backup.dll" -Force
+Copy-Item "<HollowKnightRoot>\BepInEx\config\local.cuphead.hallownest.cfg" "<HollowKnightRoot>\BepInEx\athena_backups\local.cuphead.hallownest.backup.cfg" -Force
+```
+
+Para reverter para uma versão anterior (rollback):
+
+```powershell
+Copy-Item "<HollowKnightRoot>\BepInEx\athena_backups\<arquivo-backup>.dll" "<HollowKnightRoot>\BepInEx\plugins\CupheadHallownest\CupheadHallownest.dll" -Force
+Copy-Item "<HollowKnightRoot>\BepInEx\athena_backups\<arquivo-backup>.cfg" "<HollowKnightRoot>\BepInEx\config\local.cuphead.hallownest.cfg" -Force
+Get-FileHash -Path "<HollowKnightRoot>\BepInEx\plugins\CupheadHallownest\CupheadHallownest.dll" -Algorithm SHA256
+```
+
+Para remover arquivos transitórios legados de automação (`skip_opening_video.txt`, `auto_start_slot3.txt`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "scripts\Restore.ps1" -GameRoot "<HollowKnightRoot>"
 ```

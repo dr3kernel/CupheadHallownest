@@ -1,5 +1,15 @@
 # CHANGELOG — CupheadHallownest
 
+## [1.0.0] — 2026-12-01 (Windows Single-player Edition)
+
+### Consolidação Definitiva 1.0.0
+- **Versão 1.0.0 Windows Single-player Edition:** consolidação final com todas as mecânicas, 9 armas, 9 EX, 3 Super Arts, amuletos (incluindo Whetstone e Heart Ring), HUD integrado ao Hollow Knight e persistência de saves homologados.
+- **Contratos IL e Preflight Seguros:** validação rigorosa de padrão único em `LookForQueueInput`, preflight de membros privados no Parry e validação de equivalência de destino efetivo em `ProjectileHitPresentation.cs` (resolvendo `CH_HIT_PRESENTATION_CONTRACT_UNMATCHED` preservando dano, SOUL, Geo e destruição).
+- **Câmera em Quedas e Entradas Verticais:** correção de enquadramento em `Tutorial_01` (King's Pass) e `Crossroads_01` respeitando o limite superior nativo (`yLockMax`/`yLimit`) sem alterar arenas ou transições.
+- **Telemetria `BOUNCE_APEX`:** acompanhamento real do próximo passo físico pós-`CompleteBounce()`, separando `verticalProfile=Hybrid` de `geometryProfile=OriginWithProgression`.
+- **Resolução Definitiva de Rollover de Teclado (B03):** suporte a `LeftControl` como trava de mira com fallback `Shift`, `AimLockToggle` configurável, `ShootAltKey` configurável e `EnableNumPadUpLeft` (**`NumPad7 + X`** homologado em gameplay físico para diagonal superior-esquerda), preservando integralmente setas direcionais, `X` e física.
+- **Estabilidade de Memória e Diagnósticos:** liberação explícita de texturas em `OriginalAtlas.Dispose()`, correção do ícone `"healer"` do Heart Ring no painel de equipamentos e diagnósticos verbosos desativados por padrão (`EnableDiagnostics = false`, `TraceManualCombat = false`, `TraceOriginFrames = false`), com ativação opcional.
+
 ## [1.4.1] — 2026-11-25
 
 - Isolamento da verificação Athena em Windows Sandbox, com evidência de progresso e validação de logs.

@@ -1,6 +1,6 @@
-# CupheadHallownest — PROJECT ORIGIN
+# CupheadHallownest 1.0.0 — Windows Single-player Edition
 
-**Portabilidade e Engenharia Reversa Nativa do Controlador de Cuphead 1.3.4 + DLC para Hollow Knight**
+**Portabilidade e Engenharia Reversa Nativa do Controlador de Cuphead 1.3.4 + DLC para Hollow Knight (Windows Single-player)**
 
 Este repositório contém a reconstrução matemática, cinemática, balística e temporal do controlador de Cuphead baseada na descompilação de `Cuphead v1.3.4 (The Delicious Last Course)`, com prioridade absoluta no subsistema autêntico de **Parry** e sua orquestração com salto, dash, armas, cartas de Super, áudio e Charms.
 
@@ -30,15 +30,41 @@ Todas as decisões de implementação são fundamentadas em evidências extraíd
 
 | Ação | Teclado | Gamepad / Controle | Descrição Técnica |
 | :--- | :--- | :--- | :--- |
-| **Movimento / Mira** | **Setas Direcionais** / **WASD** | **D-Pad** / **Analógico Esquerdo** | Mira direcional em 8 direções estritas (0°, ±45°, ±90°, ±135°, 180°). Sem interpolação ou mouse. |
-| **Pulo / Parry** | **Z** / **Espaço** | **Botão A** (Cross) | Salto de física autêntica Cuphead (`jumpPower = -0.755`, 22.24 un/s). Parry automático em contato aéreo. |
-| **Disparo Contínuo** | **X** | **Botão X** (Square) | Fogo contínuo enquanto pressionado. Ativa looping sonoro autêntico de armas contínuas. |
+| **Movimento / Mira** | **Setas Direcionais** (WASD opcional) | **D-Pad** / **Analógico Esquerdo** | Mira direcional em 8 direções estritas (0°, ±45°, ±90°, ±135°, 180°). Sem interpolação ou mouse. |
+| **Pulo / Parry** | **Z** / **Espaço** | **Botão A** (Cross) | Perfil vertical configurável (`Hybrid` padrão). Janela de Parry 200 ms, hit-stop 185 / 138,75 ms, buffer 134 ms. |
+| **Disparo Contínuo** | **X** (alternativa opcional `ShootAltKey`) | **Botão X** (Square) | Fogo contínuo enquanto pressionado. Ativa looping sonoro autêntico de armas contínuas. |
 | **Dash (Esquiva)** | **C** | **Gatilho RT** / **Botão RB** | Dash autêntico Cuphead (`dashSpeed = 1100 px/s` = 20.0 un/s, duração 0.30s). Com Smoke Bomb concede invencibilidade total. |
-| **Ataque EX / Super Art** | **V** | Ação Cast | Consome 1 carta (20%) para Ataque EX da arma ativa; consome 5 cartas (100%) para Super Art equipada. |
-| **Travar Mira (Lock Aim)**| **Left Ctrl** / **Left Shift** | Ação Super Dash | Imobiliza o personagem (`RUN_SPEED = 0`) permitindo mirar em todas as 8 direções, inclusive diagonais para baixo no chão. |
-| **Trocar Arma** | **Tab** | Ação Dream Nail | Alterna ciclicamente entre as 9 armas autênticas. Exibe notificação discreta no rodapé. |
-| **Ciclar Super Art** | **F7** | — | Alterna entre Super I (Energy Beam), Super II (Invincibility) e Super III (Giant Ghost). |
-| **Ciclar Charm** | **F9** | — | Alterna entre Smoke Bomb, Coffee, Heart, Twin Heart, P. Sugar, Whetstone, Heart Ring e Astral Cookie. |
+| **Ataque EX** | **V** | Ação Cast | Consome 1 carta (20%) para Ataque EX da arma ativa. |
+| **Super Art** | **B** | Ação Cast (5 cartas) | Consome 5 cartas (100%) para executar a Super Art equipada. |
+| **Cura (Focus)** | **A** | Ação Focus | Usa SOUL nativo de Hollow Knight para recuperar 1 máscara. |
+| **Travar Mira (Lock Aim)**| **Left Ctrl** / **Left Shift** / **Right Shift** | Ação Super Dash | Imobiliza o personagem permitindo mirar nas 8 direções. Suporta modo segurar (padrão) ou alternância opcional (`AimLockToggle`). |
+| **Diagonal Superior-Esquerda (NumPad)** | **NumPad7** (opcional) | — | Quando `Controls.EnableNumPadUpLeft = true`, mira na diagonal superior-esquerda apenas enquanto pressionado fisicamente (`NumPad7 + X`). |
+| **Trocar Arma (A/B)** | **Tab** | Ação Dream Nail | Alterna entre as armas equipadas nos slots A e B. |
+| **Ciclar Super Art / Charm** | **F7** / **F9** | — | Cicla Super Arts (I, II, III) e Charms (Smoke Bomb, Coffee, Heart, Twin Heart, P. Sugar, Whetstone, Heart Ring, Astral Cookie). |
+
+### ⚠️ Limitação de Reconhecimento Simultâneo de Teclado (Key Rollover) e Solução Homologada
+
+Em teclados com matriz 2KRO/3KRO, combinações como `Shift + ↑ + ← + X` e até `↑ + ← + X` podem ser bloqueadas fisicamente pelo hardware antes de chegarem ao Windows (`GetAsyncKeyState`), enquanto `↑ + → + X` funciona normalmente. Sem alterar as setas direcionais, a física ou as trajetórias, a versão 1.0.0 disponibiliza três opções em `BepInEx\config\local.cuphead.hallownest.cfg` (`[Controls]`):
+
+1. **`EnableNumPadUpLeft = true` (solução homologada em gameplay):** segure **`NumPad7 + X`** (com NumLock ligado) para mirar e atirar na diagonal superior-esquerda.
+2. **`ShootAltKey = J`** (ou outra tecla `KeyCode`, padrão `None`): tecla alternativa de disparo sem conflito na matriz de `X`.
+3. **`AimLockToggle = true`** (padrão `false`): alterna a trava de mira com um toque em `LeftControl`/`Shift`, com reset automático ao pausar, abrir menus, perder foco ou trocar de sala.
+
+---
+
+## 📦 Instalação, Diagnósticos e Rollback (Windows Single-player)
+
+- **Requisitos:** Hollow Knight (Windows x64) com BepInEx 5.4+ e cópia local de ativos extraídos de Cuphead 1.3.4 + DLC (nenhum ativo proprietário ou binário original é distribuído neste repositório).
+- **Compilação Release:**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File "scripts\Build.ps1" -GameRoot "<HollowKnightRoot>" -Configuration Release
+  ```
+- **Instalação transacional com verificação SHA-256:**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File "scripts\Install.ps1" -GameRoot "<HollowKnightRoot>" -ExpectedSha256 "<SHA256>"
+  ```
+- **Diagnósticos:** desativados por padrão (`Debug.EnableDiagnostics = false`, `Debug.TraceManualCombat = false`, `Debug.TraceOriginFrames = false`) para gameplay limpa; podem ser reativados manualmente em `local.cuphead.hallownest.cfg` quando necessário.
+- **Rollback:** backups da DLL e da configuração são mantidos em `<HollowKnightRoot>\BepInEx\athena_backups\`. Para reverter, copie o arquivo desejado de volta para `BepInEx\plugins\CupheadHallownest\CupheadHallownest.dll` (e/ou `BepInEx\config\local.cuphead.hallownest.cfg`). Veja detalhes completos em [REBUILD_INSTRUCTIONS.md](REBUILD_INSTRUCTIONS.md).
 
 ---
 
