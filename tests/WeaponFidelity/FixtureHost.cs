@@ -197,7 +197,9 @@ namespace CupheadHallownest
         internal readonly SuperMeter Meter = new SuperMeter();
         internal bool IsAimLocked => Inputs.IsAimLocked;
         internal readonly Setting<bool> SourceMovement = new Setting<bool> { Value = true };
-        internal readonly Setting<bool> UseCupheadVerticalPhysics = new Setting<bool> { Value = false };
+        internal readonly Setting<VerticalMotionProfile> VerticalPhysicsProfile = new Setting<VerticalMotionProfile> { Value = VerticalMotionProfile.Hybrid };
+        internal bool UsesCupheadVerticalPhysics => VerticalPhysicsProfile.Value == VerticalMotionProfile.Cuphead;
+        internal bool UsesHybridVerticalPhysics => VerticalPhysicsProfile.Value == VerticalMotionProfile.Hybrid;
         internal readonly Setting<bool> SourceJumpHold = new Setting<bool> { Value = false };
         internal readonly Setting<bool> OriginGravity = new Setting<bool> { Value = false };
         internal readonly Setting<bool> UseOriginalChargeDamage = new Setting<bool>();

@@ -454,7 +454,7 @@ namespace CupheadHallownest
             hero.CancelHeroJump();
             if (hero.cState.doubleJumping) CancelDoubleJump(hero);
             if (shroom != null) shroom.BounceLarge(false);
-            else if (progressionPogo || !mod.UseCupheadVerticalPhysics.Value)
+            else if (progressionPogo || !mod.UsesCupheadVerticalPhysics)
             {
                 if (hero.cState.bouncing)
                 {

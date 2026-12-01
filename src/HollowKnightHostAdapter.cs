@@ -84,7 +84,7 @@ namespace CupheadHallownest
         internal bool TryGetSourceAscent(out Rigidbody2D ascentBody)
         {
             ascentBody = body;
-            if (sourceAscent && mod.UseCupheadVerticalPhysics.Value && !NativeWallAscent &&
+            if (sourceAscent && mod.UsesCupheadVerticalPhysics && !NativeWallAscent &&
                 body != null && body.velocity.y > 0f && MotionBridge.Eligible(hero) &&
                 !hero.cState.onGround && !hero.cState.doubleJumping &&
                 !hero.cState.dashing && !hero.cState.shadowDashing) return true;
@@ -94,7 +94,7 @@ namespace CupheadHallownest
 
         internal bool CanUseSourceGravity()
         {
-            bool useOrigin = mod.UseCupheadVerticalPhysics.Value;
+            bool useOrigin = mod.UsesCupheadVerticalPhysics;
 #if ATHENA_VERIFICATION
             useOrigin |= AthenaProbe.ComparisonGravity;
 #endif
@@ -102,7 +102,18 @@ namespace CupheadHallownest
                 return false;
             var state = hero.cState;
             return !state.onGround && !state.dashing && !state.shadowDashing && !state.doubleJumping &&
-                   (!state.jumping || mod.UseCupheadVerticalPhysics.Value);
+                   (!state.jumping || mod.UsesCupheadVerticalPhysics);
+        }
+
+        internal bool CanUseHybridDescent()
+        {
+            if (body == null || !mod.UsesHybridVerticalPhysics || !MotionBridge.Eligible(hero, requireSourceMovement: false) ||
+                NativeWallAscent || body.gravityScale <= 0f)
+                return false;
+            var state = hero.cState;
+            return !state.onGround && !state.dashing && !state.shadowDashing &&
+                   !state.jumping && !state.doubleJumping && !state.bouncing && !state.shroomBouncing &&
+                   body.velocity.y <= 0f;
         }
 
         internal void CompletePhysicsStep()
@@ -110,14 +121,17 @@ namespace CupheadHallownest
             if (!NativeWallAscent) EndNativeWallAscent();
             TryGetSourceAscent(out _);
             bool useOrigin = CanUseSourceGravity();
+            bool useHybridDescent = !useOrigin && CanUseHybridDescent();
 
-            if (useOrigin)
+            if (useOrigin || useHybridDescent)
             {
                 previousGravity = body.gravityScale;
                 ownsGravity = true;
                 body.gravityScale = 0f;
                 Vector2 velocity = body.velocity;
-                velocity.y = CupheadMotor.StepFreeAir(velocity.y, mod.MotionScale, Time.fixedDeltaTime);
+                velocity.y = useOrigin
+                    ? CupheadMotor.StepFreeAir(velocity.y, mod.MotionScale, Time.fixedDeltaTime)
+                    : CupheadMotor.StepHybridDescent(velocity.y, mod.MotionScale, Time.fixedDeltaTime);
                 body.velocity = velocity;
             }
 #if ATHENA_VERIFICATION
@@ -145,7 +159,7 @@ namespace CupheadHallownest
             if (!ModEntry.Applies(__instance)) return;
             var mod = ModEntry.Instance;
             mod.Host.RestoreGravity();
-            if (!mod.Host.CanUseSourceGravity()) return;
+            if (!mod.Host.CanUseSourceGravity() && !mod.Host.CanUseHybridDescent()) return;
             __state = __instance.MAX_FALL_VELOCITY;
             __instance.MAX_FALL_VELOCITY = CupheadMotor.VerticalLimitPixelsPerSecond * mod.MotionScale;
         }

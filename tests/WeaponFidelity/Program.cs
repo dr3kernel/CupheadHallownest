@@ -1604,7 +1604,7 @@ namespace CupheadHallownest
         private static void JumpReleaseMotion()
         {
             var m = Fixture();
-            m.UseCupheadVerticalPhysics.Value = true;
+            m.VerticalPhysicsProfile.Value = VerticalMotionProfile.Cuphead;
             var hero = m.Hero;
             hero.cState.onGround = false;
             var body = hero.GetComponent<Rigidbody2D>();
@@ -1647,30 +1647,40 @@ namespace CupheadHallownest
             var releasePrefix = typeof(SourceJumpReleasePatch).GetMethod("Prefix", flags);
             var releaseFinalizer = typeof(SourceJumpReleasePatch).GetMethod("Finalizer", flags);
 
-            // 1. Default mode: native Knight jump height, duration, variable jump release and gravity
-            Check(!m.UseCupheadVerticalPhysics.Value, "native Knight vertical physics is the default");
+            // 1. Default Hybrid mode: native Knight ascent, variable jump release, and dynamic Cuphead descent
+            Check(m.VerticalPhysicsProfile.Value == VerticalMotionProfile.Hybrid, "Hybrid vertical profile is the default");
             object[] jumpArgs = { hero, null };
             jumpPrefix.Invoke(null, jumpArgs);
-            Near(hero.JUMP_SPEED, 18f, "native JUMP_SPEED is untouched");
-            Check(hero.JUMP_STEPS == 8, "native JUMP_STEPS is untouched");
+            Near(hero.JUMP_SPEED, 18f, "Hybrid preserves native JUMP_SPEED");
+            Check(hero.JUMP_STEPS == 8, "Hybrid preserves native JUMP_STEPS");
             jumpFinalizer.Invoke(null, new[] { hero, jumpArgs[1], null });
 
             body.velocity = new Vector2(2f, 18f);
             m.Host.BeginSourceAscent();
             object[] releaseArgs = { hero, null };
             releasePrefix.Invoke(null, releaseArgs);
-            Check(hero.JUMP_STEPS_MIN == 3, "native JUMP_STEPS_MIN is untouched");
-            body.velocity = new Vector2(2f, 0f); // Native HeroController.JumpReleased variable cut
+            Check(hero.JUMP_STEPS_MIN == 3, "Hybrid preserves native JUMP_STEPS_MIN");
+            body.velocity = new Vector2(2f, 0f);
             releaseFinalizer.Invoke(null, new[] { hero, releaseArgs[1], null });
-            Near(body.velocity.y, 0f, "native variable jump release cuts upward velocity");
+            Near(body.velocity.y, 0f, "Hybrid preserves native variable jump cut");
 
+            // While ascending in Hybrid, native gravity owns the rise
             body.velocity = new Vector2(2f, 10f);
-            Check(!m.Host.CanUseSourceGravity(), "native gravity owns free air by default");
+            Check(!m.Host.CanUseSourceGravity() && !m.Host.CanUseHybridDescent(), "Hybrid keeps native gravity during ascent");
             m.Host.CompletePhysicsStep();
-            Near(body.gravityScale, 0.79f, "native Rigidbody2D.gravityScale is untouched");
-            Near(body.velocity.y, 10f, "custom gravity does not alter native vertical velocity");
+            Near(body.gravityScale, 0.79f, "Hybrid leaves gravityScale untouched while rising");
+            Near(body.velocity.y, 10f, "Hybrid does not alter rising velocity");
 
-            // 2. Default Parry bounce delegates to native HeroController.Bounce()
+            // At apex / descent (velocity.y <= 0), Hybrid applies dynamic Cuphead-derived fall gravity
+            body.velocity = new Vector2(2f, 0f);
+            Check(m.Host.CanUseHybridDescent(), "Hybrid activates dynamic descent at apex");
+            m.Host.CompletePhysicsStep();
+            Near(body.velocity.y, -CupheadMotor.HybridFallGravity(m.MotionScale) * Time.fixedDeltaTime,
+                "Hybrid descent steps by HybridFallGravity");
+            Near(body.velocity.x, 2f, "Hybrid descent preserves horizontal reach velocity");
+            m.Host.RestoreGravity();
+
+            // Hybrid Parry bounce delegates to native HeroController.Bounce()
             var bridge = new ParryBridge(hero, m);
             var engineField = typeof(ParryBridge).GetField("engine", BindingFlags.Instance | BindingFlags.NonPublic);
             var engine = (CupheadParryEngine)engineField.GetValue(bridge);
@@ -1679,31 +1689,39 @@ namespace CupheadHallownest
             var completeBounce = typeof(ParryBridge).GetMethod("CompleteBounce", BindingFlags.Instance | BindingFlags.NonPublic);
             body.velocity = new Vector2(0f, -5f);
             completeBounce.Invoke(bridge, null);
-            Check(hero.cState.bouncing, "default Parry bounce invokes native HeroController.Bounce()");
-            Near(body.velocity.y, -5f, "default Parry bounce does not inject custom Cuphead velocity");
+            Check(hero.cState.bouncing, "Hybrid Parry bounce invokes native HeroController.Bounce()");
+            Near(body.velocity.y, -5f, "Hybrid Parry bounce does not inject custom Cuphead velocity");
 
-            // 3. Opt-in Cuphead vertical physics restores previous jump, gravity and Parry impulse
-            m.UseCupheadVerticalPhysics.Value = true;
+            // 2. Native mode: 100% native ascent AND descent
+            m.VerticalPhysicsProfile.Value = VerticalMotionProfile.Native;
             hero.cState.bouncing = false;
-            Check(m.Host.CanUseSourceGravity(), "opt-in enables Cuphead free-air gravity");
+            body.velocity = new Vector2(2f, -3f);
+            Check(!m.Host.CanUseSourceGravity() && !m.Host.CanUseHybridDescent(), "Native profile never overrides gravity");
+            m.Host.CompletePhysicsStep();
+            Near(body.gravityScale, 0.79f, "Native profile leaves gravityScale untouched on fall");
+            Near(body.velocity.y, -3f, "Native profile leaves fall velocity untouched");
+
+            // 3. Cuphead mode: full Cuphead jump, OriginGravity and 1620 px/s Parry impulse
+            m.VerticalPhysicsProfile.Value = VerticalMotionProfile.Cuphead;
+            Check(m.Host.CanUseSourceGravity(), "Cuphead profile enables full OriginGravity");
             object[] optJumpArgs = { hero, null };
             jumpPrefix.Invoke(null, optJumpArgs);
-            Near(hero.JUMP_SPEED, CupheadMotor.JumpSpeed(m.MotionScale), "opt-in applies Cuphead jump speed");
+            Near(hero.JUMP_SPEED, CupheadMotor.JumpSpeed(m.MotionScale), "Cuphead profile applies Cuphead jump speed");
             jumpFinalizer.Invoke(null, new[] { hero, optJumpArgs[1], null });
 
             engine.TryStart(2f, false, false, false);
             engine.ObserveContact(2.05f, true);
             body.velocity = new Vector2(0f, -5f);
             completeBounce.Invoke(bridge, null);
-            Check(!hero.cState.bouncing, "opt-in Parry bounce clears native bouncing");
-            Near(body.velocity.y, ParryRules.BounceVelocity(m.MotionScale), "opt-in Parry bounce uses 1620 px/s impulse");
+            Check(!hero.cState.bouncing, "Cuphead Parry bounce clears native bouncing");
+            Near(body.velocity.y, ParryRules.BounceVelocity(m.MotionScale), "Cuphead Parry bounce uses 1620 px/s impulse");
         }
 
         private static void WallIntegration()
         {
             const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
             var m = Fixture();
-            m.UseCupheadVerticalPhysics.Value = true;
+            m.VerticalPhysicsProfile.Value = VerticalMotionProfile.Cuphead;
             var hero = m.Hero;
             var s = hero.cState;
             var body = m.Host.Body;

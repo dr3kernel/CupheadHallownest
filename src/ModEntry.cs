@@ -40,7 +40,10 @@ namespace CupheadHallownest
         internal ConfigEntry<ParryGeometryProfile> ParryGeometryMode;
         internal ConfigEntry<ParryAuraVariant> ParryAura;
         internal ConfigEntry<bool> HighlightParryTargets;
-        internal ConfigEntry<bool> SourceMovement, UseCupheadVerticalPhysics, SourceJumpHold, OriginGravity, TraceOriginFrames;
+        internal ConfigEntry<bool> SourceMovement, SourceJumpHold, OriginGravity, TraceOriginFrames;
+        internal ConfigEntry<VerticalMotionProfile> VerticalPhysicsProfile;
+        internal bool UsesCupheadVerticalPhysics => VerticalPhysicsProfile?.Value == VerticalMotionProfile.Cuphead;
+        internal bool UsesHybridVerticalPhysics => VerticalPhysicsProfile?.Value == VerticalMotionProfile.Hybrid;
         internal ConfigEntry<bool> AutoActivate;
         internal ConfigEntry<bool> EnableDiagnostics;
         internal ConfigEntry<bool> EnableHUD;
@@ -104,10 +107,10 @@ namespace CupheadHallownest
                     "Use the recovered integer Charge damages (6 and 46) instead of the Hallownest calibration (4 and 28).");
                 AutoActivate = Config.Bind("General", "AutoActivate", true, "Automatically replace the Knight with Cuphead when entering gameplay.");
                 SourceMovement = Config.Bind("Movement", "SourceProfile", true, "Use the Athena motion profile (at 1/55 scale: run 8.91 un/s and dash 20.0 un/s).");
-                UseCupheadVerticalPhysics = Config.Bind("Movement", "UseCupheadVerticalPhysics", false,
-                    "Use Cuphead's vertical jump, gravity and Parry impulse physics instead of the Knight's native vertical physics. Defaults to false (native Knight jump).");
-                SourceJumpHold = Config.Bind("Movement", "SourceJumpHold", false, "Use the Origin maximum jump hold when UseCupheadVerticalPhysics is enabled.");
-                OriginGravity = Config.Bind("Movement", "OriginGravity", false, "Use the documented normalized free-air gravity profile when UseCupheadVerticalPhysics is enabled.");
+                VerticalPhysicsProfile = Config.Bind("Movement", "VerticalPhysicsProfile", VerticalMotionProfile.Hybrid,
+                    "Vertical jump and fall profile: Native (Knight), Hybrid (native jump ascent + dynamic Cuphead descent, default), or Cuphead (full Cuphead vertical physics).");
+                SourceJumpHold = Config.Bind("Movement", "SourceJumpHold", false, "Legacy setting superseded by VerticalPhysicsProfile = Cuphead.");
+                OriginGravity = Config.Bind("Movement", "OriginGravity", false, "Legacy setting superseded by VerticalPhysicsProfile = Cuphead.");
                 TraceOriginFrames = Config.Bind("Debug", "TraceOriginFrames", false, "Record each physics/render frame in the verification build.");
                 ParryRadiusWorld = Config.Bind("Combat", "ParryRadiusWorld", 1.60f,
                     "World-space radius for Hollow Knight progression pogo targets.");

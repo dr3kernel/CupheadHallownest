@@ -203,7 +203,7 @@ namespace CupheadHallownest
         private static void Prefix(HeroController __instance, out Saved __state)
         {
             __state = default;
-            if (!MotionBridge.Eligible(__instance) || !ModEntry.Instance.UseCupheadVerticalPhysics.Value ||
+            if (!MotionBridge.Eligible(__instance) || !ModEntry.Instance.UsesCupheadVerticalPhysics ||
                 ModEntry.Instance.Host.NativeWallAscent) return;
 
             __state = new Saved { Active = true, Speed = __instance.JUMP_SPEED, Steps = __instance.JUMP_STEPS };
@@ -238,7 +238,7 @@ namespace CupheadHallownest
         private static void Prefix(HeroController __instance, out Saved __state)
         {
             __state = default;
-            if (!ModEntry.Applies(__instance) || !ModEntry.Instance.UseCupheadVerticalPhysics.Value ||
+            if (!ModEntry.Applies(__instance) || !ModEntry.Instance.UsesCupheadVerticalPhysics ||
                 !ModEntry.Instance.Host.TryGetSourceAscent(out var body)) return;
             __state = new Saved { Body = body, Speed = body.velocity.y, MinSteps = __instance.JUMP_STEPS_MIN };
             __instance.JUMP_STEPS_MIN = CupheadMotor.JumpMinimumHoldSteps(Time.fixedDeltaTime);

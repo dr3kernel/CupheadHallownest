@@ -2,6 +2,13 @@ using System;
 
 namespace CupheadHallownest
 {
+    public enum VerticalMotionProfile
+    {
+        Native,
+        Hybrid,
+        Cuphead
+    }
+
     internal static class CupheadMotor
     {
         internal const float RunPixelsPerSecond = 490f;
@@ -70,9 +77,19 @@ namespace CupheadHallownest
         internal static float OriginGravity(float scale) =>
             VerticalLimitPixelsPerSecond * VerticalLimitPixelsPerSecond / (FallingTimeCoefficient * SourceReferenceHz) * scale;
 
+        // Hybrid profile preserves native Knight ascent and applies half of Cuphead's
+        // OriginGravity (~54.47 un/s^2 at 1/55 scale) exclusively during free-air descent
+        // to eliminate apex/fall floatiness while keeping progression horizontal reach intact.
+        internal static float HybridFallGravity(float scale) => OriginGravity(scale) * 0.5f;
+
         internal static float StepFreeAir(float verticalSpeed, float scale, float fixedSeconds)
         {
             return Math.Max(-VerticalLimitPixelsPerSecond * scale, verticalSpeed - OriginGravity(scale) * fixedSeconds);
+        }
+
+        internal static float StepHybridDescent(float verticalSpeed, float scale, float fixedSeconds)
+        {
+            return Math.Max(-VerticalLimitPixelsPerSecond * scale, verticalSpeed - HybridFallGravity(scale) * fixedSeconds);
         }
     }
 }
