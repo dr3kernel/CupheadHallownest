@@ -53,7 +53,7 @@
   },
   "hitbox_geometry": {
     "cuphead_collider_type": "CircleCollider2D",
-    "cuphead_radius_pixels": 80.0,
+    "cuphead_radius_pixels": 70.0,
     "cuphead_center_offset": { "x": 0.0, "y": 0.0 },
     "hollow_knight_effective_radius_units": 1.60,
     "line_of_sight_terrain_occlusion_check": true
