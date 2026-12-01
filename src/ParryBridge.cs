@@ -456,9 +456,10 @@ namespace CupheadHallownest
             {
                 // Prevent Hollow Knight's pogo clamp/cancellation from overriding Cuphead's 1620 px/s impulse
                 hero.cState.bouncing = false;
+                hero.cState.falling = false;
                 hero.cState.onGround = false;
                 motion.velocity = new Vector2(motion.velocity.x, ParryRules.BounceVelocity(mod.MotionScale));
-                mod.Host.BeginSourceAscent();
+                mod.Host.BeginParryAscent();
             }
             hero.ResetAirMoves();
             if (!progressionPogo) AirDashed(hero) = hadAirDash;

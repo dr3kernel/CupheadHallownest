@@ -169,6 +169,7 @@ namespace CupheadHallownest
             Run("movement, jump, dash and real emission cancel the spawn intro", SpawnIntroInterruptions);
             Run("Whetstone keeps its own body frame through hit-stop and leaves bench poses behind", WhetstonePresentation);
             Run("keyboard routes A to Soul healing, V to EX and B to Super", KeyboardHealExAndSuper);
+            Run("Parry ascent preserves launch impulse, reaches full-jump clearance and resists JumpReleased", ParryAscentHeightAndReleaseProtection);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -1627,6 +1628,55 @@ namespace CupheadHallownest
 
             Release(false);
             Release(true);
+        }
+
+        private static void ParryAscentHeightAndReleaseProtection()
+        {
+            var m = Fixture();
+            var hero = m.Hero;
+            hero.cState.onGround = false;
+            var body = m.Host.Body;
+            body.gravityScale = 0.79f;
+            Time.fixedDeltaTime = 0.02f;
+
+            float launch = ParryRules.BounceVelocity(m.MotionScale);
+            body.velocity = new Vector2(0f, launch);
+            m.Host.BeginParryAscent();
+
+            // 1. JumpReleased must preserve Parry ascent even when SourceMovement is disabled
+            m.SourceMovement.Value = false;
+            var patch = typeof(SourceJumpReleasePatch);
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+            var prefix = patch.GetMethod("Prefix", flags);
+            var finalizer = patch.GetMethod("Finalizer", flags);
+            object[] args = { hero, null };
+            prefix.Invoke(null, args);
+            body.velocity = new Vector2(0f, 0f);
+            finalizer.Invoke(null, new[] { hero, args[1], null });
+            Near(body.velocity.y, launch, "JumpReleased cannot zero an active Parry ascent");
+            m.SourceMovement.Value = true;
+
+            // 2. First physics step preserves full launch velocity before gravity steps in
+            m.Host.RestoreGravity();
+            m.Host.CompletePhysicsStep();
+            Near(body.velocity.y, launch, "first physics step integrates full 1620 px/s launch");
+
+            // 3. Simulate full ascent to apex and verify height reaches full-jump clearance (~5.4 un)
+            float height = body.velocity.y * Time.fixedDeltaTime;
+            for (int step = 0; step < 40 && body.velocity.y > 0f; step++)
+            {
+                m.Host.RestoreGravity();
+                m.Host.CompletePhysicsStep();
+                if (body.velocity.y > 0f) height += body.velocity.y * Time.fixedDeltaTime;
+            }
+            Check(height >= 5.1f && height <= 5.8f, "Parry ascent reaches full-jump clearance (~5.4 un), got " + height);
+
+            // 4. After apex, descent uses exact OriginGravity
+            float beforeFall = body.velocity.y;
+            m.Host.RestoreGravity();
+            m.Host.CompletePhysicsStep();
+            Near(beforeFall - body.velocity.y, CupheadMotor.OriginGravity(m.MotionScale) * Time.fixedDeltaTime,
+                "post-apex descent uses exact OriginGravity");
         }
 
         private static void WallIntegration()

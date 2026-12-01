@@ -240,7 +240,9 @@ namespace CupheadHallownest
         private static void Prefix(HeroController __instance, out Saved __state)
         {
             __state = default;
-            if (!ModEntry.Applies(__instance) || !ModEntry.Instance.Host.TryGetSourceAscent(out var body)) return;
+            if (!ModEntry.Applies(__instance)) return;
+            var host = ModEntry.Instance.Host;
+            if (!host.TryGetParryAscent(out var body) && !host.TryGetSourceAscent(out body)) return;
             __state = new Saved { Body = body, Speed = body.velocity.y, MinSteps = __instance.JUMP_STEPS_MIN };
             __instance.JUMP_STEPS_MIN = CupheadMotor.JumpMinimumHoldSteps(Time.fixedDeltaTime);
         }
