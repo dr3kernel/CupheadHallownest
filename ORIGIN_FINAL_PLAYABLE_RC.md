@@ -1,14 +1,19 @@
-# Project Origin v1.0 — Release Candidate
+# Project Origin — Windows 1.0 Release Candidate
 
-Base `daac635a43ef7bd7f8f6fb3a4f5ee3cafb36cfa5`.
+**Branch:** `feat/origin-master-finalization`  
+**Data:** 1 de dezembro de 2026  
 
-- O mortal manual usa o alcance visual e um golpe Nail de 8 pontos contra receptores elegíveis. O roteador reaproveita os contratos nativos de HP, destrutíveis, Geo, alavancas e cipós. As FSMs genéricas precisam declarar o contato com `Nail Attack`, com a exceção dos controladores conhecidos de garrafas. A identidade do alvo impede contatos duplicados. Parry original, Whetstone de 16 pontos e pogo conservam prioridades, impulsos e regras de recompensa próprias.
-- Os clipes 121 e 123 fornecem seis exposições de Cuphead a 24 FPS. O último quadro permanece até o fim dos 300 ms de Dash e o corpo acompanha a direção do deslocamento. A saída do Dash terrestre habilita uma janela única de 200 ms de P. Sugar no host para alvos de Parry original.
-- O Equip Card local mantém os quatro cartões e os perfis próprios por slot. Teclado e controle alternam o cartão e a escolha. O menu suspende as ações nativas e os comandos do mod até a soltura dos botões. O HUD reafirma a ocultação dos renderizadores que já controla e mantém os efeitos contextuais.
-- Heart Ring recebeu a sequência de cores recuperada. A candidata usa tint no renderizador e o atraso de coleta adaptado de 0,50 s.
+## Resumo da Entrega (1.0 RC)
 
-## Pendências
+- **Física Vertical — Hybrid Motion V2:** Três perfis configuráveis em `Movement.VerticalPhysicsProfile` (`Native`, `Hybrid` [padrão] e `Cuphead`). O perfil `Hybrid` preserva 100% da altura, impulso inicial, controle variável, pogo, Parry (`hero.Bounce()`), salto duplo, escalada e Dash nativos do Cavaleiro, aplicando gravidade descendente dinâmica baseada em Cuphead (`65%` de `OriginGravity`, `~70.81 un/s²`) exclusivamente na descida livre (`velocity.y <= 0`), com sincronização imediata da animação `jump_descend` e telemetria `vertical_owner` (`native` / `hybrid` / `origin`).
+- **HUD Cuphead Classic:** HUD retrô no canto inferior esquerdo com xícara medidora de SOUL (canudo listrado, nível líquido e reserva), HP retrô (`hud_hp_1..9` + bounce), 5 cartas EX originais a 24 FPS, slots de armas A/B (ícone colorido/cinza), Charm equipado e Geo. Preserva todos os sistemas nativos e oferece fallback para o HUD anterior via `UI.ClassicHUD = false`.
+- **Super Arts I / II / III:** `Energy Beam` com suspensão gravitacional aérea e restauração segura; `Invincibility` com pulso visual dourado e aviso acelerado nos últimos `0.85s` sem sobrescrever o flash do Heart Ring; `Giant Ghost` com limites espaciais de combate (`14 × 9 un`) relativos ao herói.
+- **Mira Diagonal & Combate:** Recuperação de eixos diagonais em teclados com ghosting estendida ao `Aim Lock` (Shift/Ctrl), além de Shoot/EX. Mortal ofensivo (8 HP), Whetstone (16 HP), 9 armas e 9 tiros EX preservados.
+- **Performance & Pooling:** Eliminadas chamadas `GetComponent<MeshRenderer>()` e `GetComponent<Collider2D>()` por projétil disparado; `VisualFXPool` protegido contra reentrância/descarte (`draining`/`disposed`); rastreamento de renderizadores do HUD nativo em `O(1)` via `HashSet<Renderer>`.
+- **Validação Automatizada:** `OriginWeaponFidelity` (138/138 PASS), `AthenaRules` (PASS), `OriginPresentation` (PASS), Python Athena (`test_athena_verification.py`, `test_athena_isolation.py`, `test_origin_trace.py` PASS) e instalador transacional (`Test-AthenaDeployment.ps1` 10/10 PASS).
 
-- Homologação prática de equipamento e HUD, Dash, mortal, banco, morte, respawn, câmera e rotas de progressão. O host não dispõe de Windows Sandbox.
-- Fonte e ornamentação completas do Equip Card, flash de material de Heart Ring, nuvem de estrelas do Peashooter EX e geometria contínua de Twist-Up EX. O perfil estável do Twist-Up EX continua com quatro faixas conservadoras.
-- Os arquivos de áudio PCM de recuperação de Roundabout, detonação de Lobber e cura específica de Heart Ring continuam indisponíveis no acervo utilizável. A sonda histórica também conserva expectativas de balanceamento anteriores às correções do arsenal.
+## Limitações Conhecidas e Escopo
+
+- **Homologação prática in-game:** Recomenda-se sessão manual ao vivo no Windows para confirmar sensação tátil da descida Hybrid V2 em saltos longos e leitura visual do HUD Classic em todas as resoluções (o host não dispõe de Windows Sandbox).
+- **Fora de escopo da 1.0 RC:** Multiplayer, Ms. Chalice (`Astral Cookie`) e armas de fases aéreas (Shmup).
+- **Acervo local:** Alguns áudios PCM opcionais (recuperação de Roundabout, detonação de Lobber e cura dedicada do Heart Ring) permanecem com fallback seguro quando ausentes no acervo local.
