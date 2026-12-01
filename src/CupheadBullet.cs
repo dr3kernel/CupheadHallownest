@@ -152,7 +152,7 @@ namespace CupheadHallownest
             tracked = null;
             trackedCollider = null;
             muzzleObstruction = obstruction;
-            orbitBody = !deferOrbit && ex && wName == "Chaser" ? owner.GetComponent<Collider2D>() : null;
+            orbitBody = !deferOrbit && ex && wName == "Chaser" ? (mod.Host?.BodyCollider ?? owner.GetComponent<Collider2D>()) : null;
             orbitAngle = Mathf.Atan2(direction.y, direction.x);
             turretShotsRemaining = ex && wName == "Crackshot" ? BallisticRules.TurretShots : 0;
             bounces = wName == "Lobber" && !ex ? WeaponProfiles.LobberGroundBounces : 0;
@@ -197,11 +197,19 @@ namespace CupheadHallownest
             {
                 renderer.color = Color.white;
                 renderer.enabled = true;
-                var orig = owner.GetComponent<MeshRenderer>();
-                if (orig != null)
+                if (mod.Visual != null && mod.Visual.HasRenderer)
                 {
-                    renderer.sortingLayerID = orig.sortingLayerID;
-                    renderer.sortingOrder = orig.sortingOrder + 2;
+                    renderer.sortingLayerID = mod.Visual.SortingLayerId;
+                    renderer.sortingOrder = mod.Visual.SortingOrder + 2;
+                }
+                else
+                {
+                    var orig = owner.GetComponent<MeshRenderer>();
+                    if (orig != null)
+                    {
+                        renderer.sortingLayerID = orig.sortingLayerID;
+                        renderer.sortingOrder = orig.sortingOrder + 2;
+                    }
                 }
             }
 
@@ -689,7 +697,7 @@ namespace CupheadHallownest
         internal void ArmOrbit(HeroController hero)
         {
             if (owner == hero && !done && isEX && weaponName == "Chaser")
-                orbitBody = hero.GetComponent<Collider2D>();
+                orbitBody = mod.Host?.BodyCollider ?? hero.GetComponent<Collider2D>();
         }
 
         internal void ReleaseOrbit(HeroController hero)

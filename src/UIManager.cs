@@ -82,6 +82,7 @@ namespace CupheadHallownest
         private Transform cachedCanvas;
         private bool replacingHealth;
         private readonly List<Renderer> ownedRenderers = new List<Renderer>(48);
+        private readonly HashSet<Renderer> ownedRendererSet = new HashSet<Renderer>();
         private readonly List<Renderer> discoveredRenderers = new List<Renderer>(24);
         private float nextHudCheck;
 
@@ -170,6 +171,7 @@ namespace CupheadHallownest
                     if (InSubtree(t, health) || InSubtree(t, soul) || InSubtree(t, geo)) continue;
                     renderer.forceRenderingOff = false;
                 }
+                if (renderer != null) ownedRendererSet.Remove(renderer);
                 ownedRenderers.RemoveAt(i);
             }
             // Keep discovery limited to the three counters the mod actually displays.
@@ -189,7 +191,7 @@ namespace CupheadHallownest
                 if (renderer == null || renderer.forceRenderingOff) continue;
                 if (preserveAcquisitionEffects && IsContextEffect(renderer.transform, root)) continue;
                 renderer.forceRenderingOff = true;
-                if (!ownedRenderers.Contains(renderer)) ownedRenderers.Add(renderer);
+                if (ownedRendererSet.Add(renderer)) ownedRenderers.Add(renderer);
             }
             discoveredRenderers.Clear();
         }
@@ -215,6 +217,7 @@ namespace CupheadHallownest
             foreach (var renderer in ownedRenderers)
                 if (renderer != null) renderer.forceRenderingOff = false;
             ownedRenderers.Clear();
+            ownedRendererSet.Clear();
         }
 
         internal void ResetNativeHud()
