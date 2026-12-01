@@ -714,11 +714,21 @@ namespace CupheadHallownest
                 mod.Charms?.HideDuringSmokeBombDash != true;
             replacement.enabled = visible;
             if (s.dead || s.hazardDeath) healerFlashAt = -1f;
-            int flashFrame = healerFlashAt < 0f || Time.time < healerFlashAt || mod.Super?.IsInvincible == true
-                ? -1 : (int)((Time.time - healerFlashAt) * 24f);
-            replacement.color = flashFrame == 0 || flashFrame == 6 ? new Color(1f, 115f / 255f, 201f / 255f, 1f) :
-                flashFrame == 1 || flashFrame == 4 ? new Color(1f, 56f / 255f, 179f / 255f, 1f) : Color.white;
-            if (flashFrame >= 8) healerFlashAt = -1f;
+            if (mod.Super?.IsInvincibleFxActive == true)
+            {
+                float rem = mod.Super.InvincibilityFxRemaining;
+                float freq = rem <= 0.85f ? 18f : 7f;
+                float pulse = Mathf.PingPong(Time.unscaledTime * freq, 1f);
+                replacement.color = Color.Lerp(Color.white, new Color(1f, 0.90f, 0.42f, 1f), pulse * 0.75f);
+            }
+            else
+            {
+                int flashFrame = healerFlashAt < 0f || Time.time < healerFlashAt || mod.Super?.IsInvincible == true
+                    ? -1 : (int)((Time.time - healerFlashAt) * 24f);
+                replacement.color = flashFrame == 0 || flashFrame == 6 ? new Color(1f, 115f / 255f, 201f / 255f, 1f) :
+                    flashFrame == 1 || flashFrame == 4 ? new Color(1f, 56f / 255f, 179f / 255f, 1f) : Color.white;
+                if (flashFrame >= 8) healerFlashAt = -1f;
+            }
             SuppressHostRenderer();
 #if ATHENA_VERIFICATION
             AthenaProbe.ObserveOriginVisual(parryFrame.Frozen ? parryPose : state,

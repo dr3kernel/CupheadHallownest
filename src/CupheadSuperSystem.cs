@@ -36,9 +36,14 @@ namespace CupheadHallownest
         public SuperType ActiveSuper => currentSuper;
         public bool IsInvincible => isExecutingSuper && executingSuper == SuperType.SuperII_Invincibility &&
                                     ModEntry.Applies(hero) && HasLiveHero();
+        internal bool IsInvincibleFxActive => IsInvincible && elapsed < BallisticRules.InvincibilityFxDuration;
+        internal float InvincibilityFxRemaining => IsInvincibleFxActive ? Mathf.Max(0f, BallisticRules.InvincibilityFxDuration - elapsed) : 0f;
         public bool IsExecuting => isExecutingSuper;
         internal bool BlocksWeaponEmission => isExecutingSuper && superVisual != null;
         internal bool LocksHorizontalMovement => isExecutingSuper && executingSuper == SuperType.SuperI_EnergyBeam;
+        internal bool SuspendsGravity => isExecutingSuper && executingSuper == SuperType.SuperI_EnergyBeam;
+        internal const float GhostMaxHorizontalRange = 14f;
+        internal const float GhostMaxVerticalRange = 9f;
 
         internal void Init(ModEntry m, HeroController h)
         {
@@ -262,6 +267,9 @@ namespace CupheadHallownest
             var target = ghostHeading * BallisticRules.GhostSpeed(spinAge, mod.MotionScale);
             ghostVelocity += (target - ghostVelocity) * Mathf.Clamp01(step * BallisticRules.GhostTurnRate);
             ghostPosition += ghostVelocity * step;
+            Vector2 anchor = mod.Visual != null ? (Vector2)mod.Visual.VisualFeet : (Vector2)mod.Host.Feet;
+            ghostPosition.x = Mathf.Clamp(ghostPosition.x, anchor.x - GhostMaxHorizontalRange, anchor.x + GhostMaxHorizontalRange);
+            ghostPosition.y = Mathf.Clamp(ghostPosition.y, anchor.y - GhostMaxVerticalRange, anchor.y + GhostMaxVerticalRange);
             mod.Effects.UpdateGhost(ghostPosition, spinAge, ghostHeading.x);
         }
 
@@ -339,6 +347,7 @@ namespace CupheadHallownest
             if (!isExecutingSuper) return;
             isExecutingSuper = false;
             CupheadAudioSystem.StopSuper();
+            mod?.Host?.RestoreGravity();
             mod?.Effects?.EndGhost();
             mod?.Effects?.EndBeam();
             if (superVisual?.HasCustomState == true) superVisual.RestoreDefaultState();

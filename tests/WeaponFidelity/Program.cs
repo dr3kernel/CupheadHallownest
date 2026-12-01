@@ -171,6 +171,7 @@ namespace CupheadHallownest
             Run("keyboard routes A to Soul healing, V to EX and B to Super", KeyboardHealExAndSuper);
             Run("native Knight vertical jump, gravity, variable jump and Parry bounce are default with opt-in Cuphead vertical physics", NativeKnightVerticalPhysicsAndOptInCuphead);
             Run("Cuphead Classic HUD renders retro HP, EX cards, SOUL cup, Geo, A/B weapons, Charm and supports legacy fallback", CupheadClassicHudAndFallback);
+            Run("Super Arts I/II/III enforce Energy Beam midair hover, Invincibility FX pulse and Giant Ghost spatial bounds", SuperArtsMidairHoverInvincibilityFxAndGhostBounds);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -2180,6 +2181,53 @@ namespace CupheadHallownest
             m.Visual.Tick();
             Check(StateIs(m, "idle") && m.Super.IsInvincible && m.Super.BlocksWeaponEmission,
                 "ending the visual intro preserves the approved combat protection and emission gate");
+        }
+
+        private static void SuperArtsMidairHoverInvincibilityFxAndGhostBounds()
+        {
+            var m = Fixture();
+            var hero = m.Hero;
+            hero.cState.onGround = false;
+            var body = m.Host.Body;
+            body.gravityScale = 0.79f;
+            Time.fixedDeltaTime = 0.02f;
+
+            // 1. Super I Energy Beam suspends gravity & velocity in midair and restores on cancel
+            m.Super.SelectSuper(CupheadSuperSystem.SuperType.SuperI_EnergyBeam);
+            m.Meter.Set(100f);
+            Check(m.Super.TriggerSuper() && m.Super.SuspendsGravity, "Energy Beam activates midair gravity suspension");
+            body.velocity = new Vector2(5f, -12f);
+            m.Host.CompletePhysicsStep();
+            Near(body.gravityScale, 0f, "Energy Beam zeroes gravityScale while channeling");
+            Near(body.velocity.y, 0f, "Energy Beam zeroes vertical fall velocity while channeling");
+            m.Super.CancelSuper("test");
+            Near(body.gravityScale, 0.79f, "Energy Beam cancellation restores native gravityScale");
+
+            // 2. Super II Invincibility tints Cuphead during FX window and restores white on cancel
+            m.Super.SelectSuper(CupheadSuperSystem.SuperType.SuperII_Invincibility);
+            m.Meter.Set(100f);
+            Check(m.Super.TriggerSuper() && m.Super.IsInvincibleFxActive, "Invincibility FX window active on trigger");
+            Time.unscaledTime = 0.10f;
+            m.Visual.Tick();
+            var renderer = (SpriteRenderer)ReplacementField.GetValue(m.Visual);
+            Check(!renderer.color.Equals(Color.white), "Invincibility FX applies golden shimmer tint");
+            m.Super.CancelSuper("test");
+            m.Visual.Tick();
+            Check(renderer.color.Equals(Color.white), "ending Invincibility restores Color.white");
+
+            // 3. Super III Giant Ghost respects spatial bounds around hero
+            m.Super.SelectSuper(CupheadSuperSystem.SuperType.SuperIII_GiantGhost);
+            m.Meter.Set(100f);
+            Check(m.Super.TriggerSuper(), "Giant Ghost triggers");
+            var advance = typeof(CupheadSuperSystem).GetMethod("AdvanceGhost", BindingFlags.Instance | BindingFlags.NonPublic);
+            var posField = typeof(CupheadSuperSystem).GetField("ghostPosition", BindingFlags.Instance | BindingFlags.NonPublic);
+            for (int i = 0; i < 120; i++) advance.Invoke(m.Super, new object[] { 0.05f, 0.5f + i * 0.05f });
+            var pos = (Vector2)posField.GetValue(m.Super);
+            Vector2 anchor = m.Visual.VisualFeet;
+            Check(Mathf.Abs(pos.x - anchor.x) <= CupheadSuperSystem.GhostMaxHorizontalRange + 0.01f &&
+                  Mathf.Abs(pos.y - anchor.y) <= CupheadSuperSystem.GhostMaxVerticalRange + 0.01f,
+                "Giant Ghost stays within spatial combat bounds");
+            m.Super.CancelSuper("test");
         }
 
         private static void StableVisualAnchor()

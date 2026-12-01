@@ -120,6 +120,14 @@ namespace CupheadHallownest
         {
             if (!NativeWallAscent) EndNativeWallAscent();
             TryGetSourceAscent(out _);
+            if (body != null && mod.Super?.SuspendsGravity == true)
+            {
+                if (!ownsGravity) previousGravity = body.gravityScale;
+                ownsGravity = true;
+                body.gravityScale = 0f;
+                body.velocity = Vector2.zero;
+                return;
+            }
             bool useOrigin = CanUseSourceGravity();
             bool useHybridDescent = !useOrigin && CanUseHybridDescent();
 
