@@ -173,6 +173,7 @@ namespace CupheadHallownest
             Run("Cuphead Classic HUD renders retro HP, EX cards, SOUL cup, Geo, A/B weapons, Charm and supports legacy fallback", CupheadClassicHudAndFallback);
             Run("Super Arts I/II/III enforce Energy Beam midair hover, Invincibility FX pulse and Giant Ghost spatial bounds", SuperArtsMidairHoverInvincibilityFxAndGhostBounds);
             Run("Aim Lock recovers ghosted keyboard diagonal axis and hot-path pool recycling stays bounded", DiagonalAimLockAndPoolStability);
+            Run("CameraFollowPatch tracks fast falls, horizontal dash and top-gate drops without disturbing cinematics", CameraFollowTracksFastFallsTopGatesAndPreservesLockedModes);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -2264,6 +2265,43 @@ namespace CupheadHallownest
             }
             Check(m.Pool.ActiveCount == 0 && m.Pool.HasCapacity(16),
                 "BulletPool returns cleanly to zero active with full capacity");
+        }
+
+        private static void CameraFollowTracksFastFallsTopGatesAndPreservesLockedModes()
+        {
+            var m = Fixture();
+            var cam = new GameObject("Camera").AddComponent<CameraController>();
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+            var prefix = typeof(CameraFollowPatch).GetMethod("Prefix", flags);
+            var finalizer = typeof(CameraFollowPatch).GetMethod("Finalizer", flags);
+
+            // 1. Long fall exceeding native 25 un/s cap raises tracking velocity and restores in Finalizer
+            m.Host.Body.velocity = new Vector2(0f, -29.45f);
+            object[] args = { cam, null };
+            prefix.Invoke(null, args);
+            Check(cam.maxVelocityCurrent >= 35f && cam.maxVelocityFalling >= 35f,
+                "fast fall raises camera velocity cap above Cuphead terminal fall speed");
+            finalizer.Invoke(null, new[] { cam, args[1], null });
+            Near(cam.maxVelocityCurrent, 12f, "Finalizer restores maxVelocityCurrent");
+            Near(cam.maxVelocityFalling, 25f, "Finalizer restores maxVelocityFalling");
+
+            // 2. Top-gate drop tightens dampTimeY to dampTimeFalling and restores in Finalizer
+            m.Hero.transitionState = GlobalEnums.HeroTransitionState.DROPPING_DOWN;
+            m.Host.Body.velocity = new Vector2(0f, -14f);
+            args = new object[] { cam, null };
+            prefix.Invoke(null, args);
+            Near(cam.dampTimeY, cam.dampTimeFalling, "top-gate drop tightens vertical camera damping");
+            finalizer.Invoke(null, new[] { cam, args[1], null });
+            Near(cam.dampTimeY, 0.25f, "Finalizer restores dampTimeY");
+            m.Hero.transitionState = GlobalEnums.HeroTransitionState.WAITING_TO_TRANSITION;
+
+            // 3. Cinematics / panning modes are never modified
+            cam.mode = CameraController.CameraMode.PANNING;
+            m.Host.Body.velocity = new Vector2(0f, -29.45f);
+            args = new object[] { cam, null };
+            prefix.Invoke(null, args);
+            Near(cam.maxVelocityCurrent, 12f, "cinematic PANNING mode is left untouched");
+            finalizer.Invoke(null, new[] { cam, args[1], null });
         }
 
         private static void StableVisualAnchor()

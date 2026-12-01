@@ -201,6 +201,70 @@ namespace CupheadHallownest
         }
     }
 
+    [HarmonyPatch(typeof(CameraController), "LateUpdate")]
+    internal static class CameraFollowPatch
+    {
+        private static readonly AccessTools.FieldRef<CameraController, float> MaxVelocityCurrent =
+            AccessTools.FieldRefAccess<CameraController, float>("maxVelocityCurrent");
+
+        private struct Saved
+        {
+            internal bool Active;
+            internal float MaxVelocityCurrent;
+            internal float MaxVelocityFalling;
+            internal float DampTimeY;
+        }
+
+        private static void Prefix(CameraController __instance, out Saved __state)
+        {
+            __state = default;
+            var hero = HeroController.SilentInstance;
+            if (!ModEntry.Applies(hero) || hero.cState == null) return;
+            if (__instance.mode != CameraController.CameraMode.FOLLOWING &&
+                __instance.mode != CameraController.CameraMode.LOCKED) return;
+
+            var body = ModEntry.Instance.Host?.Body;
+            if (body == null) return;
+
+            Vector2 vel = body.velocity;
+            float speedX = Mathf.Abs(vel.x);
+            float speedY = Mathf.Abs(vel.y);
+            bool topGateDrop = hero.transitionState == GlobalEnums.HeroTransitionState.DROPPING_DOWN ||
+                (hero.transitionState == GlobalEnums.HeroTransitionState.ENTERING_SCENE &&
+                 hero.gatePosition == GlobalEnums.GatePosition.top);
+            bool fastFall = vel.y < -10f || topGateDrop;
+            float neededVelocity = Mathf.Max(speedX, speedY) + 6f;
+            float currentCap = MaxVelocityCurrent(__instance);
+
+            if (!fastFall && neededVelocity <= currentCap) return;
+
+            __state = new Saved
+            {
+                Active = true,
+                MaxVelocityCurrent = currentCap,
+                MaxVelocityFalling = __instance.maxVelocityFalling,
+                DampTimeY = __instance.dampTimeY
+            };
+
+            if (neededVelocity > currentCap) MaxVelocityCurrent(__instance) = neededVelocity;
+            if (fastFall && neededVelocity > __instance.maxVelocityFalling)
+                __instance.maxVelocityFalling = neededVelocity;
+            if (topGateDrop && __instance.dampTimeFalling > 0f && __instance.dampTimeY > __instance.dampTimeFalling)
+                __instance.dampTimeY = __instance.dampTimeFalling;
+        }
+
+        private static Exception Finalizer(CameraController __instance, Saved __state, Exception __exception)
+        {
+            if (__state.Active)
+            {
+                MaxVelocityCurrent(__instance) = __state.MaxVelocityCurrent;
+                __instance.maxVelocityFalling = __state.MaxVelocityFalling;
+                __instance.dampTimeY = __state.DampTimeY;
+            }
+            return __exception;
+        }
+    }
+
     [HarmonyPatch(typeof(HeroController), "TakeDamage")]
     internal static class OriginHeroDamagePatch
     {

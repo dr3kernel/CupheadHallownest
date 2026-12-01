@@ -79,6 +79,18 @@ public static class DirectionUtils
     public static int GetCardinalDirection(float degrees) => (int)((degrees + 45f) / 90f) % 4;
 }
 
+public sealed class CameraController : MonoBehaviour
+{
+    public enum CameraMode { FROZEN, FOLLOWING, LOCKED, PANNING, FADEOUT, FADEIN, PREVIOUS }
+    public CameraMode mode = CameraMode.FOLLOWING;
+    public float dampTimeY = 0.25f;
+    public float dampTimeFalling = 0.08f;
+    public float maxVelocity = 12f;
+    public float maxVelocityFalling = 25f;
+    public float maxVelocityCurrent = 12f;
+    public void LateUpdate() { }
+}
+
 public sealed class GameManager
 {
     public static GameManager instance;
