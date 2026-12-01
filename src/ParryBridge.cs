@@ -398,6 +398,11 @@ namespace CupheadHallownest
             float multiplier = target.Turret != null && target.Turret.TurretLaunched
                 ? 1f : ParryGeometry.RewardMultiplier(target.Kind);
 
+            if (!engine.RecoveryPending || !Eligible())
+            {
+                CancelHitStop();
+                return;
+            }
             if (target.Turret != null)
             {
                 target.Turret.LaunchTurret(ModEntry.Aim(hero));
