@@ -73,12 +73,12 @@ static class NativeShape
 
     private static CodeInstruction Op(OpCode op) => new CodeInstruction(op);
 
-    private static Action<HealthManager, HitInstance> Build(bool matching)
+    private static Action<HealthManager, HitInstance> Build(bool matching, bool distinctResumeLabels = false, bool wrongBranchTarget = false)
     {
         var method = new DynamicMethod("ContactFixture", typeof(void), new[] { typeof(HealthManager), typeof(HitInstance) }, typeof(NativeShape), true);
         ILGenerator il = method.GetILGenerator();
         LocalBuilder source = il.DeclareLocal(typeof(GameObject));
-        Label spell = il.DefineLabel(), resume = il.DefineLabel();
+        Label spell = il.DefineLabel(), resume = il.DefineLabel(), wrongDest = il.DefineLabel();
         var rotations = new[] { il.DefineLabel(), il.DefineLabel(), il.DefineLabel(), il.DefineLabel() };
         var hm = typeof(HealthManager);
         var hit = typeof(HitInstance);
@@ -94,24 +94,39 @@ static class NativeShape
                 new CodeInstruction(OpCodes.Ldloc, source), Op(OpCodes.Ldnull), Call(fx, "Spawn"), Op(OpCodes.Pop),
             Op(OpCodes.Ldc_I4_0), new CodeInstruction(OpCodes.Switch, rotations), new CodeInstruction(OpCodes.Br, resume)
         };
-        foreach (Label label in rotations)
+        var afterVisual = Op(OpCodes.Ldarg_0);
+        afterVisual.labels.Add(resume);
+        for (int idx = 0; idx < rotations.Length; idx++)
         {
-            var branch = new CodeInstruction(OpCodes.Br, resume);
-            branch.labels.Add(label);
+            Label target = resume;
+            if (wrongBranchTarget && idx == 1) target = wrongDest;
+            else if (distinctResumeLabels)
+            {
+                target = il.DefineLabel();
+                afterVisual.labels.Add(target);
+            }
+            var branch = new CodeInstruction(OpCodes.Br, target);
+            branch.labels.Add(rotations[idx]);
             code.Add(branch);
         }
         var spellStart = Op(OpCodes.Ldarg_0);
         spellStart.labels.Add(spell);
-        var afterVisual = Op(OpCodes.Ldarg_0);
-        afterVisual.labels.Add(resume);
+        Label spellResume = resume;
+        if (distinctResumeLabels)
+        {
+            spellResume = il.DefineLabel();
+            afterVisual.labels.Add(spellResume);
+        }
+        var applyDamage = Op(OpCodes.Ldarg_0);
+        if (wrongBranchTarget) applyDamage.labels.Add(wrongDest);
         code.AddRange(new[]
         {
             spellStart, Field(hm, "fireballHitPrefab"),
             Op(OpCodes.Ldarg_0), Call(hm, "GetOrigin"), Call(hm, "Locate"),
             Op(OpCodes.Ldarg_0), Field(hm, "effectOrigin"), Call(hm, "Combine"), Op(OpCodes.Ldnull), Call(fx, "Spawn"),
-            Op(OpCodes.Pop), new CodeInstruction(OpCodes.Br, resume),
+            Op(OpCodes.Pop), new CodeInstruction(OpCodes.Br, spellResume),
             afterVisual, Field(hm, "hitEffectReceiver"), Op(OpCodes.Pop),
-            Op(OpCodes.Ldarg_0), Call(hm, "ApplyDamage"), Op(OpCodes.Ret)
+            applyDamage, Call(hm, "ApplyDamage"), Op(OpCodes.Ret)
         });
 
         Emit(il, typeof(ProjectileHitPresentation), code);
@@ -212,5 +227,26 @@ static class NativeShape
         }
         Require(ObjectPoolExtensions.Spawned == 9 && breakable.Broken == 3,
                 "owned Nail and Spell leave dust and destruction intact");
+
+        // Distinct HarmonyX-style Labels pointing to the same firstReceiver instruction must match cleanly
+        int warningsBefore = ModEntry.Instance.Warnings;
+        var distinctExec = Build(true, distinctResumeLabels: true);
+        var distinctTarget = new HealthManager();
+        var distinctHit = new HitInstance { Source = source, AttackType = 0, Direction = 90f };
+        int spawnedBefore = ObjectPoolExtensions.Spawned;
+        using (new HitScope.Lease(distinctTarget, source, true)) distinctExec(distinctTarget, distinctHit);
+        Require(ModEntry.Instance.Warnings == warningsBefore &&
+                ObjectPoolExtensions.Spawned == spawnedBefore &&
+                distinctTarget.Hits == 1 && distinctTarget.Soul == 1,
+                "distinct Labels targeting the same firstReceiver instruction match and suppress owned Nail flash while preserving Soul and damage");
+
+        // Branch pointing to a different instruction must be rejected
+        var mismatchedDest = Build(true, wrongBranchTarget: true);
+        var wrongTarget = new HealthManager();
+        using (new HitScope.Lease(wrongTarget, source, true)) mismatchedDest(wrongTarget, distinctHit);
+        Require(ModEntry.Instance.Warnings == warningsBefore + 1 &&
+                ObjectPoolExtensions.Spawned == spawnedBefore + 2 &&
+                wrongTarget.Hits == 1,
+                "branch targeting a different instruction is rejected and preserves original IL");
     }
 }

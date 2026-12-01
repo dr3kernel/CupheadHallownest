@@ -53,10 +53,10 @@ namespace CupheadHallownest
                 int start = code.FindIndex(i => i.labels.Contains(branch));
                 if (start <= rotation || start >= spellStart) return Unmatched(code);
                 int exit = code.FindIndex(start, spellStart - start, i => i.opcode.FlowControl == FlowControl.Branch);
-                if (exit < 0 || !SkipsTo(code[exit], resume)) return Unmatched(code);
+                if (exit < 0 || !SkipsToInstruction(code[exit], code[firstReceiver])) return Unmatched(code);
             }
             int spellExit = code.FindIndex(fireballIndex, firstReceiver - fireballIndex, i => i.opcode.FlowControl == FlowControl.Branch);
-            if (spellExit < 0 || !SkipsTo(code[spellExit], resume)) return Unmatched(code);
+            if (spellExit < 0 || !SkipsToInstruction(code[spellExit], code[firstReceiver])) return Unmatched(code);
 
             InsertGuard(code, spellStart, resume, source);
             InsertGuard(code, nailStart, resume, source);
@@ -75,6 +75,10 @@ namespace CupheadHallownest
 
         internal static bool SkipsTo(CodeInstruction instruction, Label resume) =>
             (instruction.opcode == OpCodes.Br || instruction.opcode == OpCodes.Br_S) && Equals(instruction.operand, resume);
+
+        internal static bool SkipsToInstruction(CodeInstruction instruction, CodeInstruction target) =>
+            (instruction.opcode == OpCodes.Br || instruction.opcode == OpCodes.Br_S) &&
+            instruction.operand is Label label && target.labels.Contains(label);
 
         internal static void InsertGuard(List<CodeInstruction> code, int start, Label resume, FieldInfo source)
         {
