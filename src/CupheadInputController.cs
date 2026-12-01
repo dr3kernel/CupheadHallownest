@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using UnityEngine;
 
 namespace CupheadHallownest
@@ -15,8 +16,33 @@ namespace CupheadHallownest
         private InputHandler handler;
         private bool checkingHeal;
         private bool facingRight, lastNativeFacingRight, hasAimFacing;
-        private int lastAimDiagFrame = -1;
+        private int lastAimDiagMask = -1;
         private int aimDiagRemaining = 512;
+        private static bool winKeyProbeFailed;
+
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int vKey);
+
+        private static bool TryReadWinKeys(out int mask)
+        {
+            mask = 0;
+            if (winKeyProbeFailed) return false;
+            try
+            {
+                if ((GetAsyncKeyState(0xA0) & 0x8000) != 0) mask |= 1 << 0; // VK_LSHIFT
+                if ((GetAsyncKeyState(0xA1) & 0x8000) != 0) mask |= 1 << 1; // VK_RSHIFT
+                if ((GetAsyncKeyState(0x58) & 0x8000) != 0) mask |= 1 << 2; // VK_X
+                if ((GetAsyncKeyState(0x26) & 0x8000) != 0) mask |= 1 << 3; // VK_UP
+                if ((GetAsyncKeyState(0x25) & 0x8000) != 0) mask |= 1 << 4; // VK_LEFT
+                if ((GetAsyncKeyState(0x27) & 0x8000) != 0) mask |= 1 << 5; // VK_RIGHT
+                return true;
+            }
+            catch
+            {
+                winKeyProbeFailed = true;
+                return false;
+            }
+        }
 
         internal readonly struct Aim
         {
@@ -257,8 +283,9 @@ namespace CupheadHallownest
             if (groundUnlocked && y < 0) y = 0;
             if (x == 0 && y == 0) x = facingRight ? 1 : -1;
             var resolved = new Aim(new Vector2(x, y).normalized, facingRight, crouching, state.onGround, locked);
-            if (mod.EnableDiagnostics.Value && aimDiagRemaining > 0 && lastAimDiagFrame != Time.frameCount)
+            if (mod.EnableDiagnostics.Value && aimDiagRemaining > 0)
             {
+                bool kLS = Input.GetKey(KeyLockAim), kRS = Input.GetKey(KeyLockAimAlt), kLC = Input.GetKey(KeyCode.LeftControl);
                 bool kZ = Input.GetKey(KeyJump), kX = Input.GetKey(KeyShoot);
                 bool kU = Input.GetKey(KeyCode.UpArrow), kL = Input.GetKey(KeyCode.LeftArrow);
                 bool kD = Input.GetKey(KeyCode.DownArrow), kR = Input.GetKey(KeyCode.RightArrow);
@@ -266,12 +293,25 @@ namespace CupheadHallownest
                 bool icJ = actions?.jump?.IsPressed == true, icA = actions?.attack?.IsPressed == true;
                 bool icU = actions?.up?.IsPressed == true, icL = actions?.left?.IsPressed == true;
                 bool icD = actions?.down?.IsPressed == true, icR = actions?.right?.IsPressed == true;
-                if (kZ || kX || kU || kL || kD || kR || icJ || icA || icU || icL || icD || icR)
+                bool hasWin = TryReadWinKeys(out int winMask);
+                int mask = (kLS ? 1 << 0 : 0) | (kRS ? 1 << 1 : 0) | (kLC ? 1 << 2 : 0) |
+                           (kZ ? 1 << 3 : 0) | (kX ? 1 << 4 : 0) | (kU ? 1 << 5 : 0) |
+                           (kL ? 1 << 6 : 0) | (kD ? 1 << 7 : 0) | (kR ? 1 << 8 : 0) |
+                           (icJ ? 1 << 9 : 0) | (icA ? 1 << 10 : 0) | (icU ? 1 << 11 : 0) |
+                           (icL ? 1 << 12 : 0) | (icD ? 1 << 13 : 0) | (icR ? 1 << 14 : 0) |
+                           (locked ? 1 << 15 : 0) | (winMask << 16);
+                if (mask != lastAimDiagMask)
                 {
-                    aimDiagRemaining--;
-                    lastAimDiagFrame = Time.frameCount;
-                    mod.Log(FormattableString.Invariant(
-                        $"AIM_DIAG frame={Time.frameCount} keys(Z={(kZ ? 1 : 0)},X={(kX ? 1 : 0)},U={(kU ? 1 : 0)},L={(kL ? 1 : 0)},D={(kD ? 1 : 0)},R={(kR ? 1 : 0)}) ic(J={(icJ ? 1 : 0)},A={(icA ? 1 : 0)},U={(icU ? 1 : 0)},L={(icL ? 1 : 0)},D={(icD ? 1 : 0)},R={(icR ? 1 : 0)}) raw=({direction.x:F2},{direction.y:F2}) resolved=({resolved.Direction.x:F2},{resolved.Direction.y:F2}) grounded={state.onGround} locked={locked} facingRight={resolved.FacingRight} crouch={resolved.Crouching}"));
+                    lastAimDiagMask = mask;
+                    if (mask != 0)
+                    {
+                        aimDiagRemaining--;
+                        string winStr = hasWin
+                            ? $"win(LS={((winMask >> 0) & 1)},RS={((winMask >> 1) & 1)},X={((winMask >> 2) & 1)},U={((winMask >> 3) & 1)},L={((winMask >> 4) & 1)},R={((winMask >> 5) & 1)})"
+                            : "win=UNAVAILABLE";
+                        mod.Log(FormattableString.Invariant(
+                            $"AIM_DIAG frame={Time.frameCount} keys(LS={(kLS ? 1 : 0)},RS={(kRS ? 1 : 0)},LC={(kLC ? 1 : 0)},Z={(kZ ? 1 : 0)},X={(kX ? 1 : 0)},U={(kU ? 1 : 0)},L={(kL ? 1 : 0)},D={(kD ? 1 : 0)},R={(kR ? 1 : 0)}) ic(J={(icJ ? 1 : 0)},A={(icA ? 1 : 0)},U={(icU ? 1 : 0)},L={(icL ? 1 : 0)},D={(icD ? 1 : 0)},R={(icR ? 1 : 0)}) {winStr} raw=({direction.x:F2},{direction.y:F2}) resolved=({resolved.Direction.x:F2},{resolved.Direction.y:F2}) grounded={state.onGround} locked={locked} facingRight={resolved.FacingRight} crouch={resolved.Crouching}"));
+                    }
                 }
             }
             return resolved;

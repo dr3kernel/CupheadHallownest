@@ -178,6 +178,7 @@ namespace CupheadHallownest
             Run("UnrestrictedCombat profile passes through terrain to hit enemies and barrels while preserving Lobber bounces and deduplication", UnrestrictedCombatProfileAndLobberBounces);
             Run("Hallownest HUD renders frameless integrated aesthetic with masks, SOUL vessel, EX cards, Geo, A/B, Charm and Classic fallback", HallownestHudPresentationAndClassicFallback);
             Run("LookForQueueInput transpiler handles 0, 1 and multiple matches without partial injection and preserves native controls when Parry is disabled", LookForQueueInputTranspilerAndParryDisabledFallback);
+            Run("Shift+Up+Left+X and Shift+Up+Right+X resolve symmetrically across LeftShift and RightShift", ShiftAimLockUpperDiagonalsSymmetric);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -4261,6 +4262,40 @@ namespace CupheadHallownest
             Check(CupheadQueueInputPatch.FilterDash(true, m.Hero) && !CupheadQueueInputPatch.FilterDash(false, m.Hero),
                 "FilterDash passes nativeEdge verbatim when Parry is disabled");
             Input.Down.Clear();
+        }
+
+        private static void ShiftAimLockUpperDiagonalsSymmetric()
+        {
+            foreach (var shiftKey in new[] { KeyCode.LeftShift, KeyCode.RightShift })
+            {
+                // Up-Right: Shift + Up + Right + X
+                var mRight = Fixture("Peashooter");
+                mRight.Hero.cState.onGround = true;
+                Input.Held.Add(shiftKey);
+                Input.Held.Add(KeyCode.UpArrow);
+                Input.Held.Add(KeyCode.RightArrow);
+                Input.Held.Add(KeyCode.X);
+                mRight.Inputs.PollInput();
+                Check(mRight.IsAimLocked, $"{shiftKey}+Up+Right locks aim");
+                Check(mRight.Trace.Count == 1, $"{shiftKey}+Up+Right fires shot");
+                Near(mRight.Trace[0].Direction.x, 0.7071f, $"{shiftKey}+Up+Right aim.x", 0.01f);
+                Near(mRight.Trace[0].Direction.y, 0.7071f, $"{shiftKey}+Up+Right aim.y", 0.01f);
+                Input.Held.Clear();
+
+                // Up-Left: Shift + Up + Left + X (identical conditions)
+                var mLeft = Fixture("Peashooter");
+                mLeft.Hero.cState.onGround = true;
+                Input.Held.Add(shiftKey);
+                Input.Held.Add(KeyCode.UpArrow);
+                Input.Held.Add(KeyCode.LeftArrow);
+                Input.Held.Add(KeyCode.X);
+                mLeft.Inputs.PollInput();
+                Check(mLeft.IsAimLocked, $"{shiftKey}+Up+Left locks aim");
+                Check(mLeft.Trace.Count == 1, $"{shiftKey}+Up+Left fires shot");
+                Near(mLeft.Trace[0].Direction.x, -0.7071f, $"{shiftKey}+Up+Left aim.x", 0.01f);
+                Near(mLeft.Trace[0].Direction.y, 0.7071f, $"{shiftKey}+Up+Left aim.y", 0.01f);
+                Input.Held.Clear();
+            }
         }
     }
 }
