@@ -14,45 +14,51 @@
 
 ## 2. Processo de Compilação da DLL
 
-Para compilar o código fonte C# gerando o assembly de produção sem alocar código redundante:
+Para compilar o código fonte C# gerando o assembly de produção (`net472`, C# 7.3):
 
 ```powershell
-Set-Location "C:\Users\andre\.gemini\antigravity\scratch\CupheadHallownest"
-powershell -ExecutionPolicy Bypass -File "scripts\Build.ps1"
+powershell -ExecutionPolicy Bypass -File "scripts\Build.ps1" -GameRoot "<caminho-do-Hollow-Knight>" -Configuration Release
 ```
 
-O script `Build.ps1` executará:
-1. Limpeza de artefatos temporários em `bin/` e `obj/`.
-2. Compilação estrita contra o target `netstandard2.0` utilizando o compilador C# Roslyn oficial do .NET SDK.
-3. Geração do binário de produção: `bin\CupheadHallownest.dll`.
+Para compilar com instrumentação de verificação (`ATHENA_VERIFICATION`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "scripts\Build.ps1" -GameRoot "<caminho-do-Hollow-Knight>" -Configuration Release -AthenaVerification
+```
+
+O script `Build.ps1` executa:
+1. Validação das referências obrigatórias em `-GameRoot` (`Assembly-CSharp.dll`, `PlayMaker.dll`, `BepInEx.dll`, `0Harmony.dll`).
+2. Compilação contra o target `net472` (`src\CupheadHallownest.csproj`) em diretório isolado `bin\<production|verification>\<guid>\dll\`.
+3. Geração de `SHA256SUMS.txt` e publicação atômica do binário de produção em `bin\CupheadHallownest.dll` (via `AthenaDeployment.ps1`).
 
 ---
 
-## 3. Execução dos Testes Automatizados de Regras
+## 3. Execução dos Testes Automatizados
 
-Antes de qualquer instalação ou publicação, valide os 56 casos de teste da matriz de fidelidade:
+Antes de qualquer instalação ou publicação, execute as três suítes de testes:
 
 ```powershell
 dotnet run --project "tests\AthenaRules.csproj" --framework net9.0
+dotnet run --project "tests\Presentation\OriginPresentation.csproj"
+dotnet run --project "tests\WeaponFidelity\OriginWeaponFidelity.csproj"
 ```
 
-Critério de aprovação: **56/56 PASS**, 0 falhas.
+Critério de aprovação: **0 falhas** em todas as suítes.
 
 ---
 
-## 4. Instalação e Homologação no Jogo de Teste
+## 4. Instalação Transacional no Jogo
 
-Para instalar de forma atômica no diretório de plugins do BepInEx de Hollow Knight:
+Para instalar a DLL de produção no diretório de plugins do BepInEx (com verificação opcional de SHA-256 via `-ExpectedSha256`):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "scripts\Install.ps1" -GameRoot "C:\Users\andre\Games\CupheadHallownest-Test"
+powershell -ExecutionPolicy Bypass -File "scripts\Install.ps1" -GameRoot "<caminho-do-Hollow-Knight>"
 ```
 
-O instalador atômico:
-1. Cria backup prévio da DLL instalada em `BepInEx\athena_backups\`.
-2. Publica a nova DLL compilada em `C:\Users\andre\Games\CupheadHallownest-Test\BepInEx\plugins\CupheadHallownest\CupheadHallownest.dll`.
-3. Garante a persistência do link de ativos em `asset-root.txt`.
-4. Exibe o hash SHA-256 do arquivo instalado.
+O script `Install.ps1`:
+1. Adquire lock em `bin/` e no diretório alvo `BepInEx\plugins\CupheadHallownest` via `AthenaDeployment.ps1`.
+2. Valida a presença de `bin\CupheadHallownest.dll` (e compara o hash se `-ExpectedSha256` for informado).
+3. Publica `CupheadHallownest.dll` (e `asset-root.txt`, se presente na raiz do repositório) e exibe o hash SHA-256 instalado.
 
 ---
 
@@ -61,20 +67,15 @@ O instalador atômico:
 Para auditar o hash da DLL instalada em comparação com o binário de build:
 
 ```powershell
-Get-FileHash -Path "C:\Users\andre\Games\CupheadHallownest-Test\BepInEx\plugins\CupheadHallownest\CupheadHallownest.dll" -Algorithm SHA256
+Get-FileHash -Path "<caminho-do-Hollow-Knight>\BepInEx\plugins\CupheadHallownest\CupheadHallownest.dll" -Algorithm SHA256
 ```
-
-Hash de referência de homologação estável:
-`8D55FDAE7DDE6B4BD1B22AD4746B8C5D9E3C0AD8B9D25FBECDC253BA7560B561`
 
 ---
 
-## 6. Procedimento de Reversão e Rollback
+## 6. Limpeza de Arquivos de Automação (`Restore.ps1`)
 
-Caso seja necessário restaurar uma baseline anterior preservada:
-1. **Baseline Funcional Protegida:** Localizada em `C:\Users\andre\Games\CupheadHallownest-Test\backups_safe\CupheadHallownest_BACKUP_FUNCTIONAL\CupheadHallownest.dll` (SHA-256: `C95C828462EFB604EF203A26E14AE936849DB54027E007636C9C71B36F700052`).
-2. **Baseline Athena X:** Localizada em `C:\Users\andre\Games\CupheadHallownest-Test\BepInEx\athena_backups\CupheadHallownest.AthenaX.dll` (SHA-256: `0406BDB3FAFC04E5EFE3A827B846F6379B2BE3F0D1519E75B34693C904D1FDAE`).
-3. Para restaurar instantaneamente, execute:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File "scripts\Restore.ps1" -GameRoot "C:\Users\andre\Games\CupheadHallownest-Test"
-   ```
+Para remover arquivos transitórios legados de automação (`skip_opening_video.txt`, `auto_start_slot3.txt`) da instalação indicada:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "scripts\Restore.ps1" -GameRoot "<caminho-do-Hollow-Knight>"
+```

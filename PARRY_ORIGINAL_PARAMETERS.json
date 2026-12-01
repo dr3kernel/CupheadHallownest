@@ -11,7 +11,6 @@
   "temporal_and_hitstop": {
     "collider_window_duration_seconds": 0.20,
     "collider_window_source_token": "LevelPlayerParryController.DURATION = 0.2f",
-    "chalice_collider_lifetime_seconds": 0.30,
     "hitstop_pause_normal_seconds": 0.185,
     "hitstop_pause_normal_source_token": "AbstractParryEffect.PAUSE_TIME = 0.185f",
     "hitstop_pause_whetstone_seconds": 0.13875,
@@ -56,10 +55,14 @@
     "cuphead_collider_type": "CircleCollider2D",
     "cuphead_radius_pixels": 80.0,
     "cuphead_center_offset": { "x": 0.0, "y": 0.0 },
-    "chalice_radius_pixels": 80.0,
-    "chalice_center_offset": { "x": 29.5, "y": 10.0 },
     "hollow_knight_effective_radius_units": 1.60,
     "line_of_sight_terrain_occlusion_check": true
+  },
+  "ms_chalice_reference": {
+    "note": "DLC character (Astral Cookie) parameters kept separate from Cuphead single-player loadout.",
+    "chalice_collider_lifetime_seconds": 0.30,
+    "chalice_radius_pixels": 80.0,
+    "chalice_center_offset": { "x": 29.5, "y": 10.0 }
   },
   "charms_parry_matrix": {
     "p_sugar": {
