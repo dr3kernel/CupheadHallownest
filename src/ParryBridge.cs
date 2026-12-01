@@ -25,9 +25,7 @@ namespace CupheadHallownest
         private int refusedCount;
         private int lastEdgeFrame = -1;
         private string phase;
-        private bool diagBounceActive;
-        private float diagBounceStartY, diagBouncePeakY, diagBounceInitialVy;
-        private ParryTargetKind diagBounceKind;
+        private BounceApexTracker diagBounce;
         private int diagBounceRemaining = 32;
         private int jumpPriorityRemaining = 48;
 #if ATHENA_VERIFICATION
@@ -167,7 +165,7 @@ namespace CupheadHallownest
             wasGrounded = hero != null && hero.cState != null && hero.cState.onGround;
             wasDashing = false;
             groundSugarUntil = -1f;
-            diagBounceActive = false;
+            LogBounceApex(diagBounce.Interrupt());
             mod.Charms?.ResetAirborneParryState();
 #if ATHENA_VERIFICATION
             sampleBounce = false;
@@ -191,6 +189,7 @@ namespace CupheadHallownest
             pendingKind = ParryTargetKind.None;
             groundSugarUntil = -1f;
             poseUntil = -1f;
+            LogBounceApex(diagBounce.Interrupt());
 #if ATHENA_VERIFICATION
             sampleBounce = false;
 #endif
@@ -264,6 +263,7 @@ namespace CupheadHallownest
             engine.InterruptWindow();
             groundSugarUntil = -1f;
             poseUntil = -1f;
+            LogBounceApex(diagBounce.Interrupt());
             mod.Effects?.CancelParryEffects(auraOnly: true);
         }
 
@@ -333,21 +333,11 @@ namespace CupheadHallownest
             }
 #endif
             bool grounded = state.onGround;
-            if (diagBounceActive)
+            if (diagBounce.Active)
             {
                 float y = hero.transform.position.y;
-                if (y > diagBouncePeakY) diagBouncePeakY = y;
                 float vy = motion != null ? motion.velocity.y : 0f;
-                if (grounded || vy <= 0f)
-                {
-                    diagBounceActive = false;
-                    if (mod.EnableDiagnostics.Value && diagBounceRemaining > 0)
-                    {
-                        diagBounceRemaining--;
-                        mod.ParryLog(FormattableString.Invariant(
-                            $"BOUNCE_APEX kind={diagBounceKind} profile={mod.VerticalPhysicsProfile?.Value} initVy={diagBounceInitialVy:F2} startY={diagBounceStartY:F2} peakY={diagBouncePeakY:F2} deltaY={diagBouncePeakY - diagBounceStartY:F2}"));
-                    }
-                }
+                LogBounceApex(diagBounce.Step(Time.fixedTime, Time.time, y, vy, grounded));
             }
             bool dashing = state.dashing || state.shadowDashing;
             bool leftGround = !grounded && wasGrounded;
@@ -548,10 +538,8 @@ namespace CupheadHallownest
                 motion != null ? motion.velocity.y : 0f, kind, default);
             if (mod.EnableDiagnostics.Value)
             {
-                diagBounceActive = true;
-                diagBounceKind = kind;
-                diagBounceStartY = diagBouncePeakY = hero.transform.position.y;
-                diagBounceInitialVy = motion != null ? motion.velocity.y : 0f;
+                LogBounceApex(diagBounce.Interrupt());
+                diagBounce.Arm(kind, hero.transform.position.y, Time.fixedTime, Time.time + ParryRules.WindowSeconds);
             }
 #if ATHENA_VERIFICATION
             bounceFixedTime = Time.fixedTime;
@@ -698,6 +686,17 @@ namespace CupheadHallownest
             };
         }
 
+        private void LogBounceApex(BounceApexStatus status)
+        {
+            if (status == BounceApexStatus.Pending || !mod.EnableDiagnostics.Value || diagBounceRemaining <= 0) return;
+            diagBounceRemaining--;
+            string tag = status == BounceApexStatus.Apex ? "apex" :
+                status == BounceApexStatus.Inconclusive ? "inconclusive" : "interrupted";
+            float deltaY = status == BounceApexStatus.Inconclusive ? 0f : diagBounce.DeltaY;
+            mod.ParryLog(FormattableString.Invariant(
+                $"BOUNCE_APEX status={tag} kind={diagBounce.Kind} verticalProfile={mod.VerticalPhysicsProfile?.Value} geometryProfile={mod.ParryGeometryMode?.Value} initVy={diagBounce.InitialVy:F2} startY={diagBounce.StartY:F2} peakY={diagBounce.PeakY:F2} deltaY={deltaY:F2}"));
+        }
+
         private static bool HasParryTag(GameObject target)
         {
             string tag = target.tag;
@@ -715,6 +714,72 @@ namespace CupheadHallownest
                 hazard = health.GetComponentInChildren<DamageHero>();
             return hazard != null && hazard.isActiveAndEnabled && hazard.damageDealt > 0 &&
                    hazard.hazardType == (int)GlobalEnums.HazardType.NON_HAZARD;
+        }
+    }
+
+    internal enum BounceApexStatus { Pending, Apex, Inconclusive, Interrupted }
+
+    internal struct BounceApexTracker
+    {
+        internal bool Active { get; private set; }
+        internal bool Ascending { get; private set; }
+        internal ParryTargetKind Kind { get; private set; }
+        internal float StartY { get; private set; }
+        internal float PeakY { get; private set; }
+        internal float InitialVy { get; private set; }
+        internal float DeltaY => PeakY - StartY;
+        private float armedFixedTime;
+        private float deadline;
+
+        internal void Arm(ParryTargetKind kind, float startY, float currentFixedTime, float expiryTime)
+        {
+            Active = true;
+            Ascending = false;
+            Kind = kind;
+            StartY = startY;
+            PeakY = startY;
+            InitialVy = 0f;
+            armedFixedTime = currentFixedTime;
+            deadline = expiryTime;
+        }
+
+        internal BounceApexStatus Step(float currentFixedTime, float currentTime, float y, float vy, bool grounded)
+        {
+            if (!Active) return BounceApexStatus.Pending;
+            if (!Ascending)
+            {
+                if (currentFixedTime <= armedFixedTime) return BounceApexStatus.Pending;
+                if (vy > 0f)
+                {
+                    Ascending = true;
+                    InitialVy = vy;
+                    if (y < StartY) StartY = y;
+                    PeakY = y;
+                    return BounceApexStatus.Pending;
+                }
+                if (grounded || currentTime > deadline)
+                {
+                    Active = false;
+                    return BounceApexStatus.Inconclusive;
+                }
+                return BounceApexStatus.Pending;
+            }
+
+            if (y > PeakY) PeakY = y;
+            if (grounded || vy <= 0f)
+            {
+                Active = false;
+                return BounceApexStatus.Apex;
+            }
+            return BounceApexStatus.Pending;
+        }
+
+        internal BounceApexStatus Interrupt()
+        {
+            if (!Active) return BounceApexStatus.Pending;
+            Active = false;
+            Ascending = false;
+            return BounceApexStatus.Interrupted;
         }
     }
 

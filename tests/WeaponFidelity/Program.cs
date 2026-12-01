@@ -179,6 +179,7 @@ namespace CupheadHallownest
             Run("Hallownest HUD renders frameless integrated aesthetic with masks, SOUL vessel, EX cards, Geo, A/B, Charm and Classic fallback", HallownestHudPresentationAndClassicFallback);
             Run("LookForQueueInput transpiler handles 0, 1 and multiple matches without partial injection and preserves native controls when Parry is disabled", LookForQueueInputTranspilerAndParryDisabledFallback);
             Run("Shift+Up+Left+X and Shift+Up+Right+X resolve symmetrically across LeftShift and RightShift", ShiftAimLockUpperDiagonalsSymmetric);
+            Run("BounceApexTracker waits for next physics step, tracks ascent to apex, flags inconclusive without upward impulse and handles interruption", BounceApexTelemetryTracksAscentApexInconclusiveAndInterruption);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -4296,6 +4297,51 @@ namespace CupheadHallownest
                 Near(mLeft.Trace[0].Direction.y, 0.7071f, $"{shiftKey}+Up+Left aim.y", 0.01f);
                 Input.Held.Clear();
             }
+        }
+
+        private static void BounceApexTelemetryTracksAscentApexInconclusiveAndInterruption()
+        {
+            // 1) Negative velocity before next physics step must NOT emit a false apex;
+            //    next physics step with positive vy latches InitialVy and tracks peak Y until apex.
+            var tracker = new BounceApexTracker();
+            tracker.Arm(ParryTargetKind.OffensiveRoll, startY: 10.0f, currentFixedTime: 1.00f, expiryTime: 1.20f);
+            Check(tracker.Step(currentFixedTime: 1.00f, currentTime: 1.005f, y: 9.9f, vy: -12.0f, grounded: false) == BounceApexStatus.Pending,
+                "negative vy on same fixed step stays pending without false apex");
+            Check(!tracker.Ascending && tracker.Active, "remains armed waiting for physics impulse");
+
+            Check(tracker.Step(currentFixedTime: 1.02f, currentTime: 1.02f, y: 10.2f, vy: 16.5f, grounded: false) == BounceApexStatus.Pending,
+                "positive vy on next physics step begins ascent");
+            Check(tracker.Ascending, "ascent confirmed");
+            Near(tracker.InitialVy, 16.5f, "effective initial upward velocity recorded");
+
+            Check(tracker.Step(currentFixedTime: 1.04f, currentTime: 1.04f, y: 12.8f, vy: 9.0f, grounded: false) == BounceApexStatus.Pending,
+                "rising tracks intermediate Y");
+            Check(tracker.Step(currentFixedTime: 1.06f, currentTime: 1.06f, y: 13.7f, vy: 1.5f, grounded: false) == BounceApexStatus.Pending,
+                "rising tracks peak Y");
+            Check(tracker.Step(currentFixedTime: 1.08f, currentTime: 1.08f, y: 13.6f, vy: -0.5f, grounded: false) == BounceApexStatus.Apex,
+                "vy <= 0 after ascent finalizes apex");
+            Check(!tracker.Active, "tracker disarms after apex");
+            Near(tracker.PeakY, 13.7f, "highest Y preserved at apex");
+            Near(tracker.DeltaY, 3.7f, "deltaY computed from startY to peakY");
+
+            // 2) No upward impulse before deadline/ground -> Inconclusive (never false Apex)
+            var noImpulse = new BounceApexTracker();
+            noImpulse.Arm(ParryTargetKind.NativeHazard, startY: 5.0f, currentFixedTime: 2.00f, expiryTime: 2.20f);
+            Check(noImpulse.Step(currentFixedTime: 2.02f, currentTime: 2.02f, y: 4.8f, vy: -8.0f, grounded: false) == BounceApexStatus.Pending,
+                "negative vy before deadline stays pending");
+            Check(noImpulse.Step(currentFixedTime: 2.22f, currentTime: 2.22f, y: 4.0f, vy: -10.0f, grounded: false) == BounceApexStatus.Inconclusive,
+                "no upward impulse past deadline reports inconclusive");
+            Check(!noImpulse.Active && noImpulse.InitialVy == 0f, "inconclusive leaves tracker inactive with zero initialVy");
+
+            // 3) Interruption mid-ascent -> Interrupted, no subsequent apex
+            var interrupted = new BounceApexTracker();
+            interrupted.Arm(ParryTargetKind.Whetstone, startY: 8.0f, currentFixedTime: 3.00f, expiryTime: 3.20f);
+            Check(interrupted.Step(currentFixedTime: 3.02f, currentTime: 3.02f, y: 8.5f, vy: 14.0f, grounded: false) == BounceApexStatus.Pending,
+                "ascent begins before interruption");
+            Check(interrupted.Interrupt() == BounceApexStatus.Interrupted, "interruption reports Interrupted");
+            Check(!interrupted.Active && !interrupted.Ascending, "interruption clears active state");
+            Check(interrupted.Step(currentFixedTime: 3.04f, currentTime: 3.04f, y: 9.0f, vy: -1.0f, grounded: false) == BounceApexStatus.Pending,
+                "no stale apex emitted after interruption");
         }
     }
 }
