@@ -182,6 +182,7 @@ namespace CupheadHallownest
             Run("BounceApexTracker waits for next physics step, tracks ascent to apex, flags inconclusive without upward impulse and handles interruption", BounceApexTelemetryTracksAscentApexInconclusiveAndInterruption);
             Run("LeftControl primary AimLock preserves Shift alternatives and supports all 8 directions, EX and airborne aiming", LeftControlPrimaryAimLockAndShiftFallbackAllEightDirections);
             Run("AimLockToggle enables 3-key Up+Left+X locked diagonal, toggles off on second tap and resets on focus/menu loss", AimLockToggleModeSupportsThreeKeyUpperLeftDiagonalAndResetsSafely);
+            Run("ShootAltKey and optional NumPad7 enable upper-left diagonal while preserving arrows and X", AlternateShootKeyAndNumPad7EnableUpperLeftWithoutAlteringArrows);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -4466,6 +4467,53 @@ namespace CupheadHallownest
             Check(m.IsAimLocked, "re-latched AimLock");
             m.Inputs.ResetAimLock();
             Check(!m.IsAimLocked, "ResetAimLock clears toggled state");
+        }
+
+        private static void AlternateShootKeyAndNumPad7EnableUpperLeftWithoutAlteringArrows()
+        {
+            var m = Fixture("Peashooter");
+            m.Hero.cState.onGround = true;
+
+            // 1) Disabled by default: J and Keypad7 do nothing
+            Input.Held.Clear();
+            Input.Held.Add(KeyCode.Keypad7);
+            Input.Held.Add(KeyCode.J);
+            m.Inputs.PollInput();
+            Check(m.Trace.Count == 0, "J does not shoot when ShootAltKey is None");
+            var defaultAim = m.Inputs.ReadAim();
+            Near(defaultAim.Direction.x, 1f, "Keypad7 does not alter aim when disabled", 0.01f);
+            Near(defaultAim.Direction.y, 0f, "Keypad7 y stays 0 when disabled", 0.01f);
+            Input.Held.Clear();
+
+            // 2) ShootAltKey = J with LeftControl + Up + Left fires upper-left locked shot
+            m.ShootAltKey.Value = KeyCode.J;
+            Time.time += 0.25f;
+            Input.Held.Add(KeyCode.LeftControl);
+            Input.Held.Add(KeyCode.UpArrow);
+            Input.Held.Add(KeyCode.LeftArrow);
+            Input.Held.Add(KeyCode.J);
+            m.Inputs.PollInput();
+            Check(m.IsAimLocked, "LeftControl locks aim with ShootAltKey");
+            Check(m.Trace.Count == 1, "ShootAltKey fires shot with Up+Left");
+            Near(m.Trace[0].Direction.x, -0.7071f, "ShootAltKey Up+Left aim.x", 0.01f);
+            Near(m.Trace[0].Direction.y, 0.7071f, "ShootAltKey Up+Left aim.y", 0.01f);
+            Input.Held.Clear();
+
+            // 3) Optional NumPad7 with X fires upper-left diagonal only while held
+            m.EnableNumPadUpLeft.Value = true;
+            m.Trace.Clear();
+            Time.time += 0.25f;
+            Input.Held.Add(KeyCode.Keypad7);
+            Input.Held.Add(KeyCode.X);
+            m.Inputs.PollInput();
+            Check(m.Trace.Count == 1, "Keypad7 + X fires shot");
+            Near(m.Trace[0].Direction.x, -0.7071f, "Keypad7 aim.x", 0.01f);
+            Near(m.Trace[0].Direction.y, 0.7071f, "Keypad7 aim.y", 0.01f);
+            Input.Held.Clear();
+
+            // 4) Releasing Keypad7 stops aiming up-left immediately (no synthesized/sticky input)
+            var releasedAim = m.Inputs.ReadAim();
+            Near(releasedAim.Direction.y, 0f, "releasing Keypad7 clears vertical aim immediately", 0.01f);
         }
     }
 }

@@ -61,6 +61,8 @@ namespace CupheadHallownest
         private ConfigEntry<string> keyboardLayout;
         internal ConfigEntry<bool> UseAlternativeWASD;
         internal ConfigEntry<bool> AimLockToggle;
+        internal ConfigEntry<KeyCode> ShootAltKey;
+        internal ConfigEntry<bool> EnableNumPadUpLeft;
         internal ConfigEntry<bool> ShowPerformance;
         private readonly ActivationGate activation = new ActivationGate();
         private bool CanAutoAttach => activation.CanAttach(ready, AutoActivate?.Value == true);
@@ -110,6 +112,10 @@ namespace CupheadHallownest
                     "Enable anti-ghosting WASD 8-way directional aiming (pairs cleanly with Space/J/K/L on keyboards where Z+X+Up+Left hardware-ghosts).");
                 AimLockToggle = Config.Bind("Controls", "AimLockToggle", false,
                     "Toggle Aim Lock on key press instead of holding LeftControl/Shift, reducing simultaneous keys to 3 (Up+Left+X) while preserving traditional hold mode when false.");
+                ShootAltKey = Config.Bind("Controls", "ShootAltKey", KeyCode.None,
+                    "Optional alternate Shoot key (e.g. J) for keyboards whose matrix blocks X+Up+Left simultaneously. Preserves X and all arrow keys.");
+                EnableNumPadUpLeft = Config.Bind("Controls", "EnableNumPadUpLeft", false,
+                    "Allow NumPad7 (Keypad7) to aim upper-left while physically held, preserving all arrow keys and controls.");
                 ShowPerformance = Config.Bind("Diagnostics", "ShowPerformance", false, "Show FPS, frame time and active projectiles.");
                 UseOriginalChargeDamage = Config.Bind("OriginalCombat", "UseOriginalChargeDamage", false,
                     "Use the recovered integer Charge damages (6 and 46) instead of the Hallownest calibration (4 and 28).");

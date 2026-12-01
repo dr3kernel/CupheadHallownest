@@ -81,6 +81,13 @@ namespace CupheadHallownest
         internal KeyCode EffectiveHealKey =>
             mod?.UseAlternativeWASD?.Value == true && KeyHeal == KeyCode.A ? KeyCode.H : KeyHeal;
 
+        private bool IsAltShootHeld =>
+            mod?.ShootAltKey != null && mod.ShootAltKey.Value != KeyCode.None && Input.GetKey(mod.ShootAltKey.Value);
+        private bool IsAltShootDown =>
+            mod?.ShootAltKey != null && mod.ShootAltKey.Value != KeyCode.None && Input.GetKeyDown(mod.ShootAltKey.Value);
+        private bool IsNumPadUpLeftHeld =>
+            mod?.EnableNumPadUpLeft?.Value == true && Input.GetKey(KeyCode.Keypad7);
+
         internal bool IsAimLocked { get; private set; }
         private bool aimLockToggled;
 
@@ -144,7 +151,7 @@ namespace CupheadHallownest
             ParryInput pressed = ParryInput.None;
             if (Input.GetKeyDown(KeyJump) || Input.GetKeyDown(KeyCode.Space) || actions?.jump?.WasPressed == true)
                 pressed |= ParryInput.Jump;
-            if (Input.GetKeyDown(KeyShoot) || actions?.attack?.WasPressed == true)
+            if (Input.GetKeyDown(KeyShoot) || IsAltShootDown || actions?.attack?.WasPressed == true)
                 pressed |= ParryInput.Shoot;
             if (Input.GetKeyDown(KeyDash) || actions?.dash?.WasPressed == true)
                 pressed |= ParryInput.Dash;
@@ -206,8 +213,8 @@ namespace CupheadHallownest
 
             IsAimLocked = lockAimKeyboard || lockAimGamepad;
 
-            // 2. Continuous Shooting (X key or Gamepad Attack button)
-            bool shootKeyboard = Input.GetKey(KeyShoot);
+            // 2. Continuous Shooting (X key, optional ShootAltKey, or Gamepad Attack button)
+            bool shootKeyboard = Input.GetKey(KeyShoot) || IsAltShootHeld;
             bool shootActive = shootKeyboard || shootGamepad;
 
             bool bufferedShot = mod.Parry?.TakeBufferedInput(ParryInput.Shoot) == true;
@@ -307,7 +314,7 @@ namespace CupheadHallownest
             if (mod.EnableDiagnostics.Value && aimDiagRemaining > 0)
             {
                 bool kLS = Input.GetKey(KeyCode.LeftShift), kRS = Input.GetKey(KeyCode.RightShift), kLC = Input.GetKey(KeyCode.LeftControl);
-                bool kZ = Input.GetKey(KeyJump), kX = Input.GetKey(KeyShoot);
+                bool kZ = Input.GetKey(KeyJump), kX = Input.GetKey(KeyShoot), kXS = IsAltShootHeld, kNP7 = IsNumPadUpLeftHeld;
                 bool kU = Input.GetKey(KeyCode.UpArrow), kL = Input.GetKey(KeyCode.LeftArrow);
                 bool kD = Input.GetKey(KeyCode.DownArrow), kR = Input.GetKey(KeyCode.RightArrow);
                 var actions = handler?.inputActions;
@@ -320,7 +327,8 @@ namespace CupheadHallownest
                            (kL ? 1 << 6 : 0) | (kD ? 1 << 7 : 0) | (kR ? 1 << 8 : 0) |
                            (icJ ? 1 << 9 : 0) | (icA ? 1 << 10 : 0) | (icU ? 1 << 11 : 0) |
                            (icL ? 1 << 12 : 0) | (icD ? 1 << 13 : 0) | (icR ? 1 << 14 : 0) |
-                           (locked ? 1 << 15 : 0) | (winMask << 16);
+                           (locked ? 1 << 15 : 0) | (winMask << 16) |
+                           (kXS ? 1 << 23 : 0) | (kNP7 ? 1 << 24 : 0);
                 if (mask != lastAimDiagMask)
                 {
                     lastAimDiagMask = mask;
@@ -331,7 +339,7 @@ namespace CupheadHallownest
                             ? $"win(LS={((winMask >> 0) & 1)},RS={((winMask >> 1) & 1)},LC={((winMask >> 6) & 1)},X={((winMask >> 2) & 1)},U={((winMask >> 3) & 1)},L={((winMask >> 4) & 1)},R={((winMask >> 5) & 1)})"
                             : "win=UNAVAILABLE";
                         mod.Log(FormattableString.Invariant(
-                            $"AIM_DIAG frame={Time.frameCount} keys(LS={(kLS ? 1 : 0)},RS={(kRS ? 1 : 0)},LC={(kLC ? 1 : 0)},Z={(kZ ? 1 : 0)},X={(kX ? 1 : 0)},U={(kU ? 1 : 0)},L={(kL ? 1 : 0)},D={(kD ? 1 : 0)},R={(kR ? 1 : 0)}) ic(J={(icJ ? 1 : 0)},A={(icA ? 1 : 0)},U={(icU ? 1 : 0)},L={(icL ? 1 : 0)},D={(icD ? 1 : 0)},R={(icR ? 1 : 0)}) {winStr} raw=({direction.x:F2},{direction.y:F2}) resolved=({resolved.Direction.x:F2},{resolved.Direction.y:F2}) grounded={state.onGround} locked={locked} facingRight={resolved.FacingRight} crouch={resolved.Crouching}"));
+                            $"AIM_DIAG frame={Time.frameCount} keys(LS={(kLS ? 1 : 0)},RS={(kRS ? 1 : 0)},LC={(kLC ? 1 : 0)},Z={(kZ ? 1 : 0)},X={(kX ? 1 : 0)},XS={(kXS ? 1 : 0)},NP7={(kNP7 ? 1 : 0)},U={(kU ? 1 : 0)},L={(kL ? 1 : 0)},D={(kD ? 1 : 0)},R={(kR ? 1 : 0)}) ic(J={(icJ ? 1 : 0)},A={(icA ? 1 : 0)},U={(icU ? 1 : 0)},L={(icL ? 1 : 0)},D={(icD ? 1 : 0)},R={(icR ? 1 : 0)}) {winStr} raw=({direction.x:F2},{direction.y:F2}) resolved=({resolved.Direction.x:F2},{resolved.Direction.y:F2}) grounded={state.onGround} locked={locked} toggle={(mod.AimLockToggle?.Value == true ? 1 : 0)} facingRight={resolved.FacingRight} crouch={resolved.Crouching}"));
                     }
                 }
             }
@@ -342,6 +350,11 @@ namespace CupheadHallownest
         {
             bool left = Input.GetKey(KeyCode.LeftArrow), right = Input.GetKey(KeyCode.RightArrow);
             bool down = Input.GetKey(KeyCode.DownArrow), up = Input.GetKey(KeyCode.UpArrow);
+            if (IsNumPadUpLeftHeld)
+            {
+                left = true;
+                up = true;
+            }
             if (mod.UseAlternativeWASD?.Value == true)
             {
                 left |= Input.GetKey(KeyCode.A);
@@ -352,7 +365,7 @@ namespace CupheadHallownest
             bool keyboard = left || right || down || up;
             var arrows = new Vector2((right ? 1 : 0) - (left ? 1 : 0), (up ? 1 : 0) - (down ? 1 : 0));
             bool partialShot = arrows.sqrMagnitude == 1f && !(left && right) && !(up && down) &&
-                (Input.GetKey(KeyShoot) || Input.GetKey(KeyEX) || Input.GetKeyDown(KeyEX) ||
+                (Input.GetKey(KeyShoot) || IsAltShootHeld || Input.GetKey(KeyEX) || Input.GetKeyDown(KeyEX) ||
                  Input.GetKey(KeyJump) || Input.GetKey(KeyCode.Space) || IsAimLocked);
             if (keyboard && !partialShot) return arrows;
 
