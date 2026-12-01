@@ -112,23 +112,35 @@ namespace CupheadHallownest
 
         private static Func<HeroController, bool> NativeCheck(string method)
         {
-            var info = AccessTools.Method(typeof(HeroController), method, Type.EmptyTypes);
-            return info != null && info.ReturnType == typeof(bool)
-                ? (Func<HeroController, bool>)Delegate.CreateDelegate(typeof(Func<HeroController, bool>), info) : null;
+            try
+            {
+                var info = AccessTools.Method(typeof(HeroController), method, Type.EmptyTypes);
+                return info != null && !info.IsStatic && info.ReturnType == typeof(bool)
+                    ? (Func<HeroController, bool>)Delegate.CreateDelegate(typeof(Func<HeroController, bool>), info) : null;
+            }
+            catch { return null; }
         }
 
         private static Action<HeroController> NativeAction(string method)
         {
-            var info = AccessTools.Method(typeof(HeroController), method, Type.EmptyTypes);
-            return info != null && info.ReturnType == typeof(void)
-                ? (Action<HeroController>)Delegate.CreateDelegate(typeof(Action<HeroController>), info) : null;
+            try
+            {
+                var info = AccessTools.Method(typeof(HeroController), method, Type.EmptyTypes);
+                return info != null && !info.IsStatic && info.ReturnType == typeof(void)
+                    ? (Action<HeroController>)Delegate.CreateDelegate(typeof(Action<HeroController>), info) : null;
+            }
+            catch { return null; }
         }
 
         private static AccessTools.FieldRef<HeroController, bool> NativeBoolField(string name)
         {
-            var field = AccessTools.Field(typeof(HeroController), name);
-            return field != null && field.FieldType == typeof(bool)
-                ? AccessTools.FieldRefAccess<HeroController, bool>(name) : null;
+            try
+            {
+                var field = AccessTools.Field(typeof(HeroController), name);
+                return field != null && !field.IsStatic && field.FieldType == typeof(bool)
+                    ? AccessTools.FieldRefAccess<HeroController, bool>(name) : null;
+            }
+            catch { return null; }
         }
 
         private bool Eligible()

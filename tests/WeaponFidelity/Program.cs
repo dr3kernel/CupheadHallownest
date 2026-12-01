@@ -177,6 +177,7 @@ namespace CupheadHallownest
             Run("Aim Integrity unifies all 8 directions on ground/air for Z+X+Up+Left and anti-ghosting WASD", AimIntegrityAllEightDirectionsAndAntiGhostingPreset);
             Run("UnrestrictedCombat profile passes through terrain to hit enemies and barrels while preserving Lobber bounces and deduplication", UnrestrictedCombatProfileAndLobberBounces);
             Run("Hallownest HUD renders frameless integrated aesthetic with masks, SOUL vessel, EX cards, Geo, A/B, Charm and Classic fallback", HallownestHudPresentationAndClassicFallback);
+            Run("LookForQueueInput transpiler handles 0, 1 and multiple matches without partial injection and preserves native controls when Parry is disabled", LookForQueueInputTranspilerAndParryDisabledFallback);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -4202,6 +4203,64 @@ namespace CupheadHallownest
             Input.Down.Add(KeyCode.B);
             m.Inputs.PollInput();
             Check(m.Super.IsExecuting && m.Trace.Count == 1, "B starts the Super without firing an EX");
+        }
+
+        private sealed class FakeWasPressedStub { public bool get_WasPressed() => false; }
+
+        private static void LookForQueueInputTranspilerAndParryDisabledFallback()
+        {
+            var dashField = HarmonyLib.AccessTools.Field(typeof(HeroActions), "dash");
+            var jumpField = HarmonyLib.AccessTools.Field(typeof(HeroActions), "jump");
+            var wasPressed = typeof(FakeWasPressedStub).GetMethod("get_WasPressed");
+            Check(dashField != null && jumpField != null && wasPressed != null, "HeroActions test contract fields exist");
+
+            // 1) 0 matches -> unmodified IL, PatchApplied == false
+            var zeroInput = new List<HarmonyLib.CodeInstruction>
+            {
+                new HarmonyLib.CodeInstruction(System.Reflection.Emit.OpCodes.Nop),
+                new HarmonyLib.CodeInstruction(System.Reflection.Emit.OpCodes.Ret)
+            };
+            var zeroOut = CupheadQueueInputPatch.Transpiler(zeroInput).ToList();
+            Check(!CupheadQueueInputPatch.PatchApplied && zeroOut.Count == zeroInput.Count, "0 matches skips transpiler cleanly");
+
+            // 2) Multiple matches (1 dash + 2 jump) -> NO partial injection of FilterDash!
+            var multiInput = new List<HarmonyLib.CodeInstruction>
+            {
+                new HarmonyLib.CodeInstruction(System.Reflection.Emit.OpCodes.Ldfld, dashField),
+                new HarmonyLib.CodeInstruction(System.Reflection.Emit.OpCodes.Callvirt, wasPressed),
+                new HarmonyLib.CodeInstruction(System.Reflection.Emit.OpCodes.Ldfld, jumpField),
+                new HarmonyLib.CodeInstruction(System.Reflection.Emit.OpCodes.Callvirt, wasPressed),
+                new HarmonyLib.CodeInstruction(System.Reflection.Emit.OpCodes.Ldfld, jumpField),
+                new HarmonyLib.CodeInstruction(System.Reflection.Emit.OpCodes.Callvirt, wasPressed),
+                new HarmonyLib.CodeInstruction(System.Reflection.Emit.OpCodes.Ret)
+            };
+            var multiOut = CupheadQueueInputPatch.Transpiler(multiInput).ToList();
+            Check(!CupheadQueueInputPatch.PatchApplied && multiOut.Count == multiInput.Count,
+                "multiple matches skips transpiler with zero partial injection");
+
+            // 3) Exact 1 match each -> PatchApplied == true, +4 instructions (2 pairs of Ldarg_0 + Call)
+            var singleInput = new List<HarmonyLib.CodeInstruction>
+            {
+                new HarmonyLib.CodeInstruction(System.Reflection.Emit.OpCodes.Ldfld, dashField),
+                new HarmonyLib.CodeInstruction(System.Reflection.Emit.OpCodes.Callvirt, wasPressed),
+                new HarmonyLib.CodeInstruction(System.Reflection.Emit.OpCodes.Ldfld, jumpField),
+                new HarmonyLib.CodeInstruction(System.Reflection.Emit.OpCodes.Callvirt, wasPressed),
+                new HarmonyLib.CodeInstruction(System.Reflection.Emit.OpCodes.Ret)
+            };
+            var singleOut = CupheadQueueInputPatch.Transpiler(singleInput).ToList();
+            Check(CupheadQueueInputPatch.PatchApplied && singleOut.Count == singleInput.Count + 4,
+                "exact 1 match injects both FilterDash and FilterJump");
+
+            // 4) Parry disabled (Parry == null) -> native jump & dash edges pass through verbatim
+            var m = Fixture("Peashooter");
+            HarmonyLib.AccessTools.Field(typeof(ModEntry), "Parry").SetValue(m, null);
+            Input.Down.Add(KeyCode.Z);
+            Input.Down.Add(KeyCode.C);
+            Check(CupheadQueueInputPatch.FilterJump(true, m.Hero) && !CupheadQueueInputPatch.FilterJump(false, m.Hero),
+                "FilterJump passes nativeEdge verbatim when Parry is disabled");
+            Check(CupheadQueueInputPatch.FilterDash(true, m.Hero) && !CupheadQueueInputPatch.FilterDash(false, m.Hero),
+                "FilterDash passes nativeEdge verbatim when Parry is disabled");
+            Input.Down.Clear();
         }
     }
 }

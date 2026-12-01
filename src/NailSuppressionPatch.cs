@@ -32,7 +32,7 @@ namespace CupheadHallownest
     {
         internal static bool PatchApplied { get; private set; }
 
-        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> original)
+        internal static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> original)
         {
             PatchApplied = false;
             var source = new List<CodeInstruction>(original);
@@ -113,7 +113,7 @@ namespace CupheadHallownest
             }
         }
 
-        private static bool FilterJump(bool nativeEdge, HeroController hero)
+        internal static bool FilterJump(bool nativeEdge, HeroController hero)
         {
             if (!ModEntry.Applies(hero) || ModEntry.Instance.Parry == null) return nativeEdge;
             try
@@ -130,7 +130,7 @@ namespace CupheadHallownest
             }
         }
 
-        private static bool FilterDash(bool nativeEdge, HeroController hero)
+        internal static bool FilterDash(bool nativeEdge, HeroController hero)
         {
             if (!ModEntry.Applies(hero) || ModEntry.Instance.Parry == null) return nativeEdge;
             var mod = ModEntry.Instance;
