@@ -35,7 +35,7 @@ Todas as decisões de implementação são fundamentadas em evidências extraíd
 | **Disparo Contínuo** | **X** | **Botão X** (Square) | Fogo contínuo enquanto pressionado. Ativa looping sonoro autêntico de armas contínuas. |
 | **Dash (Esquiva)** | **C** | **Gatilho RT** / **Botão RB** | Dash autêntico Cuphead (`dashSpeed = 1100 px/s` = 20.0 un/s, duração 0.30s). Com Smoke Bomb concede invencibilidade total. |
 | **Ataque EX / Super Art** | **V** | Ação Cast | Consome 1 carta (20%) para Ataque EX da arma ativa; consome 5 cartas (100%) para Super Art equipada. |
-| **Travar Mira (Lock Aim)**| **Left Shift** / **Left Ctrl** | Ação Super Dash | Imobiliza o personagem (`RUN_SPEED = 0`) permitindo mirar em todas as 8 direções, inclusive diagonais para baixo no chão. |
+| **Travar Mira (Lock Aim)**| **Left Ctrl** / **Left Shift** | Ação Super Dash | Imobiliza o personagem (`RUN_SPEED = 0`) permitindo mirar em todas as 8 direções, inclusive diagonais para baixo no chão. |
 | **Trocar Arma** | **Tab** | Ação Dream Nail | Alterna ciclicamente entre as 9 armas autênticas. Exibe notificação discreta no rodapé. |
 | **Ciclar Super Art** | **F7** | — | Alterna entre Super I (Energy Beam), Super II (Invincibility) e Super III (Giant Ghost). |
 | **Ciclar Charm** | **F9** | — | Alterna entre Smoke Bomb, Coffee, Heart, Twin Heart, P. Sugar, Whetstone, Heart Ring e Astral Cookie. |

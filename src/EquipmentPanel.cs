@@ -204,7 +204,7 @@ namespace CupheadHallownest
             return Input.GetKey(keys.KeyJump) || Input.GetKey(KeyCode.Space) || Input.GetKey(keys.KeyShoot) ||
                 Input.GetKey(keys.KeyDash) || Input.GetKey(keys.KeyEX) || Input.GetKey(keys.KeySuper) ||
                 Input.GetKey(keys.EffectiveHealKey) || Input.GetKey(keys.KeySwitchWeapon) || Input.GetKey(keys.KeyLockAim) ||
-                Input.GetKey(keys.KeyLockAimAlt) || Input.GetKey(KeyCode.LeftControl);
+                Input.GetKey(keys.KeyLockAimAlt) || Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.LeftControl);
         }
 
         private bool NativeActionsActive() =>
@@ -261,7 +261,7 @@ namespace CupheadHallownest
                     "Setas: mira  " + Key(key.KeyJump) + " Salto/Parry  " + Key(key.KeyShoot) + " Tiro  " + Key(key.KeyDash) + " Dash");
                 GUI.Label(new Rect(26, Screen.height - 53, Screen.width - 52, 22),
                     Key(key.KeyEX) + " EX  " + Key(key.KeySuper) + " Super  " + Key(key.EffectiveHealKey) + " Cura  " +
-                    Key(key.KeyLockAim) + " Mira fixa  " + Key(key.KeySwitchWeapon) + " Troca");
+                    Key(key.KeyLockAim) + "/Shift Mira fixa  " + Key(key.KeySwitchWeapon) + " Troca");
             }
         }
 

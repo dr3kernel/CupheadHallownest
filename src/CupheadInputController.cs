@@ -35,6 +35,7 @@ namespace CupheadHallownest
                 if ((GetAsyncKeyState(0x26) & 0x8000) != 0) mask |= 1 << 3; // VK_UP
                 if ((GetAsyncKeyState(0x25) & 0x8000) != 0) mask |= 1 << 4; // VK_LEFT
                 if ((GetAsyncKeyState(0x27) & 0x8000) != 0) mask |= 1 << 5; // VK_RIGHT
+                if ((GetAsyncKeyState(0xA2) & 0x8000) != 0) mask |= 1 << 6; // VK_LCONTROL
                 return true;
             }
             catch
@@ -159,8 +160,9 @@ namespace CupheadHallownest
                 return;
             }
 
-            // 1. Lock Aim Stance (Shift or Gamepad Left Trigger)
-            bool lockAimKeyboard = Input.GetKey(KeyLockAim) || Input.GetKey(KeyLockAimAlt) || Input.GetKey(KeyCode.LeftControl);
+            // 1. Lock Aim Stance (Configured key, Left/Right Shift, Left Ctrl or Gamepad Left Trigger)
+            bool lockAimKeyboard = Input.GetKey(KeyLockAim) || Input.GetKey(KeyLockAimAlt) ||
+                                   Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.LeftControl);
             bool lockAimGamepad = false;
             bool shootGamepad = false;
             bool specialDownGamepad = false;
@@ -307,7 +309,7 @@ namespace CupheadHallownest
                     {
                         aimDiagRemaining--;
                         string winStr = hasWin
-                            ? $"win(LS={((winMask >> 0) & 1)},RS={((winMask >> 1) & 1)},X={((winMask >> 2) & 1)},U={((winMask >> 3) & 1)},L={((winMask >> 4) & 1)},R={((winMask >> 5) & 1)})"
+                            ? $"win(LS={((winMask >> 0) & 1)},RS={((winMask >> 1) & 1)},LC={((winMask >> 6) & 1)},X={((winMask >> 2) & 1)},U={((winMask >> 3) & 1)},L={((winMask >> 4) & 1)},R={((winMask >> 5) & 1)})"
                             : "win=UNAVAILABLE";
                         mod.Log(FormattableString.Invariant(
                             $"AIM_DIAG frame={Time.frameCount} keys(LS={(kLS ? 1 : 0)},RS={(kRS ? 1 : 0)},LC={(kLC ? 1 : 0)},Z={(kZ ? 1 : 0)},X={(kX ? 1 : 0)},U={(kU ? 1 : 0)},L={(kL ? 1 : 0)},D={(kD ? 1 : 0)},R={(kR ? 1 : 0)}) ic(J={(icJ ? 1 : 0)},A={(icA ? 1 : 0)},U={(icU ? 1 : 0)},L={(icL ? 1 : 0)},D={(icD ? 1 : 0)},R={(icR ? 1 : 0)}) {winStr} raw=({direction.x:F2},{direction.y:F2}) resolved=({resolved.Direction.x:F2},{resolved.Direction.y:F2}) grounded={state.onGround} locked={locked} facingRight={resolved.FacingRight} crouch={resolved.Crouching}"));

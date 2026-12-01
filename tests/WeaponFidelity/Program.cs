@@ -180,6 +180,7 @@ namespace CupheadHallownest
             Run("LookForQueueInput transpiler handles 0, 1 and multiple matches without partial injection and preserves native controls when Parry is disabled", LookForQueueInputTranspilerAndParryDisabledFallback);
             Run("Shift+Up+Left+X and Shift+Up+Right+X resolve symmetrically across LeftShift and RightShift", ShiftAimLockUpperDiagonalsSymmetric);
             Run("BounceApexTracker waits for next physics step, tracks ascent to apex, flags inconclusive without upward impulse and handles interruption", BounceApexTelemetryTracksAscentApexInconclusiveAndInterruption);
+            Run("LeftControl primary AimLock preserves Shift alternatives and supports all 8 directions, EX and airborne aiming", LeftControlPrimaryAimLockAndShiftFallbackAllEightDirections);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
         }
@@ -4352,6 +4353,78 @@ namespace CupheadHallownest
             Check(!interrupted.Active && !interrupted.Ascending, "interruption clears active state");
             Check(interrupted.Step(currentFixedTime: 3.04f, currentTime: 3.04f, y: 9.0f, vy: -1.0f, grounded: false) == BounceApexStatus.Pending,
                 "no stale apex emitted after interruption");
+        }
+
+        private static void LeftControlPrimaryAimLockAndShiftFallbackAllEightDirections()
+        {
+            var m = Fixture("Peashooter");
+            Check(m.Inputs.TryApplyKeyboardLayout("Z,X,C,V,B,A,LeftControl,Tab"), "LeftControl layout accepted");
+            Check(m.Inputs.KeyLockAim == KeyCode.LeftControl, "KeyLockAim set to LeftControl");
+            m.Hero.cState.onGround = true;
+
+            // 1) All 8 directions with LeftControl + Arrows + X
+            var directions = new[]
+            {
+                (Keys: new[] { KeyCode.RightArrow }, Ex: 1f, Ey: 0f),
+                (Keys: new[] { KeyCode.RightArrow, KeyCode.UpArrow }, Ex: 0.7071f, Ey: 0.7071f),
+                (Keys: new[] { KeyCode.UpArrow }, Ex: 0f, Ey: 1f),
+                (Keys: new[] { KeyCode.LeftArrow, KeyCode.UpArrow }, Ex: -0.7071f, Ey: 0.7071f),
+                (Keys: new[] { KeyCode.LeftArrow }, Ex: -1f, Ey: 0f),
+                (Keys: new[] { KeyCode.LeftArrow, KeyCode.DownArrow }, Ex: -0.7071f, Ey: -0.7071f),
+                (Keys: new[] { KeyCode.DownArrow }, Ex: 0f, Ey: -1f),
+                (Keys: new[] { KeyCode.RightArrow, KeyCode.DownArrow }, Ex: 0.7071f, Ey: -0.7071f)
+            };
+            foreach (var d in directions)
+            {
+                m.Trace.Clear();
+                Time.time += 0.25f;
+                Input.Held.Clear();
+                Input.Held.Add(KeyCode.LeftControl);
+                Input.Held.Add(KeyCode.X);
+                foreach (var k in d.Keys) Input.Held.Add(k);
+                m.Inputs.PollInput();
+                Check(m.IsAimLocked, "LeftControl locks aim");
+                Check(m.Trace.Count == 1, "LeftControl + arrows fires shot");
+                Near(m.Trace[0].Direction.x, d.Ex, "LeftControl 8-way aim.x", 0.01f);
+                Near(m.Trace[0].Direction.y, d.Ey, "LeftControl 8-way aim.y", 0.01f);
+            }
+
+            // 2) LeftShift and RightShift remain active as alternatives when LeftControl is primary
+            foreach (var altShift in new[] { KeyCode.LeftShift, KeyCode.RightShift })
+            {
+                Input.Held.Clear();
+                Input.Held.Add(altShift);
+                m.Inputs.PollInput();
+                Check(m.IsAimLocked, $"{altShift} remains valid AimLock alternative");
+            }
+
+            // 3) EX (V) with LeftControl + Up + Left
+            m.Trace.Clear();
+            m.Meter.Set(40);
+            Input.Held.Clear();
+            Input.Held.Add(KeyCode.LeftControl);
+            Input.Held.Add(KeyCode.UpArrow);
+            Input.Held.Add(KeyCode.LeftArrow);
+            Input.Down.Add(KeyCode.V);
+            m.Inputs.PollInput();
+            Check(m.Trace.Count == 1 && m.Trace[0].EX, "EX fires with LeftControl + Up + Left");
+            Near(m.Trace[0].Direction.x, -0.7071f, "EX Up+Left aim.x", 0.01f);
+            Near(m.Trace[0].Direction.y, 0.7071f, "EX Up+Left aim.y", 0.01f);
+            Input.Down.Clear();
+
+            // 4) Airborne diagonal shot (Up + Left + X)
+            m.Hero.cState.onGround = false;
+            m.Trace.Clear();
+            Time.time += 0.25f;
+            Input.Held.Clear();
+            Input.Held.Add(KeyCode.UpArrow);
+            Input.Held.Add(KeyCode.LeftArrow);
+            Input.Held.Add(KeyCode.X);
+            m.Inputs.PollInput();
+            Check(m.Trace.Count == 1, "airborne Up+Left+X fires shot");
+            Near(m.Trace[0].Direction.x, -0.7071f, "airborne Up+Left aim.x", 0.01f);
+            Near(m.Trace[0].Direction.y, 0.7071f, "airborne Up+Left aim.y", 0.01f);
+            Input.Held.Clear();
         }
     }
 }
