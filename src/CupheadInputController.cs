@@ -15,6 +15,8 @@ namespace CupheadHallownest
         private InputHandler handler;
         private bool checkingHeal;
         private bool facingRight, lastNativeFacingRight, hasAimFacing;
+        private float nextAimDiagAt;
+        private int aimDiagRemaining = 64;
 
         internal readonly struct Aim
         {
@@ -254,7 +256,17 @@ namespace CupheadHallownest
                 (!state.inWalkZone || Mathf.Abs(hero.move_input) <= .05f);
             if (groundUnlocked && y < 0) y = 0;
             if (x == 0 && y == 0) x = facingRight ? 1 : -1;
-            return new Aim(new Vector2(x, y).normalized, facingRight, crouching, state.onGround, locked);
+            var resolved = new Aim(new Vector2(x, y).normalized, facingRight, crouching, state.onGround, locked);
+            if (mod.EnableDiagnostics.Value && aimDiagRemaining > 0 && Time.unscaledTime >= nextAimDiagAt)
+            {
+                aimDiagRemaining--;
+                nextAimDiagAt = Time.unscaledTime + 0.25f;
+                mod.Log(FormattableString.Invariant(
+                    $"AIM_TEST raw=({direction.x:F2},{direction.y:F2}) grounded={state.onGround} locked={locked} wasd={mod.UseAlternativeWASD?.Value == true}"));
+                mod.Log(FormattableString.Invariant(
+                    $"AIM_RESOLVED dir=({resolved.Direction.x:F2},{resolved.Direction.y:F2}) facingRight={resolved.FacingRight} crouch={resolved.Crouching}"));
+            }
+            return resolved;
         }
 
         internal Vector2 ReadDirectionalInput()

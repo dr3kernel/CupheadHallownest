@@ -29,6 +29,7 @@ namespace CupheadHallownest
         private float diagBounceStartY, diagBouncePeakY, diagBounceInitialVy;
         private ParryTargetKind diagBounceKind;
         private int diagBounceRemaining = 32;
+        private int jumpPriorityRemaining = 48;
 #if ATHENA_VERIFICATION
         private static int nextAttemptId;
         private int attemptId;
@@ -266,7 +267,13 @@ namespace CupheadHallownest
             bool doubleJump = !nativeJump && CanDoubleJump(hero);
             refusedCount = 0;
             bool target = doubleJump && FindParryTarget(manual: true).Found;
-            if (!engine.TryStart(Time.time, nativeJump, doubleJump, target, mod.Charms.HasPSugar)) return true;
+            bool started = engine.TryStart(Time.time, nativeJump, doubleJump, target, mod.Charms.HasPSugar);
+            if (mod.EnableDiagnostics.Value && jumpPriorityRemaining > 0)
+            {
+                jumpPriorityRemaining--;
+                mod.ParryLog($"PARRY_JUMP_PRIORITY nativeJump={nativeJump} doubleJump={doubleJump} target={target} sugar={mod.Charms.HasPSugar} started={started}");
+            }
+            if (!started) return true;
             BeginPose();
             JumpQueue(hero) = false;
             DoubleQueue(hero) = false;
