@@ -70,21 +70,9 @@ namespace CupheadHallownest
         internal static float OriginGravity(float scale) =>
             VerticalLimitPixelsPerSecond * VerticalLimitPixelsPerSecond / (FallingTimeCoefficient * SourceReferenceHz) * scale;
 
-        // Parry launches at full 1620 px/s without a jump-hold plateau; scaling ascent
-        // gravity during the upward phase alone restores full-jump clearance (~5.4 un at 50 Hz)
-        // in Hollow Knight rooms while keeping descent at exact OriginGravity.
-        internal const float ParryAscentGravityFactor = 0.78f;
-
         internal static float StepFreeAir(float verticalSpeed, float scale, float fixedSeconds)
         {
             return Math.Max(-VerticalLimitPixelsPerSecond * scale, verticalSpeed - OriginGravity(scale) * fixedSeconds);
-        }
-
-        internal static float StepParryAscent(float verticalSpeed, float scale, float fixedSeconds)
-        {
-            if (verticalSpeed <= 0f) return StepFreeAir(verticalSpeed, scale, fixedSeconds);
-            return Math.Max(-VerticalLimitPixelsPerSecond * scale,
-                verticalSpeed - OriginGravity(scale) * ParryAscentGravityFactor * fixedSeconds);
         }
     }
 }

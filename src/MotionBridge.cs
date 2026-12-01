@@ -203,16 +203,14 @@ namespace CupheadHallownest
         private static void Prefix(HeroController __instance, out Saved __state)
         {
             __state = default;
-            if (!MotionBridge.Eligible(__instance) || ModEntry.Instance.Host.NativeWallAscent) return;
+            if (!MotionBridge.Eligible(__instance) || !ModEntry.Instance.UseCupheadVerticalPhysics.Value ||
+                ModEntry.Instance.Host.NativeWallAscent) return;
 
             __state = new Saved { Active = true, Speed = __instance.JUMP_SPEED, Steps = __instance.JUMP_STEPS };
             __instance.JUMP_SPEED = CupheadMotor.JumpSpeed(MotionBridge.Scale);
 
-            if (ModEntry.Instance.SourceJumpHold.Value)
-            {
-                __instance.JUMP_STEPS = CupheadMotor.JumpHoldSteps(Time.fixedDeltaTime);
-                ModEntry.Instance.Host.BeginSourceAscent();
-            }
+            __instance.JUMP_STEPS = CupheadMotor.JumpHoldSteps(Time.fixedDeltaTime);
+            ModEntry.Instance.Host.BeginSourceAscent();
 
             if (!logged)
             {
@@ -240,9 +238,8 @@ namespace CupheadHallownest
         private static void Prefix(HeroController __instance, out Saved __state)
         {
             __state = default;
-            if (!ModEntry.Applies(__instance)) return;
-            var host = ModEntry.Instance.Host;
-            if (!host.TryGetParryAscent(out var body) && !host.TryGetSourceAscent(out body)) return;
+            if (!ModEntry.Applies(__instance) || !ModEntry.Instance.UseCupheadVerticalPhysics.Value ||
+                !ModEntry.Instance.Host.TryGetSourceAscent(out var body)) return;
             __state = new Saved { Body = body, Speed = body.velocity.y, MinSteps = __instance.JUMP_STEPS_MIN };
             __instance.JUMP_STEPS_MIN = CupheadMotor.JumpMinimumHoldSteps(Time.fixedDeltaTime);
         }

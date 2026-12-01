@@ -14,8 +14,6 @@ namespace CupheadHallownest
         private readonly Rigidbody2D body;
         private bool ownsGravity;
         private bool sourceAscent;
-        private bool parryAscent;
-        private bool parryLaunchStep;
         private bool nativeWallAscent;
         private float previousGravity;
         private ParryTimeScope parryTime;
@@ -72,48 +70,22 @@ namespace CupheadHallownest
 
         internal void BeginSourceAscent() => sourceAscent = true;
 
-        internal void BeginParryAscent()
-        {
-            sourceAscent = true;
-            parryAscent = true;
-            parryLaunchStep = true;
-        }
-
-        internal void EndParryAscent()
-        {
-            parryAscent = false;
-            parryLaunchStep = false;
-        }
-
         internal bool NativeWallAscent => nativeWallAscent && hero.cState.jumping;
 
         internal void BeginNativeWallAscent()
         {
             sourceAscent = false;
-            parryAscent = false;
-            parryLaunchStep = false;
             nativeWallAscent = true;
             RestoreGravity();
         }
 
         internal void EndNativeWallAscent() => nativeWallAscent = false;
 
-        internal bool TryGetParryAscent(out Rigidbody2D ascentBody)
-        {
-            ascentBody = body;
-            if (parryAscent && !NativeWallAscent && body != null && body.velocity.y > 0f &&
-                MotionBridge.Eligible(hero, requireSourceMovement: false) &&
-                !hero.cState.onGround && !hero.cState.doubleJumping &&
-                !hero.cState.dashing && !hero.cState.shadowDashing) return true;
-            parryAscent = false;
-            parryLaunchStep = false;
-            return false;
-        }
-
         internal bool TryGetSourceAscent(out Rigidbody2D ascentBody)
         {
             ascentBody = body;
-            if (sourceAscent && !NativeWallAscent && body != null && body.velocity.y > 0f && MotionBridge.Eligible(hero) &&
+            if (sourceAscent && mod.UseCupheadVerticalPhysics.Value && !NativeWallAscent &&
+                body != null && body.velocity.y > 0f && MotionBridge.Eligible(hero) &&
                 !hero.cState.onGround && !hero.cState.doubleJumping &&
                 !hero.cState.dashing && !hero.cState.shadowDashing) return true;
             sourceAscent = false;
@@ -122,7 +94,7 @@ namespace CupheadHallownest
 
         internal bool CanUseSourceGravity()
         {
-            bool useOrigin = mod.OriginGravity.Value;
+            bool useOrigin = mod.UseCupheadVerticalPhysics.Value;
 #if ATHENA_VERIFICATION
             useOrigin |= AthenaProbe.ComparisonGravity;
 #endif
@@ -130,13 +102,12 @@ namespace CupheadHallownest
                 return false;
             var state = hero.cState;
             return !state.onGround && !state.dashing && !state.shadowDashing && !state.doubleJumping &&
-                   (!state.jumping || mod.SourceJumpHold.Value);
+                   (!state.jumping || mod.UseCupheadVerticalPhysics.Value);
         }
 
         internal void CompletePhysicsStep()
         {
             if (!NativeWallAscent) EndNativeWallAscent();
-            bool inParryAscent = TryGetParryAscent(out _);
             TryGetSourceAscent(out _);
             bool useOrigin = CanUseSourceGravity();
 
@@ -145,18 +116,9 @@ namespace CupheadHallownest
                 previousGravity = body.gravityScale;
                 ownsGravity = true;
                 body.gravityScale = 0f;
-                if (inParryAscent && parryLaunchStep)
-                {
-                    parryLaunchStep = false;
-                }
-                else
-                {
-                    Vector2 velocity = body.velocity;
-                    velocity.y = inParryAscent
-                        ? CupheadMotor.StepParryAscent(velocity.y, mod.MotionScale, Time.fixedDeltaTime)
-                        : CupheadMotor.StepFreeAir(velocity.y, mod.MotionScale, Time.fixedDeltaTime);
-                    body.velocity = velocity;
-                }
+                Vector2 velocity = body.velocity;
+                velocity.y = CupheadMotor.StepFreeAir(velocity.y, mod.MotionScale, Time.fixedDeltaTime);
+                body.velocity = velocity;
             }
 #if ATHENA_VERIFICATION
             if (body != null && hero.cState != null) AthenaProbe.ObserveOriginMotion(hero, body, useOrigin);
@@ -228,7 +190,6 @@ namespace CupheadHallownest
         {
             if (!ModEntry.Applies(__instance) || Masks(__instance) >= __state) return;
             var mod = ModEntry.Instance;
-            mod.Host.EndParryAscent();
             mod.Host.RestoreGravity();
             mod.Parry.CancelHitStop();
             mod.Parry.InterruptByAction();

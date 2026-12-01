@@ -138,6 +138,7 @@ public sealed class HeroController : MonoBehaviour
     private bool CanJump() => NativeJump;
     private bool CanDoubleJump() => NativeDoubleJump;
     private void CancelDoubleJump() { cState.doubleJumping = false; }
+    private void CancelBounce() { cState.bouncing = false; }
     public void CancelHeroJump() { cState.jumping = false; }
     public void Bounce() { cState.bouncing = true; }
     public void ResetAirMoves() { airDashed = false; }
@@ -196,8 +197,9 @@ namespace CupheadHallownest
         internal readonly SuperMeter Meter = new SuperMeter();
         internal bool IsAimLocked => Inputs.IsAimLocked;
         internal readonly Setting<bool> SourceMovement = new Setting<bool> { Value = true };
-        internal readonly Setting<bool> SourceJumpHold = new Setting<bool> { Value = true };
-        internal readonly Setting<bool> OriginGravity = new Setting<bool> { Value = true };
+        internal readonly Setting<bool> UseCupheadVerticalPhysics = new Setting<bool> { Value = false };
+        internal readonly Setting<bool> SourceJumpHold = new Setting<bool> { Value = false };
+        internal readonly Setting<bool> OriginGravity = new Setting<bool> { Value = false };
         internal readonly Setting<bool> UseOriginalChargeDamage = new Setting<bool>();
         internal readonly Setting<bool> EnableDiagnostics = new Setting<bool>();
         internal readonly Setting<KeyCode> CupheadGamepadModifier = new Setting<KeyCode>();

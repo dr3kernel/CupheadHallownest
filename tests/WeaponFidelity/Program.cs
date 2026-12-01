@@ -169,7 +169,7 @@ namespace CupheadHallownest
             Run("movement, jump, dash and real emission cancel the spawn intro", SpawnIntroInterruptions);
             Run("Whetstone keeps its own body frame through hit-stop and leaves bench poses behind", WhetstonePresentation);
             Run("keyboard routes A to Soul healing, V to EX and B to Super", KeyboardHealExAndSuper);
-            Run("Parry ascent preserves launch impulse, reaches full-jump clearance and resists JumpReleased", ParryAscentHeightAndReleaseProtection);
+            Run("native Knight vertical jump, gravity, variable jump and Parry bounce are default with opt-in Cuphead vertical physics", NativeKnightVerticalPhysicsAndOptInCuphead);
             Run("Cuphead Classic HUD renders retro HP, EX cards, SOUL cup, Geo, A/B weapons, Charm and supports legacy fallback", CupheadClassicHudAndFallback);
             Console.WriteLine($"SUMMARY {passed} passed, {failed} failed");
             return failed == 0 ? 0 : 1;
@@ -1604,6 +1604,7 @@ namespace CupheadHallownest
         private static void JumpReleaseMotion()
         {
             var m = Fixture();
+            m.UseCupheadVerticalPhysics.Value = true;
             var hero = m.Hero;
             hero.cState.onGround = false;
             var body = hero.GetComponent<Rigidbody2D>();
@@ -1631,7 +1632,7 @@ namespace CupheadHallownest
             Release(true);
         }
 
-        private static void ParryAscentHeightAndReleaseProtection()
+        private static void NativeKnightVerticalPhysicsAndOptInCuphead()
         {
             var m = Fixture();
             var hero = m.Hero;
@@ -1640,50 +1641,69 @@ namespace CupheadHallownest
             body.gravityScale = 0.79f;
             Time.fixedDeltaTime = 0.02f;
 
-            float launch = ParryRules.BounceVelocity(m.MotionScale);
-            body.velocity = new Vector2(0f, launch);
-            m.Host.BeginParryAscent();
-
-            // 1. JumpReleased must preserve Parry ascent even when SourceMovement is disabled
-            m.SourceMovement.Value = false;
-            var patch = typeof(SourceJumpReleasePatch);
             const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
-            var prefix = patch.GetMethod("Prefix", flags);
-            var finalizer = patch.GetMethod("Finalizer", flags);
-            object[] args = { hero, null };
-            prefix.Invoke(null, args);
-            body.velocity = new Vector2(0f, 0f);
-            finalizer.Invoke(null, new[] { hero, args[1], null });
-            Near(body.velocity.y, launch, "JumpReleased cannot zero an active Parry ascent");
-            m.SourceMovement.Value = true;
+            var jumpPrefix = typeof(SourceJumpPatch).GetMethod("Prefix", flags);
+            var jumpFinalizer = typeof(SourceJumpPatch).GetMethod("Finalizer", flags);
+            var releasePrefix = typeof(SourceJumpReleasePatch).GetMethod("Prefix", flags);
+            var releaseFinalizer = typeof(SourceJumpReleasePatch).GetMethod("Finalizer", flags);
 
-            // 2. First physics step preserves full launch velocity before gravity steps in
-            m.Host.RestoreGravity();
+            // 1. Default mode: native Knight jump height, duration, variable jump release and gravity
+            Check(!m.UseCupheadVerticalPhysics.Value, "native Knight vertical physics is the default");
+            object[] jumpArgs = { hero, null };
+            jumpPrefix.Invoke(null, jumpArgs);
+            Near(hero.JUMP_SPEED, 18f, "native JUMP_SPEED is untouched");
+            Check(hero.JUMP_STEPS == 8, "native JUMP_STEPS is untouched");
+            jumpFinalizer.Invoke(null, new[] { hero, jumpArgs[1], null });
+
+            body.velocity = new Vector2(2f, 18f);
+            m.Host.BeginSourceAscent();
+            object[] releaseArgs = { hero, null };
+            releasePrefix.Invoke(null, releaseArgs);
+            Check(hero.JUMP_STEPS_MIN == 3, "native JUMP_STEPS_MIN is untouched");
+            body.velocity = new Vector2(2f, 0f); // Native HeroController.JumpReleased variable cut
+            releaseFinalizer.Invoke(null, new[] { hero, releaseArgs[1], null });
+            Near(body.velocity.y, 0f, "native variable jump release cuts upward velocity");
+
+            body.velocity = new Vector2(2f, 10f);
+            Check(!m.Host.CanUseSourceGravity(), "native gravity owns free air by default");
             m.Host.CompletePhysicsStep();
-            Near(body.velocity.y, launch, "first physics step integrates full 1620 px/s launch");
+            Near(body.gravityScale, 0.79f, "native Rigidbody2D.gravityScale is untouched");
+            Near(body.velocity.y, 10f, "custom gravity does not alter native vertical velocity");
 
-            // 3. Simulate full ascent to apex and verify height reaches full-jump clearance (~5.4 un)
-            float height = body.velocity.y * Time.fixedDeltaTime;
-            for (int step = 0; step < 40 && body.velocity.y > 0f; step++)
-            {
-                m.Host.RestoreGravity();
-                m.Host.CompletePhysicsStep();
-                if (body.velocity.y > 0f) height += body.velocity.y * Time.fixedDeltaTime;
-            }
-            Check(height >= 5.1f && height <= 5.8f, "Parry ascent reaches full-jump clearance (~5.4 un), got " + height);
+            // 2. Default Parry bounce delegates to native HeroController.Bounce()
+            var bridge = new ParryBridge(hero, m);
+            var engineField = typeof(ParryBridge).GetField("engine", BindingFlags.Instance | BindingFlags.NonPublic);
+            var engine = (CupheadParryEngine)engineField.GetValue(bridge);
+            engine.TryStart(1f, false, false, false);
+            engine.ObserveContact(1.05f, true);
+            var completeBounce = typeof(ParryBridge).GetMethod("CompleteBounce", BindingFlags.Instance | BindingFlags.NonPublic);
+            body.velocity = new Vector2(0f, -5f);
+            completeBounce.Invoke(bridge, null);
+            Check(hero.cState.bouncing, "default Parry bounce invokes native HeroController.Bounce()");
+            Near(body.velocity.y, -5f, "default Parry bounce does not inject custom Cuphead velocity");
 
-            // 4. After apex, descent uses exact OriginGravity
-            float beforeFall = body.velocity.y;
-            m.Host.RestoreGravity();
-            m.Host.CompletePhysicsStep();
-            Near(beforeFall - body.velocity.y, CupheadMotor.OriginGravity(m.MotionScale) * Time.fixedDeltaTime,
-                "post-apex descent uses exact OriginGravity");
+            // 3. Opt-in Cuphead vertical physics restores previous jump, gravity and Parry impulse
+            m.UseCupheadVerticalPhysics.Value = true;
+            hero.cState.bouncing = false;
+            Check(m.Host.CanUseSourceGravity(), "opt-in enables Cuphead free-air gravity");
+            object[] optJumpArgs = { hero, null };
+            jumpPrefix.Invoke(null, optJumpArgs);
+            Near(hero.JUMP_SPEED, CupheadMotor.JumpSpeed(m.MotionScale), "opt-in applies Cuphead jump speed");
+            jumpFinalizer.Invoke(null, new[] { hero, optJumpArgs[1], null });
+
+            engine.TryStart(2f, false, false, false);
+            engine.ObserveContact(2.05f, true);
+            body.velocity = new Vector2(0f, -5f);
+            completeBounce.Invoke(bridge, null);
+            Check(!hero.cState.bouncing, "opt-in Parry bounce clears native bouncing");
+            Near(body.velocity.y, ParryRules.BounceVelocity(m.MotionScale), "opt-in Parry bounce uses 1620 px/s impulse");
         }
 
         private static void WallIntegration()
         {
             const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
             var m = Fixture();
+            m.UseCupheadVerticalPhysics.Value = true;
             var hero = m.Hero;
             var s = hero.cState;
             var body = m.Host.Body;

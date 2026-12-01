@@ -44,6 +44,9 @@ namespace CupheadHallownest
         private static readonly Action<HeroController> CancelDoubleJump =
             (Action<HeroController>)Delegate.CreateDelegate(typeof(Action<HeroController>),
                 AccessTools.Method(typeof(HeroController), "CancelDoubleJump", Type.EmptyTypes));
+        private static readonly Action<HeroController> CancelBounce =
+            AccessTools.Method(typeof(HeroController), "CancelBounce", Type.EmptyTypes) is System.Reflection.MethodInfo cancelBounce
+                ? (Action<HeroController>)Delegate.CreateDelegate(typeof(Action<HeroController>), cancelBounce) : null;
 
         private static Collider2D[] ParryBuffer = new Collider2D[16];
         private static readonly ContactFilter2D ParryFilter = new ContactFilter2D { useTriggers = true };
@@ -451,15 +454,23 @@ namespace CupheadHallownest
             hero.CancelHeroJump();
             if (hero.cState.doubleJumping) CancelDoubleJump(hero);
             if (shroom != null) shroom.BounceLarge(false);
-            else if (progressionPogo) hero.Bounce();
+            else if (progressionPogo || !mod.UseCupheadVerticalPhysics.Value)
+            {
+                if (hero.cState.bouncing)
+                {
+                    if (CancelBounce != null) CancelBounce(hero);
+                    else hero.cState.bouncing = false;
+                }
+                hero.Bounce();
+            }
             else if (motion != null)
             {
-                // Prevent Hollow Knight's pogo clamp/cancellation from overriding Cuphead's 1620 px/s impulse
+                // Opt-in previous Cuphead vertical physics: 1620 px/s impulse without arbitrary multipliers
                 hero.cState.bouncing = false;
                 hero.cState.falling = false;
                 hero.cState.onGround = false;
                 motion.velocity = new Vector2(motion.velocity.x, ParryRules.BounceVelocity(mod.MotionScale));
-                mod.Host.BeginParryAscent();
+                mod.Host.BeginSourceAscent();
             }
             hero.ResetAirMoves();
             if (!progressionPogo) AirDashed(hero) = hadAirDash;
