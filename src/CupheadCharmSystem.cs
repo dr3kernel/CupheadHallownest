@@ -258,14 +258,32 @@ namespace CupheadHallownest
     [HarmonyPatch(typeof(GameManager), "SaveGame", typeof(int), typeof(Action<bool>))]
     internal static class NativeSaveHealthPatch
     {
+        private static int saveHealthLogsRemaining = 32;
+
         private static void Prefix(GameManager __instance, out CupheadCharmSystem.HealthScope __state)
         {
-            __state = ModEntry.Instance?.Charms?.SuspendHealthBonus(__instance.playerData) ?? default;
+            var mod = ModEntry.Instance;
+            var pd = __instance != null ? __instance.playerData : null;
+            int beforeMax = pd != null ? pd.maxHealth : -1;
+            int beforeHp = pd != null ? pd.health : -1;
+            __state = mod?.Charms?.SuspendHealthBonus(pd) ?? default;
+            if (mod != null && mod.EnableDiagnostics.Value && pd != null && saveHealthLogsRemaining > 0)
+            {
+                saveHealthLogsRemaining--;
+                mod.Log($"CH_SAVE_HEALTH phase=suspend hp={beforeHp}/{beforeMax}->{pd.health}/{pd.maxHealth} charm={mod.Charms?.ActiveCharm}");
+            }
         }
 
-        private static void Finalizer(CupheadCharmSystem.HealthScope __state)
+        private static void Finalizer(GameManager __instance, CupheadCharmSystem.HealthScope __state)
         {
             __state.Restore(recomputed: false);
+            var mod = ModEntry.Instance;
+            var pd = __instance != null ? __instance.playerData : null;
+            if (mod != null && mod.EnableDiagnostics.Value && pd != null && saveHealthLogsRemaining > 0)
+            {
+                saveHealthLogsRemaining--;
+                mod.Log($"CH_SAVE_HEALTH phase=restore hp={pd.health}/{pd.maxHealth} charm={mod.Charms?.ActiveCharm}");
+            }
         }
     }
 
