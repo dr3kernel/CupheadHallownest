@@ -2304,6 +2304,16 @@ namespace CupheadHallownest
             prefix.Invoke(null, args);
             Near(cam.maxVelocityCurrent, 12f, "cinematic PANNING mode is left untouched");
             finalizer.Invoke(null, new[] { cam, args[1], null });
+
+            // 4. Native upper room/lock ceiling clamping (Tutorial_01 yLimit=71.70, Crossroads_01 yLockMax=13.00) is detected and preserved
+            Check(CameraFollowPatch.IsUpperCeilingClamped(97.00f, 71.70f, CameraController.CameraMode.FOLLOWING, 71.70f, float.NaN, out float tutCeil),
+                "Tutorial_01 opening drop above yLimit=71.70 is recognized as native ceiling clamp");
+            Near(tutCeil, 71.70f, "Tutorial_01 ceiling matches yLimit");
+            Check(CameraFollowPatch.IsUpperCeilingClamped(31.00f, 13.00f, CameraController.CameraMode.LOCKED, 30.00f, 13.00f, out float crossCeil),
+                "Crossroads_01 top-gate drop above yLockMax=13.00 is recognized as native lock ceiling clamp");
+            Near(crossCeil, 13.00f, "Crossroads_01 ceiling matches yLockMax");
+            Check(!CameraFollowPatch.IsUpperCeilingClamped(60.00f, 65.00f, CameraController.CameraMode.FOLLOWING, 71.70f, float.NaN, out _),
+                "Free fall below room ceiling is NOT clamped and receives fast-fall tracking");
         }
 
         private static void AimIntegrityAllEightDirectionsAndAntiGhostingPreset()

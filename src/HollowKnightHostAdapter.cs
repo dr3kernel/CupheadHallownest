@@ -201,6 +201,29 @@ namespace CupheadHallownest
             internal float DampTimeY;
         }
 
+        private static readonly FieldInfo CamTargetField = AccessTools.Field(typeof(CameraController), "camTarget");
+        private static readonly FieldInfo CamField = AccessTools.Field(typeof(CameraController), "cam");
+        private static readonly FieldInfo YLimitField = AccessTools.Field(typeof(CameraController), "yLimit");
+        private static readonly FieldInfo YLockMaxField = AccessTools.Field(typeof(CameraController), "yLockMax");
+        private static readonly FieldInfo AtSceneBoundsField = AccessTools.Field(typeof(CameraController), "atSceneBounds");
+
+        internal static bool IsUpperCeilingClamped(float heroY, float camY, CameraController.CameraMode mode,
+                                                   float yLimit, float yLockMax, out float ceiling)
+        {
+            ceiling = float.NaN;
+            if (yLimit > 0f) ceiling = yLimit;
+            if (mode == CameraController.CameraMode.LOCKED && yLockMax > 0f)
+                ceiling = float.IsNaN(ceiling) ? yLockMax : Mathf.Min(ceiling, yLockMax);
+            return !float.IsNaN(ceiling) && heroY > ceiling + 0.05f && camY >= ceiling - 0.10f;
+        }
+
+        private static float ReadFloatField(FieldInfo field, object target)
+        {
+            if (field == null || target == null) return float.NaN;
+            try { return field.GetValue(target) is float v ? v : float.NaN; }
+            catch { return float.NaN; }
+        }
+
         private static void Prefix(CameraController __instance, out Saved __state)
         {
             __state = default;
@@ -214,6 +237,12 @@ namespace CupheadHallownest
             var body = ModEntry.Instance.Host?.Body;
             if (body == null) return;
 
+            float yLimit = ReadFloatField(YLimitField, __instance);
+            float yLockMax = ReadFloatField(YLockMaxField, __instance);
+            bool ceilingClamped = IsUpperCeilingClamped(
+                hero.transform.position.y, __instance.transform.position.y, __instance.mode,
+                yLimit, yLockMax, out _);
+
             Vector2 vel = body.velocity;
             float speedX = Mathf.Abs(vel.x);
             float speedY = Mathf.Abs(vel.y);
@@ -224,6 +253,11 @@ namespace CupheadHallownest
             float neededVelocity = Mathf.Min(40f, Mathf.Max(speedX, speedY) + 6f);
             float currentCap = MaxVelocityCurrent(__instance);
 
+            if (ceilingClamped)
+            {
+                LogCameraDiag(__instance, hero, yLimit, yLockMax, ceilingClamped: true);
+                return;
+            }
             if (!fastFall && neededVelocity <= currentCap) return;
 
             __state = new Saved
@@ -237,14 +271,47 @@ namespace CupheadHallownest
             if (neededVelocity > currentCap) MaxVelocityCurrent(__instance) = neededVelocity;
             if (fastFall && neededVelocity > __instance.maxVelocityFalling)
                 __instance.maxVelocityFalling = neededVelocity;
-            if (topGateDrop && __instance.dampTimeFalling > 0f && __instance.dampTimeY > __instance.dampTimeFalling)
+            if ((topGateDrop || vel.y < -15f) && __instance.dampTimeFalling > 0f && __instance.dampTimeY > __instance.dampTimeFalling)
                 __instance.dampTimeY = __instance.dampTimeFalling;
         }
 
         private static float nextCamDiagAt;
         private static int camDiagRemaining = 64;
-        private static readonly FieldInfo CamTargetField = AccessTools.Field(typeof(CameraController), "camTarget");
-        private static readonly FieldInfo CamField = AccessTools.Field(typeof(CameraController), "cam");
+
+        private static void LogCameraDiag(CameraController instance, HeroController hero, float yLimit, float yLockMax, bool ceilingClamped)
+        {
+            try
+            {
+                var mod = ModEntry.Instance;
+                if (mod == null || !mod.EnableDiagnostics.Value || hero == null ||
+                    camDiagRemaining <= 0 || Time.unscaledTime < nextCamDiagAt) return;
+                camDiagRemaining--;
+                nextCamDiagAt = Time.unscaledTime + 0.25f;
+                var hp = hero.transform.position;
+                var cp = instance.transform.position;
+                var targetObj = CamTargetField?.GetValue(instance) as Component;
+                string targetStr = targetObj != null
+                    ? FormattableString.Invariant($"({targetObj.transform.position.x:F2},{targetObj.transform.position.y:F2})")
+                    : "UNAVAILABLE";
+                string viewportStr = "UNAVAILABLE";
+                var camObj = CamField?.GetValue(instance);
+                if (camObj != null)
+                {
+                    var toVp = AccessTools.Method(camObj.GetType(), "WorldToViewportPoint", new[] { typeof(Vector3) });
+                    if (toVp != null && toVp.Invoke(camObj, new object[] { hp }) is Vector3 v)
+                        viewportStr = FormattableString.Invariant($"({v.x:F2},{v.y:F2})");
+                }
+                string yLimitStr = float.IsNaN(yLimit) ? "UNAVAILABLE" : FormattableString.Invariant($"{yLimit:F2}");
+                string yLockStr = float.IsNaN(yLockMax) ? "UNAVAILABLE" : FormattableString.Invariant($"{yLockMax:F2}");
+                bool atBounds = AtSceneBoundsField != null && AtSceneBoundsField.GetValue(instance) is bool b && b;
+                mod.Log(FormattableString.Invariant(
+                    $"CH_CAMERA_DIAG hero=({hp.x:F2},{hp.y:F2}) target={targetStr} cam=({cp.x:F2},{cp.y:F2}) viewport={viewportStr} mode={instance.mode} yLimit={yLimitStr} yLockMax={yLockStr} atBounds={atBounds} ceilingClamped={ceilingClamped}"));
+            }
+            catch (Exception diagError)
+            {
+                ModEntry.Instance?.Log("CH_CAMERA_DIAG_ERROR " + diagError.Message);
+            }
+        }
 
         private static Exception Finalizer(CameraController __instance, Saved __state, Exception __exception)
         {
@@ -253,37 +320,8 @@ namespace CupheadHallownest
                 MaxVelocityCurrent(__instance) = __state.MaxVelocityCurrent;
                 __instance.maxVelocityFalling = __state.MaxVelocityFalling;
                 __instance.dampTimeY = __state.DampTimeY;
-                try
-                {
-                    var mod = ModEntry.Instance;
-                    var hero = HeroController.SilentInstance;
-                    if (mod != null && mod.EnableDiagnostics.Value && hero != null &&
-                        camDiagRemaining > 0 && Time.unscaledTime >= nextCamDiagAt)
-                    {
-                        camDiagRemaining--;
-                        nextCamDiagAt = Time.unscaledTime + 0.25f;
-                        var hp = hero.transform.position;
-                        var cp = __instance.transform.position;
-                        var targetObj = CamTargetField?.GetValue(__instance) as Component;
-                        string targetStr = targetObj != null
-                            ? FormattableString.Invariant($"({targetObj.transform.position.x:F2},{targetObj.transform.position.y:F2})")
-                            : "UNAVAILABLE";
-                        string viewportStr = "UNAVAILABLE";
-                        var camObj = CamField?.GetValue(__instance);
-                        if (camObj != null)
-                        {
-                            var toVp = AccessTools.Method(camObj.GetType(), "WorldToViewportPoint", new[] { typeof(Vector3) });
-                            if (toVp != null && toVp.Invoke(camObj, new object[] { hp }) is Vector3 v)
-                                viewportStr = FormattableString.Invariant($"({v.x:F2},{v.y:F2})");
-                        }
-                        mod.Log(FormattableString.Invariant(
-                            $"CH_CAMERA_DIAG hero=({hp.x:F2},{hp.y:F2}) target={targetStr} cam=({cp.x:F2},{cp.y:F2}) viewport={viewportStr} mode={__instance.mode}"));
-                    }
-                }
-                catch (Exception diagError)
-                {
-                    ModEntry.Instance?.Log("CH_CAMERA_DIAG_ERROR " + diagError.Message);
-                }
+                LogCameraDiag(__instance, HeroController.SilentInstance,
+                    ReadFloatField(YLimitField, __instance), ReadFloatField(YLockMaxField, __instance), ceilingClamped: false);
             }
             return __exception;
         }
