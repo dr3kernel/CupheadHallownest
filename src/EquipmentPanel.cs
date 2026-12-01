@@ -83,7 +83,7 @@ namespace CupheadHallownest
             mod = owner;
             superIcons = ReadIcons("equip_icon_super_", "beam", "invincible", "ghost");
             charmIcons = ReadIcons("equip_icon_charm_", null, "smoke-dash", "coffee",
-                "hp1", "hp2", "parry_slapper", "parry_attack", null);
+                "hp1", "hp2", "parry_slapper", "parry_attack", "healer");
         }
 
         internal void Bind(int activeSlot)
