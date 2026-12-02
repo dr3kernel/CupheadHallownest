@@ -1,5 +1,7 @@
 using System;
+#if !CUPHEAD_STATIC
 using System.Runtime.InteropServices;
+#endif
 using UnityEngine;
 
 namespace CupheadHallownest
@@ -18,6 +20,13 @@ namespace CupheadHallownest
         private bool facingRight, lastNativeFacingRight, hasAimFacing;
         private int lastAimDiagMask = -1;
         private int aimDiagRemaining = 512;
+#if CUPHEAD_STATIC
+        private static bool TryReadWinKeys(out int mask)
+        {
+            mask = 0;
+            return false;
+        }
+#else
         private static bool winKeyProbeFailed;
 
         [DllImport("user32.dll")]
@@ -44,6 +53,7 @@ namespace CupheadHallownest
                 return false;
             }
         }
+#endif
 
         internal readonly struct Aim
         {
@@ -104,7 +114,7 @@ namespace CupheadHallownest
         {
             mod = m;
             hero = h;
-            handler = HollowKnightHostAdapter.InputHandlerField?.GetValue(h) as InputHandler;
+            handler = HollowKnightHostAdapter.ReadInputHandler(h);
         }
 
         internal bool TryApplyKeyboardLayout(string value)
@@ -146,7 +156,7 @@ namespace CupheadHallownest
         internal ParryInput ReadParryInput()
         {
             if (mod.EquipmentCapturesInput) return ParryInput.None;
-            if (handler == null) handler = HollowKnightHostAdapter.InputHandlerField?.GetValue(hero) as InputHandler;
+            if (handler == null) handler = HollowKnightHostAdapter.ReadInputHandler(hero);
             var actions = handler != null ? handler.inputActions : null;
             ParryInput pressed = ParryInput.None;
             if (Input.GetKeyDown(KeyJump) || Input.GetKeyDown(KeyCode.Space) || actions?.jump?.WasPressed == true)
@@ -194,7 +204,7 @@ namespace CupheadHallownest
             bool specialDownGamepad = false;
             bool switchWeaponGamepad = false;
 
-            if (handler == null) handler = HollowKnightHostAdapter.InputHandlerField?.GetValue(hero) as InputHandler;
+            if (handler == null) handler = HollowKnightHostAdapter.ReadInputHandler(hero);
             var actions = handler != null ? handler.inputActions : null;
             bool modifier = GamepadModifierHeld;
             var player = hero.playerData;
@@ -369,7 +379,7 @@ namespace CupheadHallownest
                  Input.GetKey(KeyJump) || Input.GetKey(KeyCode.Space) || IsAimLocked);
             if (keyboard && !partialShot) return arrows;
 
-            if (handler == null) handler = HollowKnightHostAdapter.InputHandlerField?.GetValue(hero) as InputHandler;
+            if (handler == null) handler = HollowKnightHostAdapter.ReadInputHandler(hero);
             var actions = handler?.inputActions;
             var sampled = new Vector2(hero.move_input, hero.vertical_input);
             var native = actions?.moveVector?.Vector ?? sampled;

@@ -1,7 +1,11 @@
 using System;
 using System.IO;
+#if !CUPHEAD_STATIC
 using BepInEx;
+#endif
+#if !CUPHEAD_STATIC
 using BepInEx.Configuration;
+#endif
 using InControl;
 using UnityEngine;
 using Weapon = CupheadHallownest.ModEntry.Weapon;
@@ -98,8 +102,12 @@ namespace CupheadHallownest
                 Close();
                 try
                 {
+#if CUPHEAD_STATIC
+                    file = new ConfigFile(ModEntry.Id + ".equip-v1-slot" + slot);
+#else
                     file = new ConfigFile(Path.Combine(Paths.ConfigPath, ModEntry.Id + ".equip-v1-slot" + slot + ".cfg"), false);
                     file.SaveOnConfigSet = false;
+#endif
                     BindEntries();
                 }
                 catch (Exception error)
@@ -165,7 +173,7 @@ namespace CupheadHallownest
                 if (!hero.cState.onGround || hero.cState.dashing || hero.cState.casting ||
                     hero.cState.focusing || hero.cState.recoiling || mod.Super?.IsExecuting == true ||
                     mod.Parry?.IsFrozen == true) return;
-                var handler = HollowKnightHostAdapter.InputHandlerField?.GetValue(hero) as InputHandler;
+                var handler = HollowKnightHostAdapter.ReadInputHandler(hero);
                 capturedActions = handler?.inputActions;
                 if (capturedActions != null)
                 {

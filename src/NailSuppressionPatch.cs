@@ -1,16 +1,26 @@
 using System;
+#if !CUPHEAD_STATIC
 using System.Collections.Generic;
+#endif
+#if !CUPHEAD_STATIC
 using System.Reflection;
+#endif
+#if !CUPHEAD_STATIC
 using System.Reflection.Emit;
+#endif
+#if !CUPHEAD_STATIC
 using HarmonyLib;
+#endif
 using UnityEngine;
 
 namespace CupheadHallownest
 {
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "DoAttack")]
+#endif
     internal static class BasicAttackPatch
     {
-        private static bool Prefix(HeroController __instance)
+        internal static bool Prefix(HeroController __instance)
         {
             if (!ModEntry.Applies(__instance)) return true;
             ModEntry.Instance.Host.ClearAttackQueue(__instance);
@@ -18,18 +28,25 @@ namespace CupheadHallownest
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "Attack", typeof(GlobalEnums.AttackDirection))]
+#endif
     internal static class DirectAttackPatch
     {
-        private static bool Prefix(HeroController __instance)
+        internal static bool Prefix(HeroController __instance)
         {
             return !ModEntry.Applies(__instance);
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "LookForQueueInput")]
+#endif
     internal static class CupheadQueueInputPatch
     {
+#if CUPHEAD_STATIC
+        internal static bool PatchApplied => true;
+#else
         internal static bool PatchApplied { get; private set; }
 
         internal static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> original)
@@ -95,8 +112,9 @@ namespace CupheadHallownest
             code.Insert(edge + 2, new CodeInstruction(OpCodes.Ldarg_0));
             code.Insert(edge + 3, new CodeInstruction(OpCodes.Call, filter));
         }
+#endif
 
-        private static bool Prefix(HeroController __instance)
+        internal static bool Prefix(HeroController __instance)
         {
             if (!ModEntry.Applies(__instance) || ModEntry.Instance.Parry == null) return true;
             if (ModEntry.Instance.EquipmentCapturesInput) return false;
@@ -138,7 +156,7 @@ namespace CupheadHallownest
             return nativeEdge || buffered || Input.GetKeyDown(mod.Inputs.KeyDash);
         }
 
-        private static void Postfix(HeroController __instance)
+        internal static void Postfix(HeroController __instance)
         {
             if (!ModEntry.Applies(__instance) || ModEntry.Instance.EquipmentCapturesInput) return;
             try
@@ -152,10 +170,12 @@ namespace CupheadHallownest
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "LookForInput")]
+#endif
     internal static class EquipmentMovementInputPatch
     {
-        private static bool Prefix(HeroController __instance)
+        internal static bool Prefix(HeroController __instance)
         {
             if (!ModEntry.Applies(__instance) || !ModEntry.Instance.EquipmentCapturesMovement) return true;
             __instance.move_input = 0f;
@@ -164,10 +184,12 @@ namespace CupheadHallownest
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "CanNailCharge")]
+#endif
     internal static class ChargePatch
     {
-        private static bool Prefix(HeroController __instance, ref bool __result)
+        internal static bool Prefix(HeroController __instance, ref bool __result)
         {
             if (!ModEntry.Applies(__instance)) return true;
             ModEntry.Instance.BlockCharge(__instance);
@@ -176,10 +198,12 @@ namespace CupheadHallownest
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "CanNailArt")]
+#endif
     internal static class NailArtPatch
     {
-        private static bool Prefix(HeroController __instance, ref bool __result)
+        internal static bool Prefix(HeroController __instance, ref bool __result)
         {
             if (!ModEntry.Applies(__instance)) return true;
             ModEntry.Instance.BlockCharge(__instance);
@@ -189,9 +213,12 @@ namespace CupheadHallownest
     }
 
     // Reserve the native abilities unless the player explicitly holds the Cuphead modifier.
+#if !CUPHEAD_STATIC
     [HarmonyPatch]
+#endif
     internal static class CupheadAbilityChordPatch
     {
+#if !CUPHEAD_STATIC
         private static IEnumerable<MethodBase> TargetMethods()
         {
             foreach (string name in new[] { "CanCast", "CanFocus", "CanDreamNail", "CanDreamGate", "CanSuperDash", "CanTalk" })
@@ -200,12 +227,19 @@ namespace CupheadHallownest
                 if (method != null) yield return method;
             }
         }
+#endif
 
-        private static bool Prefix(HeroController __instance, MethodBase __originalMethod, ref bool __result)
+#if CUPHEAD_STATIC
+        internal static bool Prefix(HeroController __instance, string ability, ref bool __result)
         {
+#else
+        internal static bool Prefix(HeroController __instance, MethodBase __originalMethod, ref bool __result)
+        {
+            string ability = __originalMethod.Name;
+#endif
             if (!ModEntry.Applies(__instance)) return true;
             var mod = ModEntry.Instance;
-            if (!mod.EquipmentCapturesInput && mod.Inputs?.UsesCupheadChord(__originalMethod.Name) != true) return true;
+            if (!mod.EquipmentCapturesInput && mod.Inputs?.UsesCupheadChord(ability) != true) return true;
             __result = false;
             return false;
         }

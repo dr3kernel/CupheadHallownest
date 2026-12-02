@@ -1,5 +1,7 @@
 using System;
+#if !CUPHEAD_STATIC
 using HarmonyLib;
+#endif
 using UnityEngine;
 using UnitySceneManager = UnityEngine.SceneManagement.SceneManager;
 
@@ -35,6 +37,16 @@ namespace CupheadHallownest
         private float bounceFixedTime, bounceDeadline;
 #endif
 
+#if CUPHEAD_STATIC
+        private static readonly Func<HeroController, bool> CanWallJump = h => h.CanWallJump();
+        private static readonly Func<HeroController, bool> CanJump = h => h.CanJump();
+        private static readonly Func<HeroController, bool> CanDoubleJump = h => h.CanDoubleJump();
+        private static readonly NativeField<HeroController, bool> JumpQueue = (HeroController h) => ref h.jumpQueuing;
+        private static readonly NativeField<HeroController, bool> DoubleQueue = (HeroController h) => ref h.doubleJumpQueuing;
+        private static readonly NativeField<HeroController, bool> AirDashed = (HeroController h) => ref h.airDashed;
+        private static readonly Action<HeroController> CancelDoubleJump = h => h.CancelDoubleJump();
+        private static readonly Action<HeroController> CancelBounce = h => h.CancelBounce();
+#else
         private static readonly Func<HeroController, bool> CanWallJump = NativeCheck("CanWallJump");
         private static readonly Func<HeroController, bool> CanJump = NativeCheck("CanJump");
         private static readonly Func<HeroController, bool> CanDoubleJump = NativeCheck("CanDoubleJump");
@@ -43,6 +55,7 @@ namespace CupheadHallownest
         private static readonly AccessTools.FieldRef<HeroController, bool> AirDashed = NativeBoolField("airDashed");
         private static readonly Action<HeroController> CancelDoubleJump = NativeAction("CancelDoubleJump");
         private static readonly Action<HeroController> CancelBounce = NativeAction("CancelBounce");
+#endif
 
         internal static bool VerifyNativeContracts(out string missing)
         {
@@ -108,6 +121,7 @@ namespace CupheadHallownest
             wasGrounded = h.cState != null && h.cState.onGround;
         }
 
+#if !CUPHEAD_STATIC
         private static Func<HeroController, bool> NativeCheck(string method)
         {
             try
@@ -140,6 +154,7 @@ namespace CupheadHallownest
             }
             catch { return null; }
         }
+#endif
 
         private bool Eligible()
         {
@@ -783,18 +798,22 @@ namespace CupheadHallownest
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(TimeController), "GenericTimeScale", MethodType.Setter)]
+#endif
     internal static class ParryTimeFactorPatch
     {
-        private static void Prefix() => ModEntry.Instance?.Parry?.OnExternalTimeFactorWrite();
+        internal static void Prefix() => ModEntry.Instance?.Parry?.OnExternalTimeFactorWrite();
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(GameManager), "FreezeMoment", typeof(int))]
+#endif
     internal static class NativeParryImpactFreezePatch
     {
         // Native hit/kill presentation uses preset 1 during the same synchronous hit.
         // Its clock is replaced for this one slap while damage and FSM callbacks run unchanged.
-        private static bool Prefix(int __0) =>
+        internal static bool Prefix(int __0) =>
             __0 != 1 || ModEntry.Instance?.Parry?.DispatchingParryDamage != true;
     }
 

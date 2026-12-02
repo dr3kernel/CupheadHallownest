@@ -61,6 +61,22 @@ namespace CupheadHallownest
             catch { Dispose(); throw; }
         }
 
+#if CUPHEAD_STATIC
+        private void Load(string root, string fileName)
+        {
+            string resourcePath = root + "/" + fileName;
+            foreach (var sprite in Resources.LoadAll<Sprite>(resourcePath))
+                Register(sprite);
+            foreach (var atlas in Resources.LoadAll<UnityEngine.U2D.SpriteAtlas>(resourcePath))
+            {
+                var frames = new Sprite[atlas.spriteCount];
+                int count = atlas.GetSprites(frames);
+                for (int i = 0; i < count; i++) Register(frames[i]);
+            }
+            if (fileName == "atlas_player" && Count == 0)
+                throw new InvalidDataException("Missing Cuphead player sprites in Resources/" + resourcePath);
+        }
+#else
         private void Load(string root, string fileName)
         {
             string path = Path.Combine(root, fileName);
@@ -84,20 +100,23 @@ namespace CupheadHallownest
                 var list = new Sprite[count];
                 int actual = (int)type.GetMethod("GetSprites", new[] { typeof(Sprite[]) }).Invoke(obj, new object[] { list });
                 for (int i = 0; i < Math.Min(actual, list.Length); i++)
-                {
-                    var sprite = list[i];
-                    if (sprite == null || sprite.texture == null) continue;
-                    string name = sprite.name.Replace("(Clone)", "");
-                    if (name.StartsWith("cuphead_super_beam_", StringComparison.Ordinal) &&
-                        Math.Abs(sprite.pixelsPerUnit - .667391f) < .00001f)
-                        beamSprites[name] = sprite;
-                    if (!sprites.TryGetValue(name, out Sprite previous))
-                        sprites.Add(name, sprite);
-                    else if (name.StartsWith("cuphead_super_beam_", StringComparison.Ordinal) &&
-                             IsBeamBodyPpu(sprite.pixelsPerUnit) && !IsBeamBodyPpu(previous.pixelsPerUnit))
-                        sprites[name] = sprite;
-                }
+                    Register(list[i]);
             }
+        }
+#endif
+
+        private void Register(Sprite sprite)
+        {
+        if (sprite == null || sprite.texture == null) return;
+        string name = sprite.name.Replace("(Clone)", "");
+        if (name.StartsWith("cuphead_super_beam_", StringComparison.Ordinal) &&
+            Math.Abs(sprite.pixelsPerUnit - .667391f) < .00001f)
+            beamSprites[name] = sprite;
+        if (!sprites.TryGetValue(name, out Sprite previous))
+            sprites.Add(name, sprite);
+        else if (name.StartsWith("cuphead_super_beam_", StringComparison.Ordinal) &&
+                 IsBeamBodyPpu(sprite.pixelsPerUnit) && !IsBeamBodyPpu(previous.pixelsPerUnit))
+            sprites[name] = sprite;
         }
 
         // The atlas contains a second, wider sprite track with the same beam frame names.

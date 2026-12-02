@@ -308,12 +308,16 @@ namespace CupheadHallownest
             {
                 string directory = setting.Trim();
                 if (directory.Length == 0) directory = "hud";
+#if CUPHEAD_STATIC
+                directory = root + "/" + directory;
+#else
                 if (!Path.IsPathRooted(directory)) directory = Path.Combine(root, directory);
                 if (!Directory.Exists(directory))
                 {
                     mod.Log("CH_HUD_WARNING: original HUD directory not found. Native indicators remain available.");
                     return;
                 }
+#endif
                 LoadOriginalHUDTextures(directory);
             }
             catch (Exception error)
@@ -393,11 +397,17 @@ namespace CupheadHallownest
 
         private static void DestroyTexture(Texture2D texture)
         {
+#if !CUPHEAD_STATIC
             if (texture != null) UnityEngine.Object.Destroy(texture);
+#endif
         }
 
         private static Texture2D LoadTexture(string path)
         {
+#if CUPHEAD_STATIC
+            string resourcePath = Path.ChangeExtension(path, null).Replace('\\', '/');
+            return Resources.Load<Texture2D>(resourcePath);
+#else
             if (!File.Exists(path)) return null;
             byte[] bytes = File.ReadAllBytes(path);
             Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false)
@@ -415,6 +425,7 @@ namespace CupheadHallownest
             }
             DestroyTexture(tex);
             return null;
+#endif
         }
 
         internal void ShowNotification(string text, float duration = 2.0f)
