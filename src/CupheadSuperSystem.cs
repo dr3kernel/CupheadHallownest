@@ -1,5 +1,7 @@
 using System;
+#if !CUPHEAD_STATIC
 using HarmonyLib;
+#endif
 using ProtectionScope = CupheadHallownest.OwnedHitScope<HeroController, object>;
 using UnityEngine;
 
@@ -363,23 +365,27 @@ namespace CupheadHallownest
         private void OnDestroy() { CancelSuper("hero destroyed"); }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "TakeDamage", typeof(GameObject), typeof(GlobalEnums.CollisionSide), typeof(int), typeof(int))]
+#endif
     internal static class CupheadProtectionScopePatch
     {
-        private static void Prefix(HeroController __instance, int __3, out ProtectionScope.Lease __state)
+        internal static void Prefix(HeroController __instance, int __3, out ProtectionScope.Lease __state)
         {
             bool eligible = CharmHealthRules.ProtectsContact(ModEntry.Applies(__instance),
                 __3 != (int)GlobalEnums.HazardType.NON_HAZARD);
             __state = new ProtectionScope.Lease(eligible ? __instance : null, null, false);
         }
 
-        private static void Finalizer(ProtectionScope.Lease __state) => __state.Dispose();
+        internal static void Finalizer(ProtectionScope.Lease __state) => __state.Dispose();
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "CanTakeDamage")]
+#endif
     internal static class CupheadProtectionPatch
     {
-        private static bool Prefix(HeroController __instance, ref bool __result)
+        internal static bool Prefix(HeroController __instance, ref bool __result)
         {
             if (!ModEntry.Applies(__instance) || !ProtectionScope.Matches(__instance, null)) return true;
             var mod = ModEntry.Instance;

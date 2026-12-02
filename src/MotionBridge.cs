@@ -1,16 +1,23 @@
 using System;
+#if !CUPHEAD_STATIC
 using HarmonyLib;
+#endif
 using UnityEngine;
 
 namespace CupheadHallownest
 {
     internal static class MotionBridge
     {
+#if CUPHEAD_STATIC
+        private static readonly Func<HeroController, bool> WallLocked = h => h.wallLocked;
+        private static bool DashingDown(HeroController h) => h.dashingDown;
+#else
         private static readonly AccessTools.FieldRef<HeroController, bool> WallLocked =
             AccessTools.Field(typeof(HeroController), "wallLocked") != null
                 ? AccessTools.FieldRefAccess<HeroController, bool>("wallLocked") : null;
         private static readonly AccessTools.FieldRef<HeroController, bool> DashingDown =
             AccessTools.FieldRefAccess<HeroController, bool>("dashingDown");
+#endif
 
         internal static bool Eligible(HeroController h, bool requireSourceMovement = true)
         {
@@ -32,13 +39,15 @@ namespace CupheadHallownest
         internal static bool IsDownDash(HeroController hero) => DashingDown(hero);
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "Move")]
+#endif
     internal static class SourceRunPatch
     {
-        private struct Saved { internal CupheadMotor.RunSpeeds Speeds; internal bool Active; }
+        internal struct Saved { internal CupheadMotor.RunSpeeds Speeds; internal bool Active; }
         private static bool logged;
 
-        private static void Prefix(HeroController __instance, ref float __0, out Saved __state)
+        internal static void Prefix(HeroController __instance, ref float __0, out Saved __state)
         {
             __state = default;
             if (!ModEntry.Applies(__instance)) return;
@@ -72,17 +81,19 @@ namespace CupheadHallownest
             hero.WALK_SPEED = speeds.Walk;
         }
 
-        private static Exception Finalizer(HeroController __instance, Saved __state, Exception __exception)
+        internal static Exception Finalizer(HeroController __instance, Saved __state, Exception __exception)
         {
             if (__state.Active) Apply(__instance, __state.Speeds);
             return __exception;
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "CanDash")]
+#endif
     internal static class SourceCanDashPatch
     {
-        private static void Prefix(HeroController __instance, out bool __state)
+        internal static void Prefix(HeroController __instance, out bool __state)
         {
             __state = false;
             if (ModEntry.Applies(__instance) && __instance.playerData != null && !__instance.playerData.canDash)
@@ -92,7 +103,7 @@ namespace CupheadHallownest
             }
         }
 
-        private static Exception Finalizer(HeroController __instance, bool __state, Exception __exception)
+        internal static Exception Finalizer(HeroController __instance, bool __state, Exception __exception)
         {
             if (__state && __instance.playerData != null)
             {
@@ -102,13 +113,19 @@ namespace CupheadHallownest
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "HeroDash")]
+#endif
     internal static class SourceHeroDashPatch
     {
+#if CUPHEAD_STATIC
+        private static ref float DashCooldownTimer(HeroController h) => ref h.dashCooldownTimer;
+#else
         private static readonly AccessTools.FieldRef<HeroController, float> DashCooldownTimer =
             AccessTools.FieldRefAccess<HeroController, float>("dashCooldownTimer");
+#endif
 
-        private static void Postfix(HeroController __instance)
+        internal static void Postfix(HeroController __instance)
         {
             if (!ModEntry.Applies(__instance) || __instance.cState?.dashing != true) return;
             var mod = ModEntry.Instance;
@@ -122,28 +139,32 @@ namespace CupheadHallownest
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "HeroJump")]
+#endif
     internal static class SourceHeroJumpEffectsPatch
     {
-        private static void Prefix(HeroController __instance, out bool __state)
+        internal static void Prefix(HeroController __instance, out bool __state)
         {
             __state = MotionBridge.Eligible(__instance) && __instance.cState.onGround;
         }
 
-        private static void Postfix(HeroController __instance, bool __state)
+        internal static void Postfix(HeroController __instance, bool __state)
         {
             if (__state && ModEntry.Applies(__instance) && __instance.cState.jumping)
                 ModEntry.Instance.Effects.GroundJump(ModEntry.Instance.Host.Feet);
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "Dash")]
+#endif
     internal static class SourceDashPatch
     {
-        private struct Saved { internal float Speed, Duration; internal bool Active; }
+        internal struct Saved { internal float Speed, Duration; internal bool Active; }
         private static bool logged;
 
-        private static void Prefix(HeroController __instance, out Saved __state)
+        internal static void Prefix(HeroController __instance, out Saved __state)
         {
             __state = default;
             if (!MotionBridge.Eligible(__instance) || __instance.cState.shadowDashing || MotionBridge.IsDownDash(__instance)) return;
@@ -162,7 +183,7 @@ namespace CupheadHallownest
             }
         }
 
-        private static Exception Finalizer(HeroController __instance, Saved __state, Exception __exception)
+        internal static Exception Finalizer(HeroController __instance, Saved __state, Exception __exception)
         {
             if (__state.Active)
             {
@@ -173,10 +194,12 @@ namespace CupheadHallownest
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "DoWallJump")]
+#endif
     internal static class NativeWallJumpStartPatch
     {
-        private static void Postfix(HeroController __instance)
+        internal static void Postfix(HeroController __instance)
         {
             if (!ModEntry.Applies(__instance)) return;
             var mod = ModEntry.Instance;
@@ -185,22 +208,26 @@ namespace CupheadHallownest
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "CancelJump")]
+#endif
     internal static class NativeWallJumpEndPatch
     {
-        private static void Postfix(HeroController __instance)
+        internal static void Postfix(HeroController __instance)
         {
             if (ModEntry.Applies(__instance)) ModEntry.Instance.Host.EndNativeWallAscent();
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "Jump")]
+#endif
     internal static class SourceJumpPatch
     {
-        private struct Saved { internal float Speed; internal int Steps; internal bool Active; }
+        internal struct Saved { internal float Speed; internal int Steps; internal bool Active; }
         private static bool logged;
 
-        private static void Prefix(HeroController __instance, out Saved __state)
+        internal static void Prefix(HeroController __instance, out Saved __state)
         {
             __state = default;
             var mod = ModEntry.Instance;
@@ -228,7 +255,7 @@ namespace CupheadHallownest
             }
         }
 
-        private static Exception Finalizer(HeroController __instance, Saved __state, Exception __exception)
+        internal static Exception Finalizer(HeroController __instance, Saved __state, Exception __exception)
         {
             if (__state.Active)
             {
@@ -239,12 +266,14 @@ namespace CupheadHallownest
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "JumpReleased")]
+#endif
     internal static class SourceJumpReleasePatch
     {
-        private struct Saved { internal Rigidbody2D Body; internal float Speed; internal int MinSteps; }
+        internal struct Saved { internal Rigidbody2D Body; internal float Speed; internal int MinSteps; }
 
-        private static void Prefix(HeroController __instance, out Saved __state)
+        internal static void Prefix(HeroController __instance, out Saved __state)
         {
             __state = default;
             if (!ModEntry.Applies(__instance) || !ModEntry.Instance.UsesCupheadVerticalPhysics ||
@@ -253,7 +282,7 @@ namespace CupheadHallownest
             __instance.JUMP_STEPS_MIN = CupheadMotor.JumpMinimumHoldSteps(Time.fixedDeltaTime);
         }
 
-        private static Exception Finalizer(HeroController __instance, Saved __state, Exception __exception)
+        internal static Exception Finalizer(HeroController __instance, Saved __state, Exception __exception)
         {
             if (__state.Body == null) return __exception;
             __instance.JUMP_STEPS_MIN = __state.MinSteps;
@@ -262,10 +291,12 @@ namespace CupheadHallownest
             return __exception;
         }
     }
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroAudioController), "PlaySound", typeof(GlobalEnums.HeroSounds))]
+#endif
     internal static class CupheadHeroAudioPatch
     {
-        private static bool Prefix(HeroAudioController __instance, GlobalEnums.HeroSounds __0)
+        internal static bool Prefix(HeroAudioController __instance, GlobalEnums.HeroSounds __0)
         {
             var hero = HeroController.SilentInstance;
             if (!ModEntry.Applies(hero) || !__instance.transform.IsChildOf(hero.transform)) return true;

@@ -83,6 +83,11 @@ namespace CupheadHallownest
 
         private void PreloadAllAudio()
         {
+#if CUPHEAD_STATIC
+            var clips = Resources.LoadAll<AudioClip>(audioDir.Replace('\\', '/'));
+            Array.Sort(clips, (left, right) => StringComparer.Ordinal.Compare(left.name, right.name));
+            foreach (var clip in clips) RegisterClip(clip.name, clip);
+#else
             if (!Directory.Exists(audioDir)) return;
 
             string[] files = Directory.GetFiles(audioDir, "*.wav");
@@ -94,19 +99,7 @@ namespace CupheadHallownest
                     string clipName = Path.GetFileNameWithoutExtension(file);
                     byte[] data = File.ReadAllBytes(file);
                     var clip = DecodeWav(data, clipName);
-                    if (clip != null)
-                    {
-                        loadedClips[clipName] = clip;
-
-                        // Group variations (e.g. sfx_player_weapon_boomerang_001 -> sfx_player_weapon_boomerang)
-                        string groupKey = StripTrailingNumbers(clipName);
-                        if (!variationGroups.TryGetValue(groupKey, out var list))
-                        {
-                            list = new List<AudioClip>();
-                            variationGroups[groupKey] = list;
-                        }
-                        list.Add(clip);
-                    }
+                    if (clip != null) RegisterClip(clipName, clip);
                     else rejected++;
                 }
                 catch (IOException) { rejected++; }
@@ -115,6 +108,19 @@ namespace CupheadHallownest
                 catch (UnityException) { rejected++; }
             }
             if (rejected != 0) Debug.LogWarning($"[CupheadHallownest] WAVs ignored: {rejected} of {files.Length}");
+#endif
+        }
+
+        private void RegisterClip(string name, AudioClip clip)
+        {
+            loadedClips[name] = clip;
+            string key = StripTrailingNumbers(name);
+            if (!variationGroups.TryGetValue(key, out var list))
+            {
+                list = new List<AudioClip>();
+                variationGroups[key] = list;
+            }
+            list.Add(clip);
         }
 
         private static string StripTrailingNumbers(string name)
@@ -519,10 +525,12 @@ namespace CupheadHallownest
                 UnityEngine.Object.Destroy(audioHost);
                 audioHost = null;
             }
+#if !CUPHEAD_STATIC
             // Groups own the clips. loadedClips can hold multiple name aliases for a clip.
             foreach (var group in variationGroups.Values)
                 foreach (var clip in group)
                     if (clip != null) UnityEngine.Object.Destroy(clip);
+#endif
             loadedClips.Clear();
             variationGroups.Clear();
             if (instance == this) instance = null;

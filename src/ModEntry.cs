@@ -1,17 +1,29 @@
 using System;
 using System.IO;
+#if !CUPHEAD_STATIC
 using BepInEx;
+#endif
+#if !CUPHEAD_STATIC
 using BepInEx.Configuration;
+#endif
 using GlobalEnums;
+#if !CUPHEAD_STATIC
 using HarmonyLib;
+#endif
 using UnityEngine;
 using UnitySceneManager = UnityEngine.SceneManagement.SceneManager;
 using Scene = UnityEngine.SceneManagement.Scene;
 
 namespace CupheadHallownest
 {
+#if !CUPHEAD_STATIC
     [BepInPlugin(Id, "Cuphead Hallownest - Unified Integration", PluginVersion.Value)]
+#endif
+#if CUPHEAD_STATIC
+    public sealed class ModEntry : MonoBehaviour
+#else
     public sealed class ModEntry : BaseUnityPlugin
+#endif
     {
         public const string Id = "local.cuphead.hallownest";
         internal static ModEntry Instance;
@@ -75,7 +87,12 @@ namespace CupheadHallownest
         internal float VisualScale => ScaleSystem.BaseVisualScale * Mathf.Clamp(VisualSize.Value, 0.25f, 4.0f);
 
         private HeroController hero;
+#if CUPHEAD_STATIC
+        internal readonly ConfigFile Config = new ConfigFile();
+        private static readonly StaticLog Logger = new StaticLog();
+#else
         private Harmony harmony;
+#endif
         private bool ready, wasPaused;
         private Scene lastScene;
         private ConfigEntry<bool> traceManualCombat;
@@ -93,16 +110,24 @@ namespace CupheadHallownest
         private int respawnSceneHandle;
         private bool respawnEntryComplete;
 
+#if CUPHEAD_STATIC
+        private static readonly Func<HeroController, bool> Gameplay = h => h.isGameplayScene;
+        private static ref float ChargeTimer(HeroController h) => ref h.nailChargeTimer;
+#else
         private static readonly AccessTools.FieldRef<HeroController, bool> Gameplay =
             AccessTools.FieldRefAccess<HeroController, bool>("isGameplayScene");
         private static readonly AccessTools.FieldRef<HeroController, float> ChargeTimer =
             AccessTools.FieldRefAccess<HeroController, float>("nailChargeTimer");
+#endif
 
         private void Awake()
         {
             Instance = this;
             try
             {
+#if CUPHEAD_STATIC
+                Config.LoadDefaults();
+#endif
                 SpatialScale = Config.Bind("OriginalCombat", "UnitsPerPixel", ScaleSystem.StandardMotionScale, "Spatial conversion scale from Cuphead pixels to Hollow Knight units (1/55 = 0.01818182).");
                 DamageProfile = Config.Bind("OriginalCombat", "DamageProfile", WeaponDamageProfile.HallownestBalanced,
                     "Use original Cuphead weapon damage or retain the Hallownest campaign calibration.");
@@ -155,8 +180,12 @@ namespace CupheadHallownest
                 CupheadGamepadModifier = Config.Bind("Input", "CupheadGamepadModifier", KeyCode.JoystickButton9,
                     "Hold this button with Cast, Dream Nail or Super Dash to use the Cuphead action after unlocking the native ability.");
 
+#if CUPHEAD_STATIC
+                AssetRoot = "CupheadHallownest";
+#else
                 var pluginFolder = Path.Combine(Paths.PluginPath, "CupheadHallownest");
                 AssetRoot = File.ReadAllText(Path.Combine(pluginFolder, "asset-root.txt")).Trim();
+#endif
 
                 // 1. Initialize Asset Atlas
                 Atlas = new OriginalAtlas(AssetRoot);
@@ -197,9 +226,11 @@ namespace CupheadHallownest
                 equipment = gameObject.AddComponent<EquipmentPanel>();
                 equipment.Init(this);
 
+#if !CUPHEAD_STATIC
                 // 6. Harmony Patches
                 harmony = new Harmony(Id);
                 harmony.PatchAll(typeof(ModEntry).Assembly);
+#endif
 
                 lastScene = UnitySceneManager.GetActiveScene();
                 ready = true;
@@ -212,7 +243,9 @@ namespace CupheadHallownest
             {
                 ready = false;
                 if (UI != null) TryCleanup(UI.ReleaseAssets);
+#if !CUPHEAD_STATIC
                 if (harmony != null) harmony.UnpatchSelf();
+#endif
                 if (Pool != null) { Pool.Dispose(); Pool = null; }
                 Effects?.Dispose();
                 Effects = null;
@@ -528,7 +561,9 @@ namespace CupheadHallownest
             ready = false;
             DisableMode("plugin unload");
             Meter.Clear();
+#if !CUPHEAD_STATIC
             if (harmony != null) harmony.UnpatchSelf();
+#endif
             if (Pool != null) { Pool.Dispose(); Pool = null; }
             Effects?.Dispose();
             Effects = null;
@@ -539,10 +574,12 @@ namespace CupheadHallownest
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "Start")]
+#endif
     internal static class HeroStartPatch
     {
-        private static void Postfix(HeroController __instance)
+        internal static void Postfix(HeroController __instance)
         {
             try
             {
@@ -552,10 +589,12 @@ namespace CupheadHallownest
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "SceneInit")]
+#endif
     internal static class HeroSceneInitPatch
     {
-        private static void Postfix(HeroController __instance)
+        internal static void Postfix(HeroController __instance)
         {
             try
             {
@@ -565,12 +604,14 @@ namespace CupheadHallownest
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "EnableRenderer")]
+#endif
     internal static class HeroEnableRendererPatch
     {
         private static float nextErrorLogAt;
 
-        private static void Postfix(HeroController __instance)
+        internal static void Postfix(HeroController __instance)
         {
             try
             {
@@ -588,20 +629,24 @@ namespace CupheadHallownest
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "Respawn")]
+#endif
     internal static class HeroRespawnIntroPatch
     {
         // Respawn returns an iterator. Native entry completes later when Unity runs it.
-        private static void Postfix(HeroController __instance)
+        internal static void Postfix(HeroController __instance)
         {
             ModEntry.Instance?.TrackNativeRespawn(__instance);
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "FinishedEnteringScene")]
+#endif
     internal static class HeroEntryCompleteIntroPatch
     {
-        private static void Postfix(HeroController __instance)
+        internal static void Postfix(HeroController __instance)
         {
             ModEntry.Instance?.OnNativeEntryComplete(__instance);
         }

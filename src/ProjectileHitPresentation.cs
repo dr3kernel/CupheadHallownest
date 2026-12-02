@@ -1,13 +1,27 @@
 using System;
+#if !CUPHEAD_STATIC
 using System.Collections.Generic;
+#endif
+#if !CUPHEAD_STATIC
 using System.Reflection;
+#endif
+#if !CUPHEAD_STATIC
 using System.Reflection.Emit;
+#endif
+#if !CUPHEAD_STATIC
 using HarmonyLib;
+#endif
 using UnityEngine;
 using HitScope = CupheadHallownest.OwnedHitScope<object, UnityEngine.GameObject>;
 
 namespace CupheadHallownest
 {
+#if CUPHEAD_STATIC
+    internal static class ProjectileHitPresentation
+    {
+        internal static bool Suppress(object target, GameObject source) => HitScope.Matches(target, source);
+    }
+#else
     [HarmonyPatch(typeof(HealthManager), "TakeDamage", typeof(HitInstance))]
     internal static class ProjectileHitPresentation
     {
@@ -143,19 +157,26 @@ namespace CupheadHallownest
             return code;
         }
     }
+#endif
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HealthManager), "NonFatalHit")]
+#endif
     internal static class ProjectileEvasionPatch
     {
+#if CUPHEAD_STATIC
+        private static ref float Evasion(HealthManager health) => ref health.evasionByHitRemaining;
+#else
         private static readonly AccessTools.FieldRef<HealthManager, float> Evasion =
             AccessTools.FieldRefAccess<HealthManager, float>("evasionByHitRemaining");
+#endif
 
-        private static void Prefix(HealthManager __instance, out float __state)
+        internal static void Prefix(HealthManager __instance, out float __state)
         {
             __state = HitScope.IsRapidFor(__instance) ? Evasion(__instance) : float.NaN;
         }
 
-        private static void Postfix(HealthManager __instance, float __state)
+        internal static void Postfix(HealthManager __instance, float __state)
         {
             // Preserve a pre-existing cooldown and any immunity installed by the game.
             // Only the standard recoil timer created by this accepted projectile is cleared.

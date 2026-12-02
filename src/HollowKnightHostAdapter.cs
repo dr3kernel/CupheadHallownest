@@ -1,6 +1,10 @@
 using System;
+#if !CUPHEAD_STATIC
 using System.Reflection;
+#endif
+#if !CUPHEAD_STATIC
 using HarmonyLib;
+#endif
 using UnityEngine;
 
 namespace CupheadHallownest
@@ -19,10 +23,16 @@ namespace CupheadHallownest
         private ParryTimeScope parryTime;
         private bool writingClock;
 
+#if CUPHEAD_STATIC
+        private static ref bool AttackQueued(HeroController h) => ref h.attackQueuing;
+        internal static InputHandler ReadInputHandler(HeroController h) => h.inputHandler;
+#else
         private static readonly AccessTools.FieldRef<HeroController, bool> AttackQueued =
             AccessTools.FieldRefAccess<HeroController, bool>("attackQueuing");
 
-        internal static readonly FieldInfo InputHandlerField = AccessTools.Field(typeof(HeroController), "inputHandler");
+        private static readonly FieldInfo InputHandlerField = AccessTools.Field(typeof(HeroController), "inputHandler");
+        internal static InputHandler ReadInputHandler(HeroController h) => InputHandlerField?.GetValue(h) as InputHandler;
+#endif
         internal Collider2D BodyCollider { get; }
         internal Rigidbody2D Body => body;
         internal bool ExternalClockWrite => parryTime.Active && !writingClock;
@@ -148,10 +158,12 @@ namespace CupheadHallownest
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "FixedUpdate")]
+#endif
     internal static class OriginPhysicsPatch
     {
-        private static void Prefix(HeroController __instance, out float? __state)
+        internal static void Prefix(HeroController __instance, out float? __state)
         {
             __state = null;
             if (!ModEntry.Applies(__instance)) return;
@@ -162,14 +174,14 @@ namespace CupheadHallownest
             __instance.MAX_FALL_VELOCITY = CupheadMotor.VerticalLimitPixelsPerSecond * mod.MotionScale;
         }
 
-        private static void Postfix(HeroController __instance)
+        internal static void Postfix(HeroController __instance)
         {
             if (!ModEntry.Applies(__instance)) return;
             try { ModEntry.Instance.Host.CompletePhysicsStep(); }
             catch (Exception error) { ModEntry.Instance.Fail(error); }
         }
 
-        private static void Finalizer(HeroController __instance, float? __state, Exception __exception)
+        internal static void Finalizer(HeroController __instance, float? __state, Exception __exception)
         {
             if (__state.HasValue) __instance.MAX_FALL_VELOCITY = __state.Value;
             if (__exception == null || !ModEntry.Applies(__instance)) return;
@@ -178,22 +190,30 @@ namespace CupheadHallownest
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "AffectedByGravity", typeof(bool))]
+#endif
     internal static class NativeGravityRequestPatch
     {
-        private static void Prefix(HeroController __instance)
+        internal static void Prefix(HeroController __instance)
         {
             if (ModEntry.Applies(__instance)) ModEntry.Instance.Host.RestoreGravity();
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(CameraController), "LateUpdate")]
+#endif
     internal static class CameraFollowPatch
     {
+#if CUPHEAD_STATIC
+        private static ref float MaxVelocityCurrent(CameraController c) => ref c.maxVelocityCurrent;
+#else
         private static readonly AccessTools.FieldRef<CameraController, float> MaxVelocityCurrent =
             AccessTools.FieldRefAccess<CameraController, float>("maxVelocityCurrent");
+#endif
 
-        private struct Saved
+        internal struct Saved
         {
             internal bool Active;
             internal float MaxVelocityCurrent;
@@ -201,11 +221,13 @@ namespace CupheadHallownest
             internal float DampTimeY;
         }
 
+#if !CUPHEAD_STATIC
         private static readonly FieldInfo CamTargetField = AccessTools.Field(typeof(CameraController), "camTarget");
         private static readonly FieldInfo CamField = AccessTools.Field(typeof(CameraController), "cam");
         private static readonly FieldInfo YLimitField = AccessTools.Field(typeof(CameraController), "yLimit");
         private static readonly FieldInfo YLockMaxField = AccessTools.Field(typeof(CameraController), "yLockMax");
         private static readonly FieldInfo AtSceneBoundsField = AccessTools.Field(typeof(CameraController), "atSceneBounds");
+#endif
 
         internal static bool IsUpperCeilingClamped(float heroY, float camY, CameraController.CameraMode mode,
                                                    float yLimit, float yLockMax, out float ceiling)
@@ -217,14 +239,16 @@ namespace CupheadHallownest
             return !float.IsNaN(ceiling) && heroY > ceiling + 0.05f && camY >= ceiling - 0.10f;
         }
 
+#if !CUPHEAD_STATIC
         private static float ReadFloatField(FieldInfo field, object target)
         {
             if (field == null || target == null) return float.NaN;
             try { return field.GetValue(target) is float v ? v : float.NaN; }
             catch { return float.NaN; }
         }
+#endif
 
-        private static void Prefix(CameraController __instance, out Saved __state)
+        internal static void Prefix(CameraController __instance, out Saved __state)
         {
             __state = default;
             var hero = HeroController.SilentInstance;
@@ -237,8 +261,13 @@ namespace CupheadHallownest
             var body = ModEntry.Instance.Host?.Body;
             if (body == null) return;
 
+#if CUPHEAD_STATIC
+            float yLimit = __instance.yLimit;
+            float yLockMax = __instance.yLockMax;
+#else
             float yLimit = ReadFloatField(YLimitField, __instance);
             float yLockMax = ReadFloatField(YLockMaxField, __instance);
+#endif
             bool ceilingClamped = IsUpperCeilingClamped(
                 hero.transform.position.y, __instance.transform.position.y, __instance.mode,
                 yLimit, yLockMax, out _);
@@ -289,6 +318,18 @@ namespace CupheadHallownest
                 nextCamDiagAt = Time.unscaledTime + 0.25f;
                 var hp = hero.transform.position;
                 var cp = instance.transform.position;
+#if CUPHEAD_STATIC
+                var targetObj = instance.camTarget;
+                string targetStr = targetObj != null
+                    ? FormattableString.Invariant($"({targetObj.transform.position.x:F2},{targetObj.transform.position.y:F2})")
+                    : "UNAVAILABLE";
+                string viewportStr = "UNAVAILABLE";
+                if (instance.cam != null)
+                {
+                    Vector3 v = instance.cam.WorldToViewportPoint(hp);
+                    viewportStr = FormattableString.Invariant($"({v.x:F2},{v.y:F2})");
+                }
+#else
                 var targetObj = CamTargetField?.GetValue(instance) as Component;
                 string targetStr = targetObj != null
                     ? FormattableString.Invariant($"({targetObj.transform.position.x:F2},{targetObj.transform.position.y:F2})")
@@ -301,9 +342,14 @@ namespace CupheadHallownest
                     if (toVp != null && toVp.Invoke(camObj, new object[] { hp }) is Vector3 v)
                         viewportStr = FormattableString.Invariant($"({v.x:F2},{v.y:F2})");
                 }
+#endif
                 string yLimitStr = float.IsNaN(yLimit) ? "UNAVAILABLE" : FormattableString.Invariant($"{yLimit:F2}");
                 string yLockStr = float.IsNaN(yLockMax) ? "UNAVAILABLE" : FormattableString.Invariant($"{yLockMax:F2}");
+#if CUPHEAD_STATIC
+                bool atBounds = instance.atSceneBounds;
+#else
                 bool atBounds = AtSceneBoundsField != null && AtSceneBoundsField.GetValue(instance) is bool b && b;
+#endif
                 mod.Log(FormattableString.Invariant(
                     $"CH_CAMERA_DIAG hero=({hp.x:F2},{hp.y:F2}) target={targetStr} cam=({cp.x:F2},{cp.y:F2}) viewport={viewportStr} mode={instance.mode} yLimit={yLimitStr} yLockMax={yLockStr} atBounds={atBounds} ceilingClamped={ceilingClamped}"));
             }
@@ -313,7 +359,7 @@ namespace CupheadHallownest
             }
         }
 
-        private static Exception Finalizer(CameraController __instance, Saved __state, Exception __exception)
+        internal static Exception Finalizer(CameraController __instance, Saved __state, Exception __exception)
         {
             if (__state.Active)
             {
@@ -321,24 +367,30 @@ namespace CupheadHallownest
                 __instance.maxVelocityFalling = __state.MaxVelocityFalling;
                 __instance.dampTimeY = __state.DampTimeY;
                 LogCameraDiag(__instance, HeroController.SilentInstance,
+#if CUPHEAD_STATIC
+                    __instance.yLimit, __instance.yLockMax, ceilingClamped: false);
+#else
                     ReadFloatField(YLimitField, __instance), ReadFloatField(YLockMaxField, __instance), ceilingClamped: false);
+#endif
             }
             return __exception;
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "TakeDamage")]
+#endif
     internal static class OriginHeroDamagePatch
     {
         private static int Masks(HeroController hero) =>
             hero.playerData == null ? 0 : hero.playerData.health + hero.playerData.healthBlue;
 
-        private static void Prefix(HeroController __instance, out int __state)
+        internal static void Prefix(HeroController __instance, out int __state)
         {
             __state = ModEntry.Applies(__instance) ? Masks(__instance) : 0;
         }
 
-        private static void Postfix(HeroController __instance, int __state)
+        internal static void Postfix(HeroController __instance, int __state)
         {
             if (!ModEntry.Applies(__instance) || Masks(__instance) >= __state) return;
             var mod = ModEntry.Instance;

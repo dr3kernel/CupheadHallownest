@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+#if !CUPHEAD_STATIC
 using HarmonyLib;
+#endif
 using HutongGames.PlayMaker;
 using HutongGames.PlayMaker.Actions;
 using UnityEngine;
@@ -93,8 +95,12 @@ namespace CupheadHallownest
 
     internal static class CupheadCombatSystem
     {
+#if CUPHEAD_STATIC
+        private static readonly Func<Breakable, bool> BreakableIsBroken = b => b.isBroken;
+#else
         private static readonly AccessTools.FieldRef<Breakable, bool> BreakableIsBroken =
             AccessTools.FieldRefAccess<Breakable, bool>("isBroken");
+#endif
 
         internal const int TerrainMask = (1 << 8) | (1 << 25);
         private static readonly RaycastHit2D[] SightHit = new RaycastHit2D[1];
@@ -631,17 +637,26 @@ namespace CupheadHallownest
         private static class NativeTrigger<T> where T : MonoBehaviour
         {
             internal static readonly Action<T, Collider2D> Invoke;
+#if CUPHEAD_STATIC
+            internal static readonly Func<T, bool> Activated;
+#else
             internal static readonly AccessTools.FieldRef<T, bool> Activated;
+#endif
 
             internal static void Prepare() { }
 
             static NativeTrigger()
             {
+#if CUPHEAD_STATIC
+                Invoke = StaticTrigger<T>.Invoke;
+                Activated = StaticTrigger<T>.Activated;
+#else
                 var trigger = AccessTools.DeclaredMethod(typeof(T), "OnTriggerEnter2D", new[] { typeof(Collider2D) });
                 var activated = AccessTools.DeclaredField(typeof(T), "activated");
                 if (trigger == null || activated == null || activated.FieldType != typeof(bool)) return;
                 Invoke = (Action<T, Collider2D>)Delegate.CreateDelegate(typeof(Action<T, Collider2D>), trigger, false);
                 Activated = AccessTools.FieldRefAccess<T, bool>(activated);
+#endif
             }
         }
     }

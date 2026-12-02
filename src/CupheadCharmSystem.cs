@@ -1,7 +1,11 @@
 using System;
+#if !CUPHEAD_STATIC
 using BepInEx.Configuration;
+#endif
 using UnityEngine;
+#if !CUPHEAD_STATIC
 using HarmonyLib;
+#endif
 
 namespace CupheadHallownest
 {
@@ -255,12 +259,14 @@ namespace CupheadHallownest
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(GameManager), "SaveGame", typeof(int), typeof(Action<bool>))]
+#endif
     internal static class NativeSaveHealthPatch
     {
         private static int saveHealthLogsRemaining = 32;
 
-        private static void Prefix(GameManager __instance, out CupheadCharmSystem.HealthScope __state)
+        internal static void Prefix(GameManager __instance, out CupheadCharmSystem.HealthScope __state)
         {
             var mod = ModEntry.Instance;
             var pd = __instance != null ? __instance.playerData : null;
@@ -274,7 +280,7 @@ namespace CupheadHallownest
             }
         }
 
-        private static void Finalizer(GameManager __instance, CupheadCharmSystem.HealthScope __state)
+        internal static void Finalizer(GameManager __instance, CupheadCharmSystem.HealthScope __state)
         {
             __state.Restore(recomputed: false);
             var mod = ModEntry.Instance;
@@ -287,15 +293,17 @@ namespace CupheadHallownest
         }
     }
 
+#if !CUPHEAD_STATIC
     [HarmonyPatch(typeof(HeroController), "CharmUpdate")]
+#endif
     internal static class NativeCharmHealthPatch
     {
-        private static void Prefix(HeroController __instance, out CupheadCharmSystem.HealthScope __state)
+        internal static void Prefix(HeroController __instance, out CupheadCharmSystem.HealthScope __state)
         {
             __state = ModEntry.Instance?.Charms?.SuspendHealthBonus(__instance.playerData) ?? default;
         }
 
-        private static void Finalizer(CupheadCharmSystem.HealthScope __state)
+        internal static void Finalizer(CupheadCharmSystem.HealthScope __state)
         {
             __state.Restore(recomputed: true);
         }
