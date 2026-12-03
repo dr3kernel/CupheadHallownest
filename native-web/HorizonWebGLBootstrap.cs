@@ -12,19 +12,31 @@ public static class HorizonWebGLBootstrap
         if (!registered)
         {
             registered = true;
-            UnityEngine.SceneManagement.SceneManager.sceneLoaded += (_, __) => EnsurePlayMakerUnity2D();
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
         }
     }
 
-    private static void EnsurePlayMakerUnity2D()
+    private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
-        if (GameObject.Find("PlayMaker Unity 2D") != null) return;
-        var prefab = Resources.Load<GameObject>("PlayMaker Unity 2D");
-        if (prefab != null)
+        EnsurePlayMakerUnity2D();
+        Debug.Log("HORIZON_SCENE_LOADED=" + scene.name + " mode=" + mode);
+    }
+
+    public static void EnsurePlayMakerUnity2D()
+    {
+        if (PlayMakerUnity2d.isAvailable()) return;
+
+        var name = PlayMakerUnity2d.PlayMakerUnity2dProxyName;
+        var prefab = Resources.Load<GameObject>(name);
+        if (prefab == null ||
+            prefab.GetComponent<PlayMakerUnity2d>() == null ||
+            prefab.GetComponent<PlayMakerFSM>() == null)
         {
-            var inst = Object.Instantiate(prefab);
-            inst.name = "PlayMaker Unity 2D";
-            Object.DontDestroyOnLoad(inst);
+            Debug.LogError("The PlayMaker Unity 2D resource lacks its event proxy.");
+            return;
         }
+        var instance = Object.Instantiate(prefab);
+        instance.name = name;
+        Object.DontDestroyOnLoad(instance);
     }
 }

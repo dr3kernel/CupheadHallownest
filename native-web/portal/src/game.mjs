@@ -13,6 +13,7 @@ function gameHeaders(path, response) {
   const plain = encoding ? path.slice(0, -(encoding.length + 1)) : path;
   if (encoding) headers.set("Content-Encoding", encoding === "br" ? "br" : "gzip");
   if (plain.endsWith(".wasm")) headers.set("Content-Type", "application/wasm");
+  else if (plain.endsWith(".webm")) headers.set("Content-Type", "video/webm");
   else if (plain.endsWith(".js")) headers.set("Content-Type", "text/javascript; charset=utf-8");
   else if (plain.endsWith(".data") || plain.endsWith(".unityweb"))
     headers.set("Content-Type", "application/octet-stream");

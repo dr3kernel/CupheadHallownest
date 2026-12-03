@@ -1,0 +1,37 @@
+import unittest
+
+from pass7 import patch_transition
+
+
+class Pass7PatchTests(unittest.TestCase):
+    GUID = "a" * 32
+
+    def test_change_is_scoped_to_the_transition_component(self):
+        entry = (
+            "--- !u!114 &11\nMonoBehaviour:\n"
+            f"  m_Script: {{fileID: 11500000, guid: {self.GUID}, type: 3}}\n"
+            "  targetScene: Old\n  entryPoint: left1\n"
+        )
+        other = entry.replace("&11", "&12")
+        output = patch_transition(entry + other, "11", self.GUID, ("Old", "left1"), ("New", "right1"))
+        self.assertEqual(output, entry.replace("Old", "New").replace("left1", "right1") + other)
+
+    def test_dynamic_door_can_retain_only_its_fsm_route(self):
+        entry = (
+            "--- !u!114 &77\nMonoBehaviour:\n"
+            f"  m_Script: {{fileID: 11500000, guid: {self.GUID}, type: 3}}\n"
+            "  targetScene: 0.\n  entryPoint: left1\n"
+        )
+        output = patch_transition(entry, "77", self.GUID, ("0.", "left1"), ("", ""))
+        self.assertTrue(output.endswith("  targetScene:\n  entryPoint:\n"))
+
+    def test_refuses_changed_component_type_or_values(self):
+        entry = (
+            "--- !u!114 &11\nMonoBehaviour:\n"
+            f"  m_Script: {{fileID: 11500000, guid: {self.GUID}, type: 3}}\n"
+            "  targetScene: Existing\n  entryPoint: left1\n"
+        )
+        with self.assertRaisesRegex(ValueError, "Missing TransitionPoint"):
+            patch_transition(entry, "11", "b" * 32, ("Existing", "left1"), ("New", "left1"))
+        with self.assertRaisesRegex(ValueError, "anchor changed"):
+            patch_transition(entry, "11", self.GUID, ("Old", "left1"), ("New", "left1"))

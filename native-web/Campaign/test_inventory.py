@@ -109,6 +109,13 @@ MonoBehaviour:
         self.assertEqual(report["assetGraph"]["Assets/Material.mat"]["dependencies"], ["Assets/Example.shader"])
         self.assertIn("Assets/Example.shader", report["assetGraph"])
 
+    def test_mixer_parameter_guid_is_not_a_reference(self):
+        self.put("Assets/Resources/Reference.asset",
+                 HEADER + f"m_ExposedParameters:\n- guid: {MATERIAL}\n  name: Volume\n")
+        report = self.report()
+        self.assertEqual(report["assetGraph"]["Assets/Resources/Reference.asset"]["dependencies"], [])
+        self.assertEqual(report["assetGraph"]["Assets/Resources/Reference.asset"]["unresolvedGuids"], [])
+
     def test_wrong_guid(self):
         self.put(SCENES[1] + ".meta", "guid: 11111111111111111111111111111111")
         self.assertIn("scene-guid-mismatch", self.errors())

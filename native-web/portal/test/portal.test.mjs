@@ -225,6 +225,14 @@ test("unity staging authenticates the manifest and reconstructs byte-identical c
   for (const [name, value] of Object.entries({
     "h.loader.js": "// loader", "h.framework.js": "// fw", "h.data": "test", "h.wasm.gz": wasm,
   })) await writeFile(join(source, "Build", name), value);
+  await mkdir(join(source, "StreamingAssets"));
+  await writeFile(join(source, "StreamingAssets", "intro.webm"), "video fixture");
+  const report = await stageUnity(source, null, null, 32, 20, true);
+  assert.equal(report.fitsPortalStaticAssets, true);
+  assert.equal(report.resources.find(({ path }) => path === "Build/h.wasm.gz").parts, Math.ceil(wasm.length / 20));
+  const overBudget = await stageUnity(source, null, null, 5, 1, true);
+  assert.equal(overBudget.fitsPortalStaticAssets, false);
+  assert.deepEqual(overBudget.oversized, ["Build/h.wasm.gz"]);
   await stageUnity(source, destination, scratch, 32, 20);
   await assert.rejects(stageUnity(source, destination, scratch), /destino já existe/);
   const manifest = await readFile(join(destination, "build.json"), "utf8");
@@ -242,6 +250,11 @@ test("unity staging authenticates the manifest and reconstructs byte-identical c
   assert.equal((await (await call("/api/player/session", { session: player })).json()).buildReady, true);
   assert.equal((await call("/play", { session: player })).status, 200);
   assert.equal((await call(parts[0], { session: player })).status, 404);
+  const videoUrl = "/game/StreamingAssets/intro.webm";
+  assets.set(videoUrl, "video fixture");
+  const videoResponse = await call(videoUrl, { session: player });
+  assert.equal(videoResponse.headers.get("Content-Type"), "video/webm");
+  assert.equal(await videoResponse.text(), "video fixture");
   const response = await call(codeUrl, { session: player });
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Content-Type"), "application/wasm");

@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 import re
 import sys
 
-GUID = re.compile(rb"guid: ([a-fA-F0-9]{32})\b")
+GUID = re.compile(rb"\{fileID: -?\d+,\s*guid: ([a-fA-F0-9]{32})\b")
 META_GUID = re.compile(rb"(?m)^guid: ([a-fA-F0-9]{32})\b")
 DOCUMENT = re.compile(rb"(\d+) &(-?\d+)(?: stripped)?\r?\n")
 NAME = re.compile(rb"(?m)^  m_Name: *([^\r\n]*)")

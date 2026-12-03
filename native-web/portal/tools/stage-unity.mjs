@@ -7,6 +7,7 @@ import { hash } from "../src/identity.mjs";
 import { MAX_PARTS, PART_BYTES, validGamePath } from "../src/game.mjs";
 
 const MAX_ASSET = 25 * 1024 * 1024;
+const GAME_FILE_BUDGET = 19980;
 const paths = {
   loaderUrl: /\.loader\.js$/i,
   dataUrl: /\.data(?:\.(?:br|gz|unityweb))?$/i,
@@ -25,13 +26,14 @@ async function optionalEntries(path) {
   }
 }
 
-export async function stageUnity(source, destination, scratch, maxAsset = MAX_ASSET, partBytes = PART_BYTES) {
-  scratch = resolve(scratch);
-  try {
-    await lstat(destination);
-    throw new Error(`O destino já existe: ${destination}. Arquive a cópia de staging antes de preparar outra build.`);
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
+export async function stageUnity(source, destination, scratch, maxAsset = MAX_ASSET, partBytes = PART_BYTES, inspectOnly = false) {
+  if (!inspectOnly) {
+    try {
+      await lstat(destination);
+      throw new Error(`O destino já existe: ${destination}. Arquive a cópia de staging antes de preparar outra build.`);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
   }
 
   const build = join(source, "Build");
@@ -59,40 +61,53 @@ export async function stageUnity(source, destination, scratch, maxAsset = MAX_AS
   }
   await addData(join(source, "StreamingAssets"), "StreamingAssets");
 
+  const resources = [];
+  for (const [input, relative] of files) {
+    const url = "/game/" + relative;
+    if (!validGamePath(url)) throw new Error("Nome de recurso incompatível: " + relative);
+    const state = await lstat(input);
+    if (!state.isFile() || state.isSymbolicLink() || !state.size) throw new Error("Arquivo vazio ou inválido: " + relative);
+    const parts = state.size <= maxAsset ? 1 : Math.ceil(state.size / partBytes);
+    resources.push({ input, relative, url, bytes: state.size, parts });
+  }
+  const fileCount = resources.reduce((total, item) => total + item.parts, 2);
+  const oversized = resources.filter(({ parts }) => parts > MAX_PARTS).map(({ relative }) => relative);
+  if (inspectOnly) {
+    return {
+      bytes: resources.reduce((total, item) => total + item.bytes, 0),
+      stagedFiles: fileCount,
+      oversized,
+      fitsPortalStaticAssets: oversized.length === 0 && fileCount <= GAME_FILE_BUDGET,
+      resources: resources.map(({ relative, bytes, parts }) => ({ path: relative, bytes, parts })),
+    };
+  }
+  if (oversized.length) throw new Error("Arquivo excede o limite do portal: " + oversized[0]);
+  if (fileCount > GAME_FILE_BUDGET) throw new Error("A build excede o limite de arquivos do plano gratuito.");
+  scratch = resolve(scratch);
   await mkdir(scratch, { recursive: true });
   const temporary = await mkdtemp(join(scratch, "unity-"));
   if (dirname(temporary) !== scratch) throw new Error("Diretório temporário fora do staging.");
   try {
     const media = {};
-    let fileCount = 2;
-    for (const [input, relative] of files) {
-      const url = "/game/" + relative;
-      if (!validGamePath(url)) throw new Error(`Nome de recurso incompatível: ${relative}`);
-      const state = await lstat(input);
-      if (!state.isFile() || state.isSymbolicLink() || !state.size) throw new Error(`Arquivo vazio ou inválido: ${relative}`);
-      if (state.size <= maxAsset) {
+    for (const { input, relative, url, bytes, parts: count } of resources) {
+      if (bytes <= maxAsset) {
         const output = join(temporary, relative);
         await mkdir(dirname(output), { recursive: true });
         await copyFile(input, output);
-        fileCount++;
         continue;
       }
-      const count = Math.ceil(state.size / partBytes);
-      if (count > MAX_PARTS) throw new Error(`Arquivo excede o limite do portal: ${relative}`);
       const parts = [];
       const key = await hash(url);
       const folder = join(temporary, "_chunks");
       await mkdir(folder, { recursive: true });
       for (let i = 0; i < count; i++) {
         const part = `${key}-${i}.bin`;
-        await pipeline(createReadStream(input, { start: i * partBytes, end: Math.min((i + 1) * partBytes, state.size) - 1 }),
+        await pipeline(createReadStream(input, { start: i * partBytes, end: Math.min((i + 1) * partBytes, bytes) - 1 }),
           createWriteStream(join(folder, part), { flags: "wx" }));
         parts.push("/game/_chunks/" + part);
       }
-      media[url] = { size: state.size, parts };
-      fileCount += count;
+      media[url] = { size: bytes, parts };
     }
-    if (fileCount > 19980) throw new Error("A build excede o limite de arquivos do plano gratuito.");
     await writeFile(join(temporary, "build.json"), JSON.stringify(manifest));
     await writeFile(join(temporary, "_media-map.json"), JSON.stringify(media));
     await rename(temporary, destination);
@@ -104,8 +119,13 @@ export async function stageUnity(source, destination, scratch, maxAsset = MAX_AS
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  if (args.length !== 1) {
-    console.error('Uso: npm run unity:stage -- "<diretório da build WebGL>"');
+  if (args.length === 2 && args[0] === "--inspect") {
+    stageUnity(resolve(args[1]), null, null, MAX_ASSET, PART_BYTES, true).then(
+      (report) => console.log(JSON.stringify(report, null, 2)),
+      (error) => { console.error(error.message); process.exitCode = 1; },
+    );
+  } else if (args.length !== 1) {
+    console.error('Uso: npm run unity:stage -- [--inspect] "<diretório da build WebGL>"');
     process.exitCode = 1;
   } else {
     const root = fileURLToPath(new URL("../", import.meta.url));

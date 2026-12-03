@@ -1,5 +1,26 @@
 # Horizon — campanha WebAssembly
 
+A integração atual parte de 3680dad e incorpora o Pass 7 em 9f42b91. Use o export já preparado pelo AGY. O comando abaixo copia o projeto para o diretório descartável local, mantém a mídia importada e aplica somente os ajustes da campanha. A opção de cache usa a mesma versão do editor e exclui locks, PlayerDataCache e resultados de build anteriores.
+
+~~~powershell
+python native-web/Campaign/pass7.py integration-01 --snapshot "<export-pass7>" --reuse-cache --unity "<unity-2020.2.2f1>"
+~~~
+
+A cópia contém 3.101 PNGs nos quatro grupos de sprites, 176 WAVs e 36 PNGs de HUD. A verificação de entrada exige esses grupos e os arquivos já integrados do runtime estático. Os shaders e a mídia permanecem na cópia local. O script preserva a lista de 501 cenas e seus índices, corrige por fileID seis destinos literais e a chegada de Crossroads_21 em Crossroads_22. A porta dinâmica de Dream_Backer_Shrine conserva o FSM Door Control como responsável pelo destino. Seus campos de fallback apontavam para um valor sem cena.
+
+Os seis GUIDs encontrados no levantamento anterior identificavam parâmetros expostos de quatro AudioMixers. A busca de dependências agora exige a forma serializada de PPtr com fileID e GUID. O runtime WebGL passa a usar o proxy PlayMaker persistente, sem depender só da presença de um GameObject com o nome esperado. Os vídeos originais já presentes no export são copiados localmente para o player e acessados por URL pelo VideoPlayer WebGL. O fluxo de cenas do host e as rotinas de salvamento continuam responsáveis pela progressão. [API de caminho para vídeo WebGL, Unity 2020.2](https://docs.unity3d.com/es/2020.2/ScriptReference/Application-streamingAssetsPath.html)
+
+Para inspecionar no Chromium um player local, use um novo diretório de evidência sob obj. O teste registra os eventos do console, recursos HTTP, heap Wasm e métricas do navegador em um perfil descartável. O argumento opcional de passos recebe uma lista JSON de cliques, teclas, esperas e capturas.
+
+~~~powershell
+node native-web/Campaign/chromium.mjs "<chrome.exe>" "<player>" native-web/obj/chromium-attempt-01
+node native-web/portal/tools/stage-unity.mjs --inspect "<player>"
+~~~
+
+O planejamento do portal mede os arquivos reais, a quantidade de partes por recurso e o total de arquivos resultantes. O Pass 7 tem 275.614.589 bytes nos arquivos servidos pelo portal e usa 20 arquivos após o staging. Workers Free permite 25 MiB por ativo e 20.000 arquivos por versão. O portal usa a divisão de arquivos já existente, com partes de 20 MiB e até 32 por recurso, e mantém a autenticação do download. A viabilidade final também depende do custo das chamadas ao Worker e da memória no cliente. [Limites do Cloudflare Workers](https://developers.cloudflare.com/workers/platform/limits/)
+
+## Baseline de auditoria
+
 A base da branch é o portal em 02e4f9e, que contém a integração estática c33579c. O commit 51722ad do AGY está em outra linha de desenvolvimento e serviu de referência para a inicialização com cinco cenas, o editor, o formato Wasm e a exclusão dos SDKs Windows. A campanha usa a ordem de EditorBuildSettings.asset do export, incluindo as cenas auxiliares entre o menu e o tutorial. Trocar a ordem alteraria os índices nativos.
 
 ## Inventário e testes
