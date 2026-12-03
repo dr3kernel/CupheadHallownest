@@ -27,6 +27,8 @@ O inventário preserva a ordem validada de 501 cenas. O total coincide com as en
 
 O teste de portão procura o nome de um GameObject no destino porque a entrada nativa aceita esse fallback. A presença do nome deixa pendente o teste de ativação, cena aditiva, duplicidade efetiva e posição do herói. dreamGate é calculado em execução. A ferramenta preserva ações declaradas de PlayMaker, inclusive ações condicionais e desabilitadas. Ela não executa os FSMs, resolve destinos montados em variáveis nem atribui a cada NPC um roteiro completo. O diagnóstico de GUIDs também pode incluir referências a pacotes ou importadores ausentes do recorte local. Use o relatório do AssetDatabase para confrontar a visão do importador.
 
+Uma busca independente nos 501 arquivos de cena encontrou 923 campos targetScene preenchidos e sete valores fora da lista de build. Os sete pertencem a componentes TransitionPoint habilitados. Entre eles, Deepnest_east_07 diverge da capitalização registrada e Crossroads_01 traz bot1 no destino e Town no portão. A auditoria aponta o valor serializado, que ainda pode ser substituído por uma ação em execução.
+
 ## Compilação local
 
 Use o editor Unity 2020.2.2f1 existente com seu módulo WebGL. Forneça uma pasta local com a mídia importável de Cuphead descrita em [Integração estática](../STATIC-INTEGRATION.md). Ela deve conter atlas_player, atlas_weaponcharms_dlc, atlas_playerfx, audio e hud. Cada atlas pode ser um SpriteAtlas ou uma árvore de sprites com seus metadados de importação.
@@ -38,6 +40,8 @@ python native-web/Campaign/prepare.py "<export-local>" "<midia-cuphead>" campaig
 O script escreve sob native-web/obj/campaign-runs/campaign-01. Ele valida o inventário, copia Assets, Packages e ProjectSettings, adiciona a integração estática e executa apenas a cópia descartável. A opção --prepare-only termina depois da preparação sem abrir o editor. Use um nome novo para cada tentativa. O lançador verifica processos Unity antes de preparar e imediatamente antes de abrir o editor. Um bloqueio de arquivo impede lançamentos concorrentes pelo script neste workspace Windows. Mantenha as aberturas manuais do editor fora da janela do build.
 
 O método Unity confere a lista importada e escreve unity-dependencies.jsonl, com dependências transitivas por cena via AssetDatabase.GetDependencies. O relatório detalhado registra os bytes de cada entrada empacotada em unity-packed-assets.jsonl e o resultado em build-status.json. O critério do script é resultado Succeeded, zero erros e index.html presente. O build de diagnóstico começa com 512 MiB no heap, stripping gerenciado Low, engine stripping desligado e compressão desabilitada para facilitar a comparação local com o AGY. A pasta Player é uma saída local. Mantenha o projeto de trabalho, os relatórios gerados e o player sob obj, fora do Git e do portal.
+
+O preflight bloqueia problemas de lista, GUID, destino e portão. A opção --diagnostic permite compilar para investigar destinos ou portões já sinalizados no inventário. Uma cena ausente, desabilitada ou fora da ordem validada continua impedindo a compilação.
 
 Para rodar um player gerado em PC, inicie um servidor local por HTTP em uma origem de teste e abra o endereço fornecido pelo servidor. Use um perfil descartável. Se precisar reproduzir o ambiente móvel, use um servidor de teste restrito aos aparelhos autorizados. Registre versão do navegador, dispositivo e commit do build.
 

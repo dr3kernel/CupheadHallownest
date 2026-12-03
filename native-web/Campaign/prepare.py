@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 WORK = HERE.parent / "obj/campaign-runs"
 MEDIA_KEYS = ("atlas_player", "atlas_weaponcharms_dlc", "atlas_playerfx", "audio", "hud")
 UNITY_VERSION = "2020.2.2f1"
+TRANSITION_FINDINGS = {"transition-target-not-enabled", "landing-gate-not-declared"}
 
 
 def reject_links(directory, entries):
@@ -23,7 +24,7 @@ def reject_links(directory, entries):
     return []
 
 
-def prepare(source, media, work):
+def prepare(source, media, work, diagnostic=False):
     if any(root == work or root in work.parents or work in root.parents for root in (source, media)):
         raise ValueError("The run, source and media must be in separate directory trees.")
     expected_version = f"m_EditorVersion: {UNITY_VERSION}"
@@ -39,8 +40,11 @@ def prepare(source, media, work):
 
     work.mkdir(parents=True)
     report = inventory(source, EXPECTED_SCENES, ORDER_BASELINE.read_text(encoding="ascii").strip(), progress=True)
-    if write_reports(report, work):
+    findings = write_reports(report, work)
+    if any(not diagnostic or item["code"] not in TRANSITION_FINDINGS for item in findings):
         raise ValueError(f"Campaign preflight failed. See {work / 'inventory.json'}.")
+    if findings:
+        print("Diagnostic build with unresolved transitions. See inventory.json.", file=sys.stderr)
 
     project = work / "Project"
     for folder in ("Assets", "Packages", "ProjectSettings"):
@@ -105,6 +109,8 @@ def main():
     parser.add_argument("run")
     parser.add_argument("--unity", type=Path)
     parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--diagnostic", action="store_true",
+                        help="Build for investigation even with unresolved transition targets or gates.")
     args = parser.parse_args()
     if not args.run or not all(c in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in args.run):
         parser.error("Use a new run name with lowercase ASCII letters, digits or hyphens.")
@@ -119,7 +125,7 @@ def main():
                 raise ValueError("Unity or the existing WebGL module is missing.")
             assert_unity_idle()
         work = WORK / args.run
-        prepare(args.source.resolve(strict=True), args.media.resolve(strict=True), work)
+        prepare(args.source.resolve(strict=True), args.media.resolve(strict=True), work, args.diagnostic)
         if editor:
             build(editor, work)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:

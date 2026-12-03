@@ -54,3 +54,19 @@ class PreparationTests(unittest.TestCase):
              self.assertRaisesRegex(ValueError, "Campaign preflight failed"):
             prepare.prepare(self.source, self.media, self.work)
         self.assertFalse((self.work / "Project").exists())
+        with patch.object(prepare, "inventory"), \
+             patch.object(prepare, "write_reports", return_value=[{"code": "missing-scene"}]), \
+             self.assertRaisesRegex(ValueError, "Campaign preflight failed"):
+            prepare.prepare(self.source, self.media, self.work.with_name("Diagnostic"), diagnostic=True)
+
+    def test_diagnostic_copy_preserves_transition_findings(self):
+        for key in prepare.MEDIA_KEYS:
+            (self.media / key).mkdir()
+        report = {"buildSettingsSha256": sha256(self.settings).hexdigest()}
+        findings = [{"code": "transition-target-not-enabled"}]
+        with patch.object(prepare, "inventory", return_value=report), \
+             patch.object(prepare, "write_reports", return_value=findings) as write_reports, \
+             patch.object(prepare.subprocess, "run"):
+            prepare.prepare(self.source, self.media, self.work, diagnostic=True)
+        write_reports.assert_called_once_with(report, self.work)
+        self.assertTrue((self.work / "Project/Assets/Editor/HorizonCampaignBuild.cs").is_file())
