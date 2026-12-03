@@ -99,6 +99,16 @@ MonoBehaviour:
         (self.project / SCENES[1]).unlink()
         self.assertIn("missing-scene", self.errors())
 
+    def test_importer_metadata_adds_transitive_dependency(self):
+        shader_guid = "12345678901234567890123456789004"
+        self.put("Assets/Example.shader", "fixture")
+        self.put("Assets/Example.shader.meta", f"guid: {shader_guid}")
+        self.put("Assets/Material.mat.meta",
+                 f"guid: {MATERIAL}\nexternal: {{fileID: 1, guid: {shader_guid}, type: 3}}")
+        report = self.report()
+        self.assertEqual(report["assetGraph"]["Assets/Material.mat"]["dependencies"], ["Assets/Example.shader"])
+        self.assertIn("Assets/Example.shader", report["assetGraph"])
+
     def test_wrong_guid(self):
         self.put(SCENES[1] + ".meta", "guid: 11111111111111111111111111111111")
         self.assertIn("scene-guid-mismatch", self.errors())

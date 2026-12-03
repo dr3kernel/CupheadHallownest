@@ -1,14 +1,16 @@
 """Inventory a local Unity text export without opening Unity."""
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
-from itertools import chain
 import json
+from os import scandir
 from pathlib import Path, PurePosixPath
 import re
 import sys
 
 GUID = re.compile(rb"guid: ([a-fA-F0-9]{32})\b")
+META_GUID = re.compile(rb"(?m)^guid: ([a-fA-F0-9]{32})\b")
 DOCUMENT = re.compile(rb"(\d+) &(-?\d+)(?: stripped)?\r?\n")
 NAME = re.compile(rb"(?m)^  m_Name: *([^\r\n]*)")
 OWNER = re.compile(rb"(?m)^  m_GameObject: \{fileID: (-?\d+)")
@@ -43,13 +45,28 @@ def scalar(value):
     return text
 
 
-def meta_guid(path):
-    if path.is_file():
-        with path.open("rb") as source:
-            match = GUID.search(source.read(512))
-        if match:
-            return match[1].lower().decode()
-    return None
+def index_meta(meta):
+    data = meta.read_bytes()
+    own = META_GUID.search(data)
+    if not own:
+        return None
+    guid = own[1].lower().decode()
+    dependencies = {value.lower().decode() for value in GUID.findall(data)} - {guid}
+    return meta.with_suffix(""), guid, dependencies
+
+
+def asset_files(project):
+    sizes = {}
+    pending = [project / "Assets"]
+    while pending:
+        with scandir(pending.pop()) as entries:
+            for entry in entries:
+                path = Path(entry.path)
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(path)
+                elif entry.is_file(follow_symlinks=False):
+                    sizes[path.relative_to(project).as_posix()] = entry.stat(follow_symlinks=False).st_size
+    return sizes
 
 
 def read_settings(data):
@@ -113,12 +130,12 @@ def read_yaml(data, script_names):
 
 
 def inventory(project, expected_count, expected_order=None, progress=False):
-    asset_dir = project / "Assets"
     settings = project / "ProjectSettings/EditorBuildSettings.asset"
     settings_data = settings.read_bytes()
     entries = read_settings(settings_data)
     errors, review = [], []
-    paths = sorted(p.relative_to(project).as_posix() for p in asset_dir.rglob("*.unity"))
+    sizes = asset_files(project)
+    paths = sorted(path for path in sizes if path.endswith(".unity"))
     registered = {path for path, _, _ in entries}
     enabled = [path for path, include, _ in entries if include]
     order_hash = sha256(("\n".join(enabled) + "\n").encode()).hexdigest()
@@ -138,20 +155,22 @@ def inventory(project, expected_count, expected_order=None, progress=False):
         if not enabled or PurePosixPath(enabled[0]).stem != "Pre_Menu_Intro":
             errors.append({"code": "incorrect-first-scene"})
 
-    guid_paths, script_names = {}, {}
-    for meta in sorted(asset_dir.rglob("*.meta")):
-        asset = meta.with_suffix("")
-        if not asset.is_file():
-            continue
-        guid = meta_guid(meta)
-        if guid is None:
-            continue
-        relative = asset.relative_to(project).as_posix()
-        previous = guid_paths.setdefault(guid, relative)
-        if previous != relative:
-            errors.append({"code": "duplicate-asset-guid", "guid": guid, "paths": [previous, relative]})
-        if asset.suffix == ".cs" or asset.name == "PlayMaker.dll":
-            script_names[guid.encode()] = asset.stem
+    guid_paths, script_names, importer_references = {}, {}, {}
+    # Keep result order deterministic while overlapping independent metadata reads.
+    metas = [project / path for path in sorted(sizes) if path.endswith(".meta") and path[:-5] in sizes]
+    with ThreadPoolExecutor(max_workers=16) as readers:
+        for entry in readers.map(index_meta, metas):
+            if entry is None:
+                continue
+            asset, guid, dependencies = entry
+            relative = asset.relative_to(project).as_posix()
+            previous = guid_paths.setdefault(guid, relative)
+            if previous != relative:
+                errors.append({"code": "duplicate-asset-guid", "guid": guid, "paths": [previous, relative]})
+            if asset.suffix == ".cs" or asset.name == "PlayMaker.dll":
+                script_names[guid.encode()] = asset.stem
+            if dependencies:
+                importer_references[relative] = dependencies
     for path, _, guid in entries:
         if guid_paths.get(guid) != path:
             errors.append({"code": "scene-guid-mismatch", "path": path, "guid": guid})
@@ -181,14 +200,10 @@ def inventory(project, expected_count, expected_order=None, progress=False):
             if suffix == ".unity" and not content:
                 errors.append({"code": "scene-not-unity-text", "path": path})
             ids = {value.lower().decode() for value in GUID.findall(content)}
-            meta = file.with_suffix(file.suffix + ".meta")
-            if meta.is_file():
-                own_guid = meta_guid(meta)
-                ids.update(value.lower().decode() for value in GUID.findall(meta.read_bytes())
-                           if value.lower().decode() != own_guid)
+            ids.update(importer_references.get(path, ()))
             resolved = sorted({guid_paths[guid] for guid in ids if guid in guid_paths} - {path})
             unknown = sorted(guid for guid in ids if guid not in guid_paths and not guid.startswith("0000000000000000"))
-            assets[path] = {"bytes": file.stat().st_size, "dependencies": resolved, "unresolvedGuids": unknown}
+            assets[path] = {"bytes": sizes[path], "dependencies": resolved, "unresolvedGuids": unknown}
             pending.update(dependency for dependency in resolved if dependency not in assets)
             if content and suffix in {".unity", ".asset", ".prefab"}:
                 detail = read_yaml(content, script_names)
@@ -215,13 +230,12 @@ def inventory(project, expected_count, expected_order=None, progress=False):
                                          "gate": fields.get("entryPoint", "") if kind == "TransitionPoint" else ""})
 
     sources, native_imports = [], []
-    for path in sorted(chain((asset_dir / "Scripts").rglob("*.cs"), (asset_dir / "Plugins").rglob("*.cs"))):
-        relative = path.relative_to(project).as_posix()
-        source = path.read_text(encoding="utf-8-sig", errors="replace")
-        for target in sorted(set(STATIC_LOAD.findall(source))):
-            sources.append({"from": relative, "to": target})
-        for library in sorted(set(NATIVE.findall(source))):
-            native_imports.append({"path": relative, "library": library})
+    scripts = sorted(path for path in sizes if path.endswith(".cs") and path.startswith(("Assets/Scripts/", "Assets/Plugins/")))
+    with ThreadPoolExecutor(max_workers=16) as readers:
+        texts = readers.map(lambda path: (project / path).read_text(encoding="utf-8-sig", errors="replace"), scripts)
+        for path, source in zip(scripts, texts):
+            sources.extend({"from": path, "to": target} for target in sorted(set(STATIC_LOAD.findall(source))))
+            native_imports.extend({"path": path, "library": library} for library in sorted(set(NATIVE.findall(source))))
 
     for edge in static_edges:
         if edge["from"] in registered and edge["from"] not in enabled:
