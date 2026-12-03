@@ -38,6 +38,11 @@ public static class HorizonTutorial01Build
         if (Directory.Exists(outDir)) Directory.Delete(outDir, true);
         Directory.CreateDirectory(outDir);
 
+        string defines = PlayerSettings.GetScriptingDefineSymbolsForGroup(BuildTargetGroup.WebGL);
+        if (string.IsNullOrEmpty(defines)) defines = "CUPHEAD_STATIC";
+        else if (!defines.Contains("CUPHEAD_STATIC")) defines += ";CUPHEAD_STATIC";
+        PlayerSettings.SetScriptingDefineSymbolsForGroup(BuildTargetGroup.WebGL, defines);
+
         PlayerSettings.WebGL.template = "APPLICATION:Default";
         PlayerSettings.WebGL.linkerTarget = WebGLLinkerTarget.Wasm;
         PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Disabled;
