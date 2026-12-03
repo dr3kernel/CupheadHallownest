@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { mkdir, readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createBrotliDecompress, createGunzip } from "node:zlib";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { hash, newToken, playerName } from "../src/identity.mjs";
+import { stageUnity } from "./stage-unity.mjs";
+
+async function digest(stream) {
+  const result = createHash("sha256");
+  for await (const chunk of stream) result.update(chunk);
+  return result.digest("hex");
+}
+
+const [source, output] = process.argv.slice(2);
+if (!source || !output) throw new Error("Usage: node tools/verify-unity-local.mjs <player> <new-output>");
+const root = fileURLToPath(new URL("../", import.meta.url));
+const work = resolve(output);
+await mkdir(work);
+const directory = join(work, "public");
+await mkdir(directory);
+const config = JSON.parse(await readFile(join(root, "wrangler.jsonc"), "utf8"));
+const staged = await stageUnity(resolve(source), join(directory, "game"), join(work, "staging"));
+const admin = newToken();
+const runtime = new Miniflare(convertV4MiniflareOptions({
+  name: config.name,
+  modules: [config.main, "src/db.mjs", "src/game.mjs", "src/identity.mjs"]
+    .map((path) => ({ type: "ESModule", path: join(root, path) })),
+  modulesRoot: root,
+  compatibilityDate: config.compatibility_date,
+  assets: {
+    directory, binding: config.assets.binding, run_worker_first: config.assets.run_worker_first,
+    assetConfig: { html_handling: config.assets.html_handling },
+    routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: config.assets.run_worker_first },
+  },
+  d1Databases: { DB: "local-campaign-check" },
+  ratelimits: Object.fromEntries(config.ratelimits.map(({ name, ...binding }) => [name, binding])),
+  bindings: { ADMIN_TOKEN: admin },
+}));
+
+try {
+  const database = await runtime.getD1Database("DB", config.name);
+  const sql = await readFile(join(root, "migrations/0001_portal.sql"), "utf8");
+  await database.batch(sql.split(";").filter((statement) => statement.trim()).map((statement) => database.prepare(statement)));
+  const invite = newToken();
+  const name = playerName("Validação Local");
+  await database.prepare("INSERT INTO invites (id, name, name_key, token_hash, expires_at) VALUES (?, ?, ?, ?, unixepoch() + 3600)")
+    .bind(randomUUID(), name.display, name.key, await hash(invite)).run();
+  const origin = "https://horizon.test";
+  async function call(path, options) {
+    return runtime.dispatchFetch(origin + path, { redirect: "manual", ...options });
+  }
+  async function login(route, data) {
+    const response = await call(route, {
+      method: "POST",
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    assert.equal(response.status, 200);
+    return response.headers.get("Set-Cookie").split(";")[0];
+  }
+
+  assert.equal((await call("/game/build.json")).status, 401);
+  const player = await login("/api/player/login", { name: name.display, invite });
+  const operator = await login("/api/admin/login", { token: admin });
+  const headers = { Cookie: player, Origin: origin };
+  assert.equal((await call("/api/player/heartbeat", { method: "POST", headers })).status, 204);
+  const status = await (await call("/api/admin/players", { headers: { Cookie: operator } })).json();
+  assert.equal(status.players[0].name, name.display);
+  assert.equal(status.players[0].online, true);
+
+  const manifestResponse = await call("/game/build.json", { headers });
+  assert.equal(manifestResponse.status, 200);
+  const manifest = await manifestResponse.json();
+  for (const key of ["loaderUrl", "dataUrl", "frameworkUrl", "codeUrl"]) {
+    const request = await call(manifest[key], { headers });
+    assert.equal(request.status, 200, key);
+    const relative = manifest[key].slice("/game/".length);
+    const file = createReadStream(join(source, relative));
+    // Some workerd bridges return an already decoded body.
+    const header = request.headers.get("Content-Encoding");
+    let expected = file;
+    if (!header && relative.endsWith(".br")) expected = file.pipe(createBrotliDecompress());
+    if (!header && relative.endsWith(".gz")) expected = file.pipe(createGunzip());
+    assert.equal(await digest(request.body), await digest(expected), key);
+    console.log("PASS authenticated " + key + " matches its local build");
+  }
+  console.log(JSON.stringify({ invite: true, admin: true, presence: true, staged }));
+} finally {
+  await runtime.dispose();
+}

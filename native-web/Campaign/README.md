@@ -6,7 +6,7 @@ A integração atual parte de 3680dad e incorpora o Pass 7 em 9f42b91. Use o exp
 python native-web/Campaign/pass7.py integration-01 --snapshot "<export-pass7>" --reuse-cache --unity "<unity-2020.2.2f1>"
 ~~~
 
-A cópia contém 3.101 PNGs nos quatro grupos de sprites, 176 WAVs e 36 PNGs de HUD. A verificação de entrada exige esses grupos e os arquivos já integrados do runtime estático. Os shaders e a mídia permanecem na cópia local. O script preserva a lista de 501 cenas e seus índices, corrige por fileID seis destinos literais e a chegada de Crossroads_21 em Crossroads_22. A porta dinâmica de Dream_Backer_Shrine conserva o FSM Door Control como responsável pelo destino. Seus campos de fallback apontavam para um valor sem cena.
+A cópia contém 3.101 PNGs nos quatro grupos de sprites, 176 WAVs e 36 PNGs de HUD. A verificação de entrada exige esses grupos e os arquivos já integrados do runtime estático. Os 111 shaders conferidos são idênticos byte a byte aos do export do Pass 7. O script preserva a lista de 501 cenas e seus índices, corrige por fileID seis destinos literais e a chegada de Crossroads_21 em Crossroads_22. A porta dinâmica de Dream_Backer_Shrine conserva o FSM Door Control como responsável pelo destino. Seus campos de fallback apontavam para um valor sem cena.
 
 Os seis GUIDs encontrados no levantamento anterior identificavam parâmetros expostos de quatro AudioMixers. A busca de dependências agora exige a forma serializada de PPtr com fileID e GUID. O runtime WebGL passa a usar o proxy PlayMaker persistente, sem depender só da presença de um GameObject com o nome esperado. Os vídeos originais já presentes no export são copiados localmente para o player e acessados por URL pelo VideoPlayer WebGL. O fluxo de cenas do host e as rotinas de salvamento continuam responsáveis pela progressão. [API de caminho para vídeo WebGL, Unity 2020.2](https://docs.unity3d.com/es/2020.2/ScriptReference/Application-streamingAssetsPath.html)
 
@@ -15,9 +15,18 @@ Para inspecionar no Chromium um player local, use um novo diretório de evidênc
 ~~~powershell
 node native-web/Campaign/chromium.mjs "<chrome.exe>" "<player>" native-web/obj/chromium-attempt-01
 node native-web/portal/tools/stage-unity.mjs --inspect "<player>"
+node native-web/portal/tools/verify-unity-local.mjs "<player>" native-web/obj/portal-attempt-01
 ~~~
 
 O planejamento do portal mede os arquivos reais, a quantidade de partes por recurso e o total de arquivos resultantes. O Pass 7 tem 275.614.589 bytes nos arquivos servidos pelo portal e usa 20 arquivos após o staging. Workers Free permite 25 MiB por ativo e 20.000 arquivos por versão. O portal usa a divisão de arquivos já existente, com partes de 20 MiB e até 32 por recurso, e mantém a autenticação do download. A viabilidade final também depende do custo das chamadas ao Worker e da memória no cliente. [Limites do Cloudflare Workers](https://developers.cloudflare.com/workers/platform/limits/)
+
+O verificador local provisiona um convite e credenciais descartáveis no Miniflare. Testa autenticação de jogador e administrador, presença e os quatro recursos reais do player. Ele compara os hashes dos bytes que o Worker devolve com os da build local. O Pass 7 passou nessa verificação e iniciou em Chromium com 512 MiB de heap Wasm.
+
+Uma tentativa nova reutiliza a cópia existente e escreve Player, logs e relatórios num diretório próprio. A correção de tk2dSprite limita o descarte imediato no editor às malhas não persistentes. O player conserva a limpeza normal em execução.
+
+~~~powershell
+python native-web/Campaign/pass7.py integration-01 --build-only --attempt clean-02 --unity "<unity-2020.2.2f1>"
+~~~
 
 ## Baseline de auditoria
 
@@ -104,4 +113,4 @@ O manual WebGL dessa versão exclui dispositivos móveis do suporte oficial. And
 | Campanha, sonhos, Coliseu e Godhome | Mudanças de fase, cena aditiva, entrada e retorno de sonho, restauração de HP no Pantheon, variantes de chefes, retorno às rotas normais e finais. |
 | Personagem e combate | Oito direções usando somente teclado/direcional/analógico, nove armas e EX, três Supers, HUD, parry e hit-stop mesmo ao mudar de sala. Use a matriz de fidelidade do repositório. |
 
-A instalação consultada só forneceu mídia parcial de Cuphead no local esperado. A verificação de entrada parou na ausência de atlas_player importável. A campanha completa permanece sem build IL2CPP e sem execução real no navegador.
+Na auditoria de 3680dad, a mídia de Cuphead consultada era parcial. A integração atual usa os recursos já importados no Pass 7.

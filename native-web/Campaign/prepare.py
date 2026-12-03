@@ -2,6 +2,7 @@
 import argparse
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -74,7 +75,7 @@ def assert_unity_idle():
         raise ValueError("Unity is already running or its state could not be checked.")
 
 
-def build(editor, work):
+def build(editor, work, attempt=None):
     import msvcrt
 
     # The same ignored root is shared by all run names in this workspace.
@@ -85,21 +86,33 @@ def build(editor, work):
         except OSError as error:
             raise ValueError("Another campaign runner holds the Unity launch lock.") from error
         assert_unity_idle()
-        log = work / "unity.log"
+        output = work
+        environment = dict(os.environ)
+        environment.pop("HORIZON_CAMPAIGN_ATTEMPT", None)
+        if attempt:
+            output = work / "Attempts" / attempt
+            if output.resolve() != output:
+                raise ValueError("The attempt directory may not be redirected.")
+            output.mkdir(parents=True)
+            environment["HORIZON_CAMPAIGN_ATTEMPT"] = attempt
+        elif (output / "unity.log").exists():
+            raise ValueError("The run already has a Unity log. Use a fresh attempt identifier.")
+        log = output / "unity.log"
         result = subprocess.run(
             [str(editor), "-batchmode", "-nographics", "-quit", "-buildTarget", "WebGL",
              "-projectPath", str(work / "Project"), "-executeMethod", "HorizonCampaignBuild.Build",
              "-logFile", str(log)],
+            env=environment,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
-        status_path = work / "build-status.json"
+        status_path = output / "build-status.json"
         if result.returncode or not status_path.is_file():
             raise ValueError(f"Unity failed or did not finish the campaign build. See {log}")
         status = json.loads(status_path.read_text(encoding="utf-8-sig"))
         if (status.get("result") != "Succeeded" or status.get("errors") != 0
-                or status.get("scenes") != EXPECTED_SCENES or not (work / "Player/index.html").is_file()):
+                or status.get("scenes") != EXPECTED_SCENES or not (output / "Player/index.html").is_file()):
             raise ValueError(f"Unity did not produce a clean campaign player. See {status_path} and {log}")
-        print(f"Local WebGL player at {work / 'Player'}")
+        print(f"Local WebGL player at {output / 'Player'}")
 
 
 def main():

@@ -111,7 +111,8 @@ async function run(chrome, player, output, steps, seconds) {
   await once(server, "listening");
   const url = "http://127.0.0.1:" + server.address().port;
   const browser = spawn(chrome, ["--headless", "--remote-debugging-port=0", "--user-data-dir=" + profile,
-    "--no-first-run", "--no-default-browser-check", "--window-size=1280,800", "about:blank"], { windowsHide: true });
+    "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
+    "--window-size=1280,800", "about:blank"], { windowsHide: true });
   const events = [];
   let cdp;
   try {
@@ -134,9 +135,12 @@ async function run(chrome, player, output, steps, seconds) {
         await wait(step.hold ?? 25);
         await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
       } else if (step.click) {
-        for (const type of ["mousePressed", "mouseReleased"]) {
-          await cdp.send("Input.dispatchMouseEvent", { type, x: step.click[0], y: step.click[1], button: "left", clickCount: 1 });
-        }
+        const [x, y] = step.click;
+        await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+        const pointer = { x, y, button: "left", clickCount: 1 };
+        await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...pointer });
+        await wait(step.hold ?? 80);
+        await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...pointer });
       }
       await wait(step.wait ?? 0);
       if (Number.isSafeInteger(step.capture)) await capture(cdp, join(output, String(step.capture) + ".png"));

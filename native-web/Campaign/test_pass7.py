@@ -1,10 +1,18 @@
 import unittest
 
-from pass7 import patch_transition
+from pass7 import patch_edit_mesh_cleanup, patch_transition
 
 
 class Pass7PatchTests(unittest.TestCase):
     GUID = "a" * 32
+
+    def test_edit_mesh_cleanup_preserves_runtime_destroy_and_is_idempotent(self):
+        original = ("\t\t\tObject.Destroy(mesh);\n\t\t\tObject.Destroy(meshColliderMesh);\n"
+                    "\tpublic override void Build()\n")
+        updated = patch_edit_mesh_cleanup(original)
+        self.assertIn("Object.Destroy(value);", updated)
+        self.assertIn("!UnityEditor.EditorUtility.IsPersistent(value)", updated)
+        self.assertEqual(updated, patch_edit_mesh_cleanup(updated))
 
     def test_change_is_scoped_to_the_transition_component(self):
         entry = (

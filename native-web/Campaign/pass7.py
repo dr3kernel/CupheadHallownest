@@ -51,6 +51,23 @@ def patch_transition(text, component_id, guid, before, after):
     return text[:match.start()] + replacement + text[match.end():]
 
 
+def patch_edit_mesh_cleanup(text):
+    if "\tprivate static void DestroyOwnedMesh(Mesh value)\n" in text:
+        return text
+    for name in ("mesh", "meshColliderMesh"):
+        text = exactly_once(text, f"\t\t\tObject.Destroy({name});\n", f"\t\t\tDestroyOwnedMesh({name});\n")
+    helper = (
+        "\tprivate static void DestroyOwnedMesh(Mesh value)\n\t{\n"
+        "#if UNITY_EDITOR\n"
+        "\t\tif (!Application.isPlaying)\n\t\t{\n"
+        "\t\t\tif (!UnityEditor.EditorUtility.IsPersistent(value)) Object.DestroyImmediate(value);\n"
+        "\t\t\treturn;\n\t\t}\n"
+        "#endif\n"
+        "\t\tObject.Destroy(value);\n\t}\n\n"
+    )
+    return exactly_once(text, "\tpublic override void Build()\n", helper + "\tpublic override void Build()\n")
+
+
 def copy_snapshot(source, run, reuse_cache):
     if source in run.parents or run in source.parents or source == run:
         raise ValueError("Source and run must be in separate directory trees.")
@@ -124,6 +141,7 @@ def configure(run):
             raise ValueError("Pre_Menu_Intro ConfigManager component did not match Pass 7.")
         return exactly_once(pattern.sub("", text, count=1), "  - component: {fileID: 364}\n", "")
     stage(SCENES + "Pre_Menu_Intro.unity", fix_config_component)
+    stage(SCRIPTS + "tk2dSprite.cs", patch_edit_mesh_cleanup)
 
     stage(SCRIPTS + "PlayMakerUnity2DProxy.cs", lambda text: exactly_once(text,
         "\tpublic void Start()\n\t{\n",
@@ -169,9 +187,12 @@ def main():
     parser.add_argument("--reuse-cache", action="store_true")
     parser.add_argument("--unity", type=Path)
     parser.add_argument("--build-only", action="store_true")
+    parser.add_argument("--attempt", help="Keep the new player and log in a separate named attempt.")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z0-9-]+", args.run):
         parser.error("Invalid campaign run name.")
+    if args.attempt and (not args.build_only or not re.fullmatch(r"[a-z0-9-]+", args.attempt)):
+        parser.error("--attempt requires --build-only and a lowercase identifier.")
     if args.build_only and args.unity is None:
         parser.error("--build-only requires --unity.")
     if args.reuse_cache and args.snapshot is None or args.build_only and args.snapshot:
@@ -181,6 +202,18 @@ def main():
         if args.build_only:
             if not (run / "pass7-patches.json").is_file():
                 raise ValueError("Run was not prepared with the Pass 7 overlay.")
+            if args.attempt:
+                assert_unity_idle()
+                project = run / "Project"
+                targets = (project / (SCRIPTS + "tk2dSprite.cs"), project / "Assets/Editor/HorizonCampaignBuild.cs")
+                if any(target.resolve() != target for target in targets):
+                    raise ValueError("Retry patch paths may not be redirected.")
+                mesh, method = targets
+                mesh_text = mesh.read_text(encoding="utf-8-sig")
+                fixed_mesh = patch_edit_mesh_cleanup(mesh_text)
+                if fixed_mesh != mesh_text:
+                    mesh.write_text(fixed_mesh, encoding="utf-8")
+                shutil.copyfile(HERE / method.name, method)
         else:
             assert_unity_idle()
             if args.snapshot:
@@ -190,7 +223,7 @@ def main():
             editor = args.unity.resolve(strict=True) / "Editor/Unity.exe"
             if not editor.is_file() or not (editor.parent / "Data/PlaybackEngines/WebGLSupport").is_dir():
                 raise ValueError("Unity WebGL module not found.")
-            build(editor, run)
+            build(editor, run, args.attempt)
     except (OSError, ValueError) as error:
         sys.exit(str(error))
 
