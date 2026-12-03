@@ -33,7 +33,8 @@ public static class HorizonTutorial01Build
             }
         }
 
-        string outDir = @"D:\HorizonNative\build-tutorial01-webgl";
+        string outDir = Environment.GetEnvironmentVariable("HORIZON_WEBGL_OUT");
+        if (string.IsNullOrEmpty(outDir)) outDir = @"D:\HorizonNative\build-tutorial01-pass5";
         if (Directory.Exists(outDir)) Directory.Delete(outDir, true);
         Directory.CreateDirectory(outDir);
 
