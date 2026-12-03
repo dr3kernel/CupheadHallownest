@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111120">
+  <title>Horizon</title>
+  <link rel="stylesheet" href="/portal.css">
+  <script type="module" src="/portal.js"></script>
+</head>
+<body>
+  <header class="site-bar"><a class="brand" href="/">Horizon</a><a href="/admin/login">Administração</a></header>
+  <main class="landing">
+    <section class="intro" aria-labelledby="title">
+      <div class="horizon-art" aria-hidden="true"><div class="sun"></div><div class="ground"></div></div>
+      <div class="intro-copy">
+        <h1 id="title">Horizon</h1>
+        <p>Entre com seu convite para acessar o jogo no navegador.</p>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="access-title">
+      <h2 id="access-title">Acesso ao jogo</h2>
+      <form id="player-form">
+        <label for="name">Nome do convite</label>
+        <input id="name" name="name" autocomplete="username" maxlength="60" required>
+        <label for="invite">Código de convite</label>
+        <input id="invite" name="invite" type="password" autocomplete="current-password" spellcheck="false" maxlength="80" required>
+        <button class="primary" type="submit">Entrar</button>
+      </form>
+      <div id="player" hidden>
+        <p id="greeting"></p>
+        <button class="primary" id="play" type="button" disabled>Jogar</button>
+        <button class="quiet" id="logout" type="button">Sair</button>
+      </div>
+      <p class="status" id="status" role="status"></p>
+      <noscript><p>Ative JavaScript para entrar.</p></noscript>
+    </section>
+  </main>
+</body>
+</html>

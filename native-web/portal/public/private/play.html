@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jogar | Horizon</title>
+  <link rel="stylesheet" href="/portal.css">
+  <script type="module" src="/play.js"></script>
+</head>
+<body>
+  <header class="site-bar"><a class="brand" href="/">Horizon</a><button class="quiet" id="fullscreen" type="button" hidden>Tela cheia</button></header>
+  <main class="inner game">
+    <h1>Jogar</h1>
+    <canvas id="game-canvas" tabindex="0" aria-label="Jogo Horizon" hidden></canvas>
+    <p id="status" class="status" role="status">Preparando o jogo…</p>
+    <progress id="progress" max="1" value="0" aria-label="Carregamento do jogo" hidden></progress>
+  </main>
+</body>
+</html>

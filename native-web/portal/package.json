@@ -1,0 +1,18 @@
+{
+  "name": "horizon-web-portal",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --test",
+    "dev": "wrangler dev --local-protocol https",
+    "db:local": "wrangler d1 migrations apply horizon-portal --local",
+    "deploy:check": "wrangler deploy --dry-run",
+    "invite": "node tools/invite.mjs",
+    "unity:stage": "node tools/stage-unity.mjs"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261129.0-beta",
+    "wrangler": "4.170.0"
+  }
+}

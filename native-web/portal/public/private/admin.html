@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Presença | Horizon</title>
+  <link rel="stylesheet" href="/portal.css">
+  <script type="module" src="/admin.js"></script>
+</head>
+<body>
+  <header class="site-bar"><a class="brand" href="/">Horizon</a><button class="quiet" id="admin-logout" type="button">Sair</button></header>
+  <main class="inner">
+    <section class="panel">
+      <div class="section-bar">
+        <h1>Presença</h1>
+        <button class="quiet" id="refresh" type="button">Atualizar</button>
+      </div>
+      <p class="status" id="status" role="status"></p>
+      <table>
+        <thead><tr><th scope="col">Nome</th><th scope="col">Status</th><th scope="col">Último acesso</th></tr></thead>
+        <tbody id="players"></tbody>
+      </table>
+    </section>
+  </main>
+</body>
+</html>

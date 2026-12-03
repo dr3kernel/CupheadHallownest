@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Entrar na administração | Horizon</title>
+  <link rel="stylesheet" href="/portal.css">
+  <script type="module" src="/admin.js"></script>
+</head>
+<body>
+  <header class="site-bar"><a class="brand" href="/">Horizon</a></header>
+  <main class="inner narrow">
+    <section class="panel">
+      <h1>Administração</h1>
+      <form id="admin-login">
+        <label for="admin-token">Chave de administrador</label>
+        <input id="admin-token" name="token" type="password" autocomplete="current-password" spellcheck="false" maxlength="80" required>
+        <button class="primary" type="submit">Entrar</button>
+      </form>
+      <p class="status" id="status" role="status"></p>
+    </section>
+  </main>
+</body>
+</html>
