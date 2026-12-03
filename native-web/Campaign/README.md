@@ -27,7 +27,9 @@ O inventário preserva a ordem validada de 501 cenas. O total coincide com as en
 
 O teste de portão procura o nome de um GameObject no destino porque a entrada nativa aceita esse fallback. A presença do nome deixa pendente o teste de ativação, cena aditiva, duplicidade efetiva e posição do herói. dreamGate é calculado em execução. A ferramenta preserva ações declaradas de PlayMaker, inclusive ações condicionais e desabilitadas. Ela não executa os FSMs, resolve destinos montados em variáveis nem atribui a cada NPC um roteiro completo. O diagnóstico de GUIDs também pode incluir referências a pacotes ou importadores ausentes do recorte local. Use o relatório do AssetDatabase para confrontar a visão do importador.
 
-Uma busca independente nos 501 arquivos de cena encontrou 923 campos targetScene preenchidos e sete valores fora da lista de build. Os sete pertencem a componentes TransitionPoint habilitados. Entre eles, Deepnest_east_07 diverge da capitalização registrada e Crossroads_01 traz bot1 no destino e Town no portão. A auditoria aponta o valor serializado, que ainda pode ser substituído por uma ação em execução.
+No export local, a ferramenta encontrou 25.029 nós de dependência e 1.006 referências serializadas de destino. São 923 em TransitionPoint, 64 em BossScene e 19 em SceneAdditiveLoadConditional. O catálogo inclui 5.000 FSMs com ações relevantes, 63 BossSceneController e 2.343 PersistentBoolItem. Seis GUIDs de dependência ficaram sem resolução local.
+
+Sete destinos de componentes TransitionPoint habilitados estão fora da lista de build. Entre eles, Deepnest_east_07 diverge da capitalização registrada e Crossroads_01 traz bot1 no destino e Town no portão. A passagem de Crossroads_21 para Crossroads_22 indica bot2, ausente entre os objetos serializados do destino. O C# também referencia Intro_Cutscene e TestInputManager, ausentes na lista. A auditoria registra esses casos para reproduzir em execução, pois o estado da cena ou um FSM pode alterar o destino efetivo.
 
 ## Compilação local
 
