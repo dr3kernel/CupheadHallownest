@@ -2,9 +2,10 @@ import { createReadStream } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { extname, join, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+import { promisify } from "node:util";
 
 const mime = {
   ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm",
@@ -98,6 +99,43 @@ async function capture(cdp, file) {
   await writeFile(file, Buffer.from(png.data, "base64"));
 }
 
+async function processMemory(port) {
+  if (process.platform !== "win32") return [];
+  const browserUrl = await fetch("http://127.0.0.1:" + port + "/json/version")
+    .then((result) => result.json());
+  const browser = connect(browserUrl.webSocketDebuggerUrl, () => {});
+  try {
+    await once(browser.socket, "open");
+    const { processInfo } = await browser.send("SystemInfo.getProcessInfo");
+    const processIds = processInfo.map(({ id }) => id).filter(Number.isSafeInteger);
+    if (!processIds.length) return [];
+    const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+      "Get-Process -ErrorAction SilentlyContinue -Id " + processIds.join(",") +
+      " | Select-Object Id,WorkingSet64,PrivateMemorySize64 | ConvertTo-Json -Compress"], { windowsHide: true });
+    const samples = JSON.parse(stdout);
+    return [samples].flat().map((sample) => ({ ...sample, role: processInfo.find(({ id }) => id === sample.Id)?.type }));
+  } finally {
+    browser.socket.close();
+  }
+}
+
+async function followSteps(output, filename, seconds) {
+  if (!/^[a-z0-9-]+\.json$/.test(filename)) throw new Error("Invalid continuation filename.");
+  for (let i = 0; i < seconds; i++) {
+    const json = await readFile(join(output, filename), "utf8").catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      return "";
+    });
+    if (json) {
+      const steps = JSON.parse(json);
+      if (!Array.isArray(steps)) throw new Error("Expected a continuation step array.");
+      return steps;
+    }
+    await wait(1000);
+  }
+  return [];
+}
+
 async function run(chrome, player, output, steps, seconds) {
   await mkdir(output);
   const profile = join(output, "Profile");
@@ -144,14 +182,16 @@ async function run(chrome, player, output, steps, seconds) {
       }
       await wait(step.wait ?? 0);
       if (Number.isSafeInteger(step.capture)) await capture(cdp, join(output, String(step.capture) + ".png"));
+      if (step.follow) steps.push(...await followSteps(output, step.follow, step.seconds ?? 120));
     }
     const evaluation = await cdp.send("Runtime.evaluate", {
       expression: "({ ready: Boolean(window.horizonUnity), wasmHeapBytes: window.horizonUnity?.Module?.HEAPU8?.byteLength ?? null, canvas: [document.querySelector('canvas')?.width,document.querySelector('canvas')?.height] })",
       returnByValue: true,
     });
     const metrics = await cdp.send("Performance.getMetrics");
+    const processes = await processMemory(port).catch(() => []);
     const state = evaluation.result.value;
-    await writeFile(join(output, "browser-report.json"), JSON.stringify({ state, metrics: metrics.metrics, events }, null, 2));
+    await writeFile(join(output, "browser-report.json"), JSON.stringify({ state, metrics: metrics.metrics, processes, events }, null, 2));
     console.log(JSON.stringify({ state, scenes: events.filter(({ text }) => text?.startsWith("HORIZON_SCENE_LOADED=")) }));
     if (!state.ready) process.exitCode = 1;
   } finally {

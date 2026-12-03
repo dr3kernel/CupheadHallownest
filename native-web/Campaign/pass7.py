@@ -68,6 +68,14 @@ def patch_edit_mesh_cleanup(text):
     return exactly_once(text, "\tpublic override void Build()\n", helper + "\tpublic override void Build()\n")
 
 
+def patch_persistent_asset_guard(text):
+    guard = "\t\t\tif (!Application.isPlaying && UnityEditor.EditorUtility.IsPersistent(obj)) return;\n"
+    if guard in text:
+        return text
+    call = "\t\t\tObject.DestroyImmediate(obj);\n"
+    return exactly_once(text, call, "#if UNITY_EDITOR\n" + guard + "#endif\n" + call)
+
+
 def copy_snapshot(source, run, reuse_cache):
     if source in run.parents or run in source.parents or source == run:
         raise ValueError("Source and run must be in separate directory trees.")
@@ -142,6 +150,7 @@ def configure(run):
         return exactly_once(pattern.sub("", text, count=1), "  - component: {fileID: 364}\n", "")
     stage(SCENES + "Pre_Menu_Intro.unity", fix_config_component)
     stage(SCRIPTS + "tk2dSprite.cs", patch_edit_mesh_cleanup)
+    stage(SCRIPTS + "tk2dUtil.cs", patch_persistent_asset_guard)
 
     stage(SCRIPTS + "PlayMakerUnity2DProxy.cs", lambda text: exactly_once(text,
         "\tpublic void Start()\n\t{\n",
@@ -205,14 +214,16 @@ def main():
             if args.attempt:
                 assert_unity_idle()
                 project = run / "Project"
-                targets = (project / (SCRIPTS + "tk2dSprite.cs"), project / "Assets/Editor/HorizonCampaignBuild.cs")
+                targets = (project / (SCRIPTS + "tk2dSprite.cs"), project / (SCRIPTS + "tk2dUtil.cs"),
+                           project / "Assets/Editor/HorizonCampaignBuild.cs")
                 if any(target.resolve() != target for target in targets):
                     raise ValueError("Retry patch paths may not be redirected.")
-                mesh, method = targets
-                mesh_text = mesh.read_text(encoding="utf-8-sig")
-                fixed_mesh = patch_edit_mesh_cleanup(mesh_text)
-                if fixed_mesh != mesh_text:
-                    mesh.write_text(fixed_mesh, encoding="utf-8")
+                mesh, utilities, method = targets
+                for target, patch in ((mesh, patch_edit_mesh_cleanup), (utilities, patch_persistent_asset_guard)):
+                    original = target.read_text(encoding="utf-8-sig")
+                    updated = patch(original)
+                    if updated != original:
+                        target.write_text(updated, encoding="utf-8")
                 shutil.copyfile(HERE / method.name, method)
         else:
             assert_unity_idle()

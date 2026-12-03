@@ -15,14 +15,15 @@ Para inspecionar no Chromium um player local, use um novo diretório de evidênc
 ~~~powershell
 node native-web/Campaign/chromium.mjs "<chrome.exe>" "<player>" native-web/obj/chromium-attempt-01
 node native-web/portal/tools/stage-unity.mjs --inspect "<player>"
+node native-web/portal/tools/encode-unity-local.mjs "<player>" native-web/obj/portal-encoded-01
 node native-web/portal/tools/verify-unity-local.mjs "<player>" native-web/obj/portal-attempt-01
 ~~~
 
-O planejamento do portal mede os arquivos reais, a quantidade de partes por recurso e o total de arquivos resultantes. O Pass 7 tem 275.614.589 bytes nos arquivos servidos pelo portal e usa 20 arquivos após o staging. Workers Free permite 25 MiB por ativo e 20.000 arquivos por versão. O portal usa a divisão de arquivos já existente, com partes de 20 MiB e até 32 por recurso, e mantém a autenticação do download. A viabilidade final também depende do custo das chamadas ao Worker e da memória no cliente. [Limites do Cloudflare Workers](https://developers.cloudflare.com/workers/platform/limits/)
+O planejamento do portal mede os arquivos reais, a quantidade de partes por recurso e o total de arquivos resultantes. Workers Free permite 25 MiB por ativo, 20.000 arquivos por versão e até 50 subrequisições por requisição. O portal usa a divisão já existente com partes de 24 MiB e até 44 por recurso. A primeira build integral contém 1.155.022.831 bytes nos recursos servidos, incluindo 1.018.227.966 bytes no .data. A cópia Brotli local reduz o total a 957.098.742 bytes e o .data a 846.181.392 bytes. Essa variante usa 57 arquivos, com 34 partes para o .data, e passou no workerd local por meio de sessões autenticadas. Trata-se de viabilidade pelos limites de arquivos e requisições. O tempo de CPU, a latência e a memória em produção ainda exigem medição. [Limites do Cloudflare Workers](https://developers.cloudflare.com/workers/platform/limits/)
 
 O verificador local provisiona um convite e credenciais descartáveis no Miniflare. Testa autenticação de jogador e administrador, presença e os quatro recursos reais do player. Ele compara os hashes dos bytes que o Worker devolve com os da build local. O Pass 7 passou nessa verificação e iniciou em Chromium com 512 MiB de heap Wasm.
 
-Uma tentativa nova reutiliza a cópia existente e escreve Player, logs e relatórios num diretório próprio. A correção de tk2dSprite limita o descarte imediato no editor às malhas não persistentes. O player conserva a limpeza normal em execução.
+Uma tentativa nova reutiliza a cópia existente e escreve Player, logs e relatórios num diretório próprio. A primeira build gerou o player das 501 cenas e concluiu IL2CPP e Emscripten. A Unity sinalizou 11.290 erros de limpeza no editor, com 7.333 em tk2dSprite e 3.957 em tk2dUtil. O lançador rejeitou a homologação desse resultado. As duas correções do 2D Toolkit deixam os ativos persistentes intactos e conservam a limpeza normal do player em execução.
 
 ~~~powershell
 python native-web/Campaign/pass7.py integration-01 --build-only --attempt clean-02 --unity "<unity-2020.2.2f1>"

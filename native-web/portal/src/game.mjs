@@ -1,6 +1,7 @@
 export const GAME_ENTRY = "/game/build.json";
-export const MAX_PARTS = 32;
-export const PART_BYTES = 20 * 1024 * 1024;
+// Leave room under the Workers Free subrequest limit for authentication and manifest lookups.
+export const MAX_PARTS = 44;
+export const PART_BYTES = 24 * 1024 * 1024;
 const MAP_PATH = "/game/_media-map.json";
 
 export function asset(env, url, path, method = "GET") {

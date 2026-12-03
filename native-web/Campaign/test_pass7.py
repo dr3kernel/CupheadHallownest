@@ -1,6 +1,6 @@
 import unittest
 
-from pass7 import patch_edit_mesh_cleanup, patch_transition
+from pass7 import patch_edit_mesh_cleanup, patch_persistent_asset_guard, patch_transition
 
 
 class Pass7PatchTests(unittest.TestCase):
@@ -13,6 +13,14 @@ class Pass7PatchTests(unittest.TestCase):
         self.assertIn("Object.Destroy(value);", updated)
         self.assertIn("!UnityEditor.EditorUtility.IsPersistent(value)", updated)
         self.assertEqual(updated, patch_edit_mesh_cleanup(updated))
+
+    def test_editor_skips_persistent_assets_and_preserves_runtime_cleanup(self):
+        original = "\t\t\tObject.DestroyImmediate(obj);\n"
+        updated = patch_persistent_asset_guard(original)
+        self.assertIn("#if UNITY_EDITOR\n", updated)
+        self.assertIn("UnityEditor.EditorUtility.IsPersistent(obj)", updated)
+        self.assertTrue(updated.endswith(original))
+        self.assertEqual(updated, patch_persistent_asset_guard(updated))
 
     def test_change_is_scoped_to_the_transition_component(self):
         entry = (
