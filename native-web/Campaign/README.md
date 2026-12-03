@@ -1,0 +1,80 @@
+# Horizon — campanha WebAssembly
+
+A base da branch é o portal em 02e4f9e, que contém a integração estática c33579c. O commit 51722ad do AGY está em outra linha de desenvolvimento e serviu de referência para a inicialização com cinco cenas, o editor, o formato Wasm e a exclusão dos SDKs Windows. A campanha usa a ordem de EditorBuildSettings.asset do export, incluindo as cenas auxiliares entre o menu e o tutorial. Trocar a ordem alteraria os índices nativos.
+
+## Inventário e testes
+
+Requer Python 3.12+ e, para a integração estática, .NET SDK 9. Execute a partir da raiz do repositório.
+
+~~~powershell
+python native-web/Campaign/inventory.py "<export-local>" native-web/obj/campaign-audit
+python -m unittest discover -s native-web/Campaign -v
+dotnet run --project native-web/StaticIntegration -- test
+dotnet run --project tests/AthenaRules.csproj --framework net9.0 -p:TargetFrameworks=net9.0
+~~~
+
+O inventário preserva a ordem validada de 501 cenas. O total coincide com as entradas habilitadas no export, os arquivos .unity do disco e os arquivos levelN da instalação Windows de teste. O checksum de cenas detecta remoção, substituição, reordenação ou desabilitação. O SHA-256 de EditorBuildSettings.asset identifica a entrada usada para gerar a lista.
+
+| Saída local | Conteúdo |
+| --- | --- |
+| scenes.txt | Caminhos habilitados na ordem original. |
+| inventory.json / assetGraph | Relações diretas por GUID no YAML e nos metadados, tamanho em disco e GUIDs sem resolução local. Os nós transitivos são alcançáveis a partir da cena ou do recurso. |
+| inventory.json / transitions | Origem, objeto, fileID, destino e portão de cada TransitionPoint, nome de cena dos BossScene e cargas aditivas ou antecipadas serializadas. |
+| inventory.json / serializedEvidence | Objetos e componentes de chefes, diálogos, NPCs, bancos, persistência e obstáculos. Para FSMs relevantes, identifica objeto, FSM e ações declaradas de navegação, conversa, respawn e progressão. |
+| inventory.json / codeSceneLiterals | Destinos literais reconhecidos no C# do host. |
+| inventory.json / nativeImports | Bibliotecas indicadas por DllImport no C# do host. |
+| inventory.json / errors e review | Falhas verificáveis de registro, destino ou portão e candidatos que dependem de prefab ou de código. |
+
+O teste de portão procura o nome de um GameObject no destino porque a entrada nativa aceita esse fallback. A presença do nome deixa pendente o teste de ativação, cena aditiva, duplicidade efetiva e posição do herói. dreamGate é calculado em execução. A ferramenta preserva ações declaradas de PlayMaker, inclusive ações condicionais e desabilitadas. Ela não executa os FSMs, resolve destinos montados em variáveis nem atribui a cada NPC um roteiro completo. O diagnóstico de GUIDs também pode incluir referências a pacotes ou importadores ausentes do recorte local. Use o relatório do AssetDatabase para confrontar a visão do importador.
+
+## Compilação local
+
+Use o editor Unity 2020.2.2f1 existente com seu módulo WebGL. Forneça uma pasta local com a mídia importável de Cuphead descrita em [Integração estática](../STATIC-INTEGRATION.md). Ela deve conter atlas_player, atlas_weaponcharms_dlc, atlas_playerfx, audio e hud. Cada atlas pode ser um SpriteAtlas ou uma árvore de sprites com seus metadados de importação.
+
+~~~powershell
+python native-web/Campaign/prepare.py "<export-local>" "<midia-cuphead>" campaign-01 --unity "<unity-2020.2.2f1>"
+~~~
+
+O script escreve sob native-web/obj/campaign-runs/campaign-01. Ele valida o inventário, copia Assets, Packages e ProjectSettings, adiciona a integração estática e executa apenas a cópia descartável. A opção --prepare-only termina depois da preparação sem abrir o editor. Use um nome novo para cada tentativa. O lançador verifica processos Unity antes de preparar e imediatamente antes de abrir o editor. Um bloqueio de arquivo impede lançamentos concorrentes pelo script neste workspace Windows. Mantenha as aberturas manuais do editor fora da janela do build.
+
+O método Unity confere a lista importada e escreve unity-dependencies.jsonl, com dependências transitivas por cena via AssetDatabase.GetDependencies. O relatório detalhado registra os bytes de cada entrada empacotada em unity-packed-assets.jsonl e o resultado em build-status.json. O critério do script é resultado Succeeded, zero erros e index.html presente. O build de diagnóstico começa com 512 MiB no heap, stripping gerenciado Low, engine stripping desligado e compressão desabilitada para facilitar a comparação local com o AGY. A pasta Player é uma saída local. Mantenha o projeto de trabalho, os relatórios gerados e o player sob obj, fora do Git e do portal.
+
+Para rodar um player gerado em PC, inicie um servidor local por HTTP em uma origem de teste e abra o endereço fornecido pelo servidor. Use um perfil descartável. Se precisar reproduzir o ambiente móvel, use um servidor de teste restrito aos aparelhos autorizados. Registre versão do navegador, dispositivo e commit do build.
+
+## Diagnóstico de compatibilidade
+
+| Evidência | Implicação para a campanha |
+| --- | --- |
+| O REA 6.7.0 inspecionou Assembly-CSharp.dll da instalação de teste. Identificou Unity Mono/CIL, 15 entradas ImplMap e referências gerenciadas a PlayMaker, GalaxyCSharp e XGamingRuntime. SHA-256 5e3196585646feeaf8e99289fc1a7c35be27a9972595a9acb2f3305f400cbaa5. Evidência ev_73a40cf00a8f046ddc14f80f799c21dbc85764386c25383d11ac265902b7970a. | O binário original tem dependências de plataforma. O export também declara InControlNative e XInputInterface32/64. Verifique a seleção de entrada WebGL e exercite menu, teclado e gamepad no player. O build aplica as exclusões Galaxy e Xbox do AGY na cópia. |
+| O log do tutorial AGY marca Succeeded com 85 erros e 644 avisos. O Inspector da abertura acusa um script inválido em ConfigManager, na cena Pre_Menu_Intro. | Use o log da campanha para reproduzir e localizar cada erro de importação e serialização. Resolva os componentes inválidos na revisão portátil do host antes de aceitar o build. |
+| O export contém 16 arquivos de vídeo .webm, com cerca de 102 MB no total. A campanha passa por abertura, viagens e finais. | Verifique áudio iniciado por gesto do usuário, suporte ao codec, evento de conclusão e avanço ao pular cena. Teste os finais com Safari em aparelho real. |
+| O host usa Application.persistentDataPath e o runtime estático usa PlayerPrefs, com os hooks de suspensão de HP transitório no salvamento. | Verifique ida e volta de salvamento por slot, carregamento após fechar a aba e menu após morte. Use perfis de navegador descartáveis e controle a origem HTTP de cada build. |
+| O host carrega cenas por nome, valores do PlayerData, FSMs e cenas aditivas. O PlayMaker e a reflexão atravessam o linker IL2CPP. | Comece com Low e engine stripping desligado. Aumente stripping após medir o ganho e cobrir tipos alcançados por FSM, reflexão e serialização com verificações de execução. |
+
+O REA confirmou metadados do PE gerenciado sem executar ou decompilar o assembly. A contagem dos arquivos levelN e o mapa de cena vieram dos arquivos locais e do YAML. Os cinco testes de equivalência dos hooks passaram. O staging casou as assinaturas de 12 arquivos do host e gerou 35 arquivos do runtime. O Roslyn da Unity compilou o overlay com a resposta de compilação WebGL local ajustada para o novo staging, e a verificação de metadados passou para os 145 tipos estáticos. A função de build também foi compilada contra as APIs locais da Unity 2020.2.2f1. Essas verificações cobrem a integração por código. A cobertura de cena real ainda depende de importação, IL2CPP e execução no navegador.
+
+## Carregamento e perfil de memória
+
+Mantenha o pacote inteiro local ao player. Preserve o fluxo do host em GameManager e SceneLoad. O host já carrega a próxima cena de forma assíncrona e aditiva, controla a ativação e tem pontos para descarregar a anterior e chamar Resources.UnloadUnusedAssets. A primeira iteração deve medir o custo desse fluxo antes de acrescentar preloads. Reserve a sobreposição de cenas para passagens confirmadas pelo jogo e faça o descarregamento em telas de transição quando o perfil mostrar benefício. Registre separadamente os recursos globais residentes, incluindo atlases e áudio de Cuphead carregados via Resources.
+
+O tutorial local contém 148.409.086 bytes de .data e 29.800.957 bytes de Wasm. Use esses números como referência de partida para cinco cenas. O tamanho em disco dos YAML do export, 3.628.161.254 bytes, não estima sozinho o player, porque há dependências compartilhadas e formatos de importação diferentes. Para cada build registre bytes de .data e Wasm, pico do processo/aba, tamanho e pico do heap Wasm, texturas, áudio e latência até controle. O navegador mantém a versão descomprimida do .data no sistema de arquivos virtual. Descarregar objetos reduz memória residente do motor, enquanto compactar a resposta HTTP reduz a transferência. [Manual de memória WebGL, Unity 2020.2](https://docs.unity3d.com/2020.2/Documentation/Manual/webgl-memory.html)
+
+| Alvo | Experimento |
+| --- | --- |
+| PC | Compare início frio e quente, carga de vídeo, retorno ao menu e repetição de uma transição pesada. Use os maiores itens de unity-packed-assets.jsonl para priorizar textura, áudio e vídeo. Meça resolução nativa e buffers de renderização. |
+| Android | Use Chrome em aparelho intermediário e pressione o limite com aba em segundo plano, retomada e repetição de cargas aditivas. Compare escala de renderização e importação WebGL de textura. Confira suporte ao formato de compressão no dispositivo e custo de fallback. |
+| iOS | Use Safari em modelos físicos com diferentes capacidades. Registre recarga da aba, perda do contexto, áudio após gesto e persistência após fechar e reabrir. Compare resolução reduzida e cenas com picos de vídeo. |
+
+O manual WebGL dessa versão exclui dispositivos móveis do suporte oficial. Android e iOS são alvos experimentais e os orçamentos finais de memória dependem dos picos medidos em dispositivos reais. Pare a rodada se houver morte da aba, erro de alocação, perda de contexto ou falha de progressão. [Compatibilidade de navegadores, Unity 2020.2](https://docs.unity3d.com/2020.2/Documentation/Manual/webgl-browsercompatibility.html)
+
+## Aceitação no navegador
+
+| Percurso | Verificação |
+| --- | --- |
+| Abertura, menu, tutorial, Dirtmouth e primeira descida | Cena e portão corretos, um único herói, câmera, cutscene, ativação de Cuphead, saída e retorno ao menu. |
+| Cidade, estações, bancos e NPCs | Conversa e loja, banco, ida e volta de Stag, morte, respawn, save/reload e slots independentes. |
+| Habilidades, portas e obstáculos | Aquisição e desbloqueio de habilidades, transições com travas, pranchas, vinhas, paredes falsas e pogo em perigos. Confira a ponte damages_enemy e a autoria de IHitResponder. |
+| Campanha, sonhos, Coliseu e Godhome | Mudanças de fase, cena aditiva, entrada e retorno de sonho, restauração de HP no Pantheon, variantes de chefes, retorno às rotas normais e finais. |
+| Personagem e combate | Oito direções usando somente teclado/direcional/analógico, nove armas e EX, três Supers, HUD, parry e hit-stop mesmo ao mudar de sala. Use a matriz de fidelidade do repositório. |
+
+A instalação consultada só forneceu mídia parcial de Cuphead no local esperado. A verificação de entrada parou na ausência de atlas_player importável. A campanha completa permanece sem build IL2CPP e sem execução real no navegador.
