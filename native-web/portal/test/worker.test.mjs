@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync, gunzipSync } from "node:zlib";
+import { createHash } from "node:crypto";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { hash, newToken, playerName } from "../src/identity.mjs";
 
@@ -16,13 +17,17 @@ test("workerd serves private assets and executes D1, rate-limit and compressed U
   const wasm = Buffer.from([0, 97, 115, 109, 1, 0, 0, 0]);
   const compressed = gzipSync(wasm);
   const key = await hash("fixture");
-  const parts = [0, 1].map((part) => `/game/_chunks/${key}-${part}.bin`);
-  const route = "/game/Build/fixture.wasm.gz";
+  const version = await hash("build");
+  const prefix = "/game/v/" + version + "/";
+  const parts = [0, 1].map((part) => `_chunks/${key}-${part}.bin`);
+  const relative = "Build/fixture.wasm.gz";
+  const route = prefix + relative;
+  const sha256 = createHash("sha256").update(compressed).digest("hex");
   const files = {
     "/index.html": "Portal", "/private/admin.html": "Presença",
     "/game/build.json": JSON.stringify({ codeUrl: route }),
-    "/game/_media-map.json": JSON.stringify({ [route]: { size: compressed.length, parts } }),
-    [parts[0]]: compressed.subarray(0, 7), [parts[1]]: compressed.subarray(7),
+    "/game/_media-map.json": JSON.stringify({ version, entries: { [relative]: { sha256, size: compressed.length, parts } } }),
+    [prefix + parts[0]]: compressed.subarray(0, 7), [prefix + parts[1]]: compressed.subarray(7),
   };
   for (const [path, value] of Object.entries(files)) {
     const file = join(temporary, path);
@@ -78,13 +83,16 @@ test("workerd serves private assets and executes D1, rate-limit and compressed U
     assert.equal((await call("/api/player/heartbeat", { method: "POST", headers: { Origin: origin, Cookie: player } })).status, 204);
     const playerInfo = await (await call("/api/player/session", { headers: { Cookie: player } })).json();
     assert.equal(playerInfo.buildReady, true);
-    assert.equal((await call(parts[0], { headers: { Cookie: player } })).status, 404);
+    assert.equal((await call(prefix + parts[0], { headers: { Cookie: player } })).status, 404);
     const resource = await call(route, { headers: { Cookie: player, "Accept-Encoding": "gzip" } });
     assert.equal(resource.status, 200);
     assert.equal(resource.headers.get("Content-Type"), "application/wasm");
     const bytes = Buffer.from(await resource.arrayBuffer());
     // The local fetch bridge can decode the response and remove the encoding header.
     assert.deepEqual(resource.headers.get("Content-Encoding") === "gzip" ? gunzipSync(bytes) : bytes, wasm);
+    const tag = resource.headers.get("ETag");
+    assert.equal((await call(route, { headers: { Cookie: player, "If-None-Match": tag } })).status, 304);
+    assert.equal((await call(route, { headers: { "If-None-Match": tag } })).status, 401);
   } finally {
     await runtime.dispose();
   }

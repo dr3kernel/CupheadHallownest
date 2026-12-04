@@ -1,6 +1,6 @@
 import { equalHash, hash, newToken, playerName, tokenPattern } from "./identity.mjs";
 import * as db from "./db.mjs";
-import { asset, GAME_ENTRY, gameAsset, validGamePath } from "./game.mjs";
+import { asset, GAME_ENTRY, gameAsset, PRIVATE_GAME_CACHE, validGamePath } from "./game.mjs";
 
 const PLAYER = "__Host-horizon_player";
 const ADMIN = "__Host-horizon_admin";
@@ -121,9 +121,11 @@ async function adminPlayers(ctx) {
   return json({ players: results.map((row) => ({ name: row.name, online: Boolean(row.online), lastSeenAt: row.last_seen_at })) });
 }
 
-function secure(response, publicAsset = false) {
+function secure(response, publicAsset = false, game = false) {
   const headers = new Headers(response.headers);
-  headers.set("Cache-Control", publicAsset && response.ok ? "public, max-age=300" : "no-store");
+  const cache = game && headers.get("Cache-Control") === PRIVATE_GAME_CACHE &&
+    (response.status === 200 || response.status === 304) ? PRIVATE_GAME_CACHE : "no-store";
+  headers.set("Cache-Control", publicAsset && response.ok ? "public, max-age=300" : cache);
   headers.set("Strict-Transport-Security", "max-age=31536000");
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("X-Robots-Tag", "noindex, nofollow");
@@ -161,8 +163,9 @@ async function route(ctx) {
   if (path === "/play") return await currentPlayer(ctx) ?
     asset(env, url, "/private/play.html", method) : redirect("/");
   if (validGamePath(path)) {
-    if (!await currentPlayer(ctx)) return unauthorized();
-    return gameAsset(env, url, path, method);
+    const sessionHash = await readCookie(request, PLAYER);
+    if (!sessionHash || !await db.playerSession(env.DB, sessionHash, ctx.now)) return unauthorized();
+    return gameAsset(env, url, request, sessionHash);
   }
   return new Response("Página não encontrada.", { status: 404 });
 }
@@ -177,7 +180,7 @@ export function createWorker(clock = () => Math.floor(Date.now() / 1000)) {
       }
       try {
         const response = await route({ request, env, url, now: clock() });
-        return secure(response, publicFiles.has(url.pathname) && url.pathname !== "/");
+        return secure(response, publicFiles.has(url.pathname) && url.pathname !== "/", validGamePath(url.pathname));
       } catch (error) {
         console.error("Horizon request failed", error?.name ?? "Error");
         return secure(json({ error: "Serviço temporariamente indisponível." }, 503));

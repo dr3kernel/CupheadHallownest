@@ -101,7 +101,7 @@ try {
     const request = await call(path, { headers });
     assert.equal(request.status, 200, label);
     if (contentType) assert.equal(request.headers.get("Content-Type"), contentType, label);
-    const relative = path.slice("/game/".length);
+    const relative = path.replace(/^\/game\/(?:v\/[a-f0-9]{64}\/)?/, "");
     const file = createReadStream(join(playerDirectory, relative));
     // Some workerd bridges return an already decoded body.
     const header = request.headers.get("Content-Encoding");

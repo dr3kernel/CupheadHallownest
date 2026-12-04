@@ -6,8 +6,55 @@ public static class HorizonWebGLBootstrap
     private static bool registered;
 
 #if UNITY_WEBGL && !UNITY_EDITOR
-    [System.Runtime.InteropServices.DllImport("__Internal", EntryPoint = "JS_FileSystem_Sync")]
-    public static extern void SyncSaveSlots();
+    private delegate void SaveSyncCallback(int success);
+
+    private static readonly System.Collections.Generic.Queue<System.Action> SaveOperations =
+        new System.Collections.Generic.Queue<System.Action>();
+    private static readonly SaveSyncCallback SyncCompleted = OnSaveSyncCompleted;
+    private static System.Action<bool> finishSave;
+
+    [System.Runtime.InteropServices.DllImport("__Internal")]
+    private static extern void Horizon_SyncSaveSlots(SaveSyncCallback callback);
+
+    public static void PersistSaveSlot(System.Func<bool> change, System.Action<bool> callback)
+    {
+        SaveOperations.Enqueue(() =>
+        {
+            finishSave = callback ?? (_ => { });
+            try
+            {
+                if (change())
+                {
+                    Horizon_SyncSaveSlots(SyncCompleted);
+                    return;
+                }
+            }
+            catch (System.Exception error)
+            {
+                Debug.LogException(error);
+            }
+            OnSaveSyncCompleted(0);
+        });
+        if (finishSave == null) SaveOperations.Dequeue()();
+    }
+
+    [AOT.MonoPInvokeCallback(typeof(SaveSyncCallback))]
+    private static void OnSaveSyncCompleted(int success)
+    {
+        CoreLoop.InvokeNext(() =>
+        {
+            var callback = finishSave;
+            try
+            {
+                callback(success != 0);
+            }
+            finally
+            {
+                finishSave = null;
+                if (SaveOperations.Count > 0) SaveOperations.Dequeue()();
+            }
+        });
+    }
 #endif
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]

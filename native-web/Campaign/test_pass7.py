@@ -1,6 +1,8 @@
+import struct
 import unittest
 
-from pass7 import patch_edit_mesh_cleanup, patch_persistent_asset_guard, patch_transition, patch_web_save_sync
+from pass7 import patch_edit_mesh_cleanup, patch_persistent_asset_guard, patch_transition
+from structural import clear_embedded_video, patch_save, resource_ranges
 
 
 class Pass7PatchTests(unittest.TestCase):
@@ -22,16 +24,44 @@ class Pass7PatchTests(unittest.TestCase):
         self.assertTrue(updated.endswith(original))
         self.assertEqual(updated, patch_persistent_asset_guard(updated))
 
-    def test_web_sync_runs_only_after_success_in_each_local_slot_mutation(self):
-        body = ("\t{\n\t\tCoreLoop.InvokeNext(() =>\n\t\t{\n\t\t\tif (callback != null)\n"
-                "\t\t\t{\n\t\t\t\tcallback(successful);\n\t\t\t}\n\t\t});\n\t}\n")
-        original = "".join(f"\tpublic override void {name}(int slotIndex, Action<bool> callback)\n{body}"
-                           for name in ("WriteSaveSlot", "ClearSaveSlot", "OtherMethod"))
-        updated = patch_web_save_sync(original)
-        self.assertEqual(updated.count("#if UNITY_WEBGL && !UNITY_EDITOR\n"
-                                       "\t\tif (successful) HorizonWebGLBootstrap.SyncSaveSlots();\n#endif\n"), 2)
-        self.assertTrue(updated.endswith(f"\tpublic override void OtherMethod(int slotIndex, Action<bool> callback)\n{body}"))
-        self.assertEqual(updated, patch_web_save_sync(updated))
+    def test_save_patch_keeps_online_dispatch_and_aborts_failed_temp_before_promotion(self):
+        def method(name, arguments):
+            return (f"\tpublic override void {name}(int slotIndex, {arguments}Action<bool> callback)\n"
+                    "\t{\n\t\tif (onlineSubsystem != null)\n\t\t{\n"
+                    f"\t\t\tonlineSubsystem.{name}(slotIndex, callback);\n\t\t\treturn;\n\t\t}}\n"
+                    "\t\tCoreLoop.InvokeNext(() =>\n\t\t{\n\t\t\tcallback(successful);\n\t\t});\n\t}\n")
+
+        anchor = "\tprivate int GetBackupNumber(string backupPath)\n"
+        original = method("WriteSaveSlot", "byte[] bytes, ") + method("ClearSaveSlot", "") + anchor
+        updated = patch_save(original)
+        self.assertEqual(updated.count("HorizonWebGLBootstrap.PersistSaveSlot("), 2)
+        self.assertIn("onlineSubsystem.WriteSaveSlot(slotIndex, callback);", updated)
+        self.assertIn("Guid.NewGuid()", updated)
+        self.assertIn("FileMode.CreateNew", updated)
+        self.assertRegex(updated, r"file.Write\(bytes, 0, bytes.Length\);\n\s+\}\n\s+if \(File.Exists\(path\)\)")
+        self.assertRegex(updated, r"File.Replace\(temp, path, backup \+ GetBackupNumber\(backup\)\);")
+        self.assertRegex(updated, r"Debug.LogException\(error\);\n\s+return false;\n\s+\}\n\s+finally")
+        self.assertIn("File.Delete(temp);", updated)
+        self.assertTrue(updated.endswith(anchor))
+        self.assertEqual(updated, patch_save(updated))
+
+    def test_internal_resource_range_validates_bounds(self):
+        name = b"sharedassets5.resource"
+        header = b"UnityWebData1.0\0" + struct.pack("<I", 32 + len(name))
+        entry = struct.pack("<III", 32 + len(name), 4, len(name)) + name
+        self.assertEqual(list(resource_ranges(header + entry + b"test")), [(name.decode(), 32 + len(name), 4)])
+        with self.assertRaisesRegex(ValueError, "Invalid UnityWebData entry"):
+            list(resource_ranges(header + entry + b"tes"))
+
+    def test_clear_only_the_verified_embedded_reference(self):
+        clip = "b" * 32
+        text = (f"  m_Script: {{fileID: 11500000, guid: {self.GUID}, type: 3}}\n"
+                f"  m_Name: Intro\n  videoAssetPath: intro\n  audioAssetPath: audio\n"
+                f"  embeddedVideoClip: {{fileID: 32900000, guid: {clip}, type: 3}}\n")
+        expected = text[:text.index("  embeddedVideoClip:")] + "  embeddedVideoClip: {fileID: 0}\n"
+        self.assertEqual(clear_embedded_video(text, clip, self.GUID, "Intro"), expected)
+        with self.assertRaisesRegex(ValueError, "Unexpected embedded"):
+            clear_embedded_video(text, "c" * 32, self.GUID, "Intro")
 
     def test_change_is_scoped_to_the_transition_component(self):
         entry = (
