@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { execFile, spawn } from "node:child_process";
 import { dirname, extname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { setTimeout as wait } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -98,12 +99,12 @@ function recordEvent(events, { method, params }) {
   }
 }
 
-async function capture(cdp, file) {
+export async function capture(cdp, file) {
   const png = await cdp.send("Page.captureScreenshot", { format: "png" });
   await writeFile(file, Buffer.from(png.data, "base64"));
 }
 
-async function processMemory(port) {
+export async function processMemory(port) {
   if (process.platform !== "win32") return [];
   const browserUrl = await fetch("http://127.0.0.1:" + port + "/json/version")
     .then((result) => result.json());
@@ -185,6 +186,36 @@ async function browserProfile(output, previousReport) {
   return { directory, port: Number(base.port) };
 }
 
+export async function openChromium(chrome, directory, output, events) {
+  const oldPort = await debugPort(directory);
+  const browser = spawn(chrome, ["--headless", "--remote-debugging-port=0", "--user-data-dir=" + directory,
+    "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
+    "--window-size=1280,800", "about:blank"], { windowsHide: true });
+  browser.stderr.pipe(createWriteStream(join(output, "chromium.log"), { flags: "wx" }));
+  let cdp;
+  async function close() {
+    if (cdp && browser.exitCode === null) {
+      const exiting = once(browser, "exit");
+      void cdp.send("Browser.close").catch(() => {});
+      await Promise.race([exiting, wait(5000)]);
+    }
+    if (cdp) cdp.socket.close();
+    if (browser.exitCode === null) browser.kill();
+  }
+  try {
+    await once(browser, "spawn");
+    const port = await readyPort(directory, browser, oldPort);
+    const targets = await fetch("http://127.0.0.1:" + port + "/json/list").then((response) => response.json());
+    cdp = connect(targets.find(({ type }) => type === "page").webSocketDebuggerUrl, (event) => recordEvent(events, event));
+    await once(cdp.socket, "open");
+    await Promise.all(["Page.enable", "Runtime.enable", "Network.enable", "Performance.enable"].map((method) => cdp.send(method)));
+    return { cdp, port, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
 async function run(chrome, player, output, steps, seconds, previousReport) {
   const profile = await browserProfile(output, previousReport);
   await mkdir(output);
@@ -197,19 +228,11 @@ async function run(chrome, player, output, steps, seconds, previousReport) {
   server.listen(profile.port, "127.0.0.1");
   await once(server, "listening");
   const url = "http://127.0.0.1:" + server.address().port;
-  const oldPort = await debugPort(profile.directory);
-  const browser = spawn(chrome, ["--headless", "--remote-debugging-port=0", "--user-data-dir=" + profile.directory,
-    "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
-    "--window-size=1280,800", "about:blank"], { windowsHide: true });
-  browser.stderr.pipe(createWriteStream(join(output, "chromium.log"), { flags: "wx" }));
   const events = [];
-  let cdp;
+  let chromium;
   try {
-    const port = await readyPort(profile.directory, browser, oldPort);
-    const targets = await fetch("http://127.0.0.1:" + port + "/json/list").then((response) => response.json());
-    cdp = connect(targets.find(({ type }) => type === "page").webSocketDebuggerUrl, (event) => recordEvent(events, event));
-    await once(cdp.socket, "open");
-    await Promise.all(["Page.enable", "Runtime.enable", "Network.enable", "Performance.enable"].map((method) => cdp.send(method)));
+    chromium = await openChromium(chrome, profile.directory, output, events);
+    const { cdp, port } = chromium;
     await cdp.send("Page.navigate", { url });
     await waitForPlayer(cdp, seconds);
     await capture(cdp, join(output, "startup.png"));
@@ -262,19 +285,15 @@ async function run(chrome, player, output, steps, seconds, previousReport) {
     await writeFile(join(output, "browser-failure.json"), JSON.stringify({ origin: url, error: error.message, steps, events }, null, 2));
     throw error;
   } finally {
-    if (cdp && browser.exitCode === null) {
-      const exiting = once(browser, "exit");
-      void cdp.send("Browser.close").catch(() => {});
-      await Promise.race([exiting, wait(5000)]);
-    }
-    if (cdp) cdp.socket.close();
-    if (browser.exitCode === null) browser.kill();
+    await chromium?.close();
     server.closeAllConnections();
     server.close();
   }
 }
 
-const [chromePath, playerPath, outputPath, stepsPath, startupSeconds, previousReport] = process.argv.slice(2);
-if (!chromePath || !playerPath || !outputPath) throw new Error("Usage: chromium.mjs <chrome> <player> <new-output> [steps.json] [startup-seconds] [previous-report.json]");
-const steps = stepsPath ? JSON.parse(await readFile(stepsPath, "utf8")) : [];
-await run(resolve(chromePath), resolve(playerPath), resolve(outputPath), steps, Number(startupSeconds ?? 180), previousReport);
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [chromePath, playerPath, outputPath, stepsPath, startupSeconds, previousReport] = process.argv.slice(2);
+  if (!chromePath || !playerPath || !outputPath) throw new Error("Usage: chromium.mjs <chrome> <player> <new-output> [steps.json] [startup-seconds] [previous-report.json]");
+  const steps = stepsPath ? JSON.parse(await readFile(stepsPath, "utf8")) : [];
+  await run(resolve(chromePath), resolve(playerPath), resolve(outputPath), steps, Number(startupSeconds ?? 180), previousReport);
+}

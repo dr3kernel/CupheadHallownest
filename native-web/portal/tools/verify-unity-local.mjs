@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBrotliDecompress, createGunzip } from "node:zlib";
 import { hash, newToken, playerName } from "../src/identity.mjs";
+import { checkBrowser } from "./check-browser.mjs";
 import { stageUnity } from "./stage-unity.mjs";
 
 async function digest(stream) {
@@ -14,11 +15,12 @@ async function digest(stream) {
   return result.digest("hex");
 }
 
-const [source, output] = process.argv.slice(2);
-if (!source || !output) throw new Error("Usage: node tools/verify-unity-local.mjs <player> <new-output>");
+const [source, output, chromePath] = process.argv.slice(2);
+if (!source || !output) throw new Error("Usage: node tools/verify-unity-local.mjs <player> <new-output> [chrome.exe]");
 const root = fileURLToPath(new URL("../", import.meta.url));
 const playerDirectory = resolve(source);
 const work = resolve(output);
+const chrome = chromePath && resolve(chromePath);
 await mkdir(work);
 process.chdir(work);
 const { Miniflare, convertV4MiniflareOptions } = await import("miniflare");
@@ -51,10 +53,14 @@ try {
   const database = await runtime.getD1Database("DB", config.name);
   const sql = await readFile(join(root, "migrations/0001_portal.sql"), "utf8");
   await database.batch(sql.split(";").filter((statement) => statement.trim()).map((statement) => database.prepare(statement)));
-  const invite = newToken();
-  const name = playerName("Validação Local");
-  await database.prepare("INSERT INTO invites (id, name, name_key, token_hash, expires_at) VALUES (?, ?, ?, ?, unixepoch() + 3600)")
-    .bind(randomUUID(), name.display, name.key, await hash(invite)).run();
+  async function createInvite(label) {
+    const invite = newToken();
+    const name = playerName(label);
+    await database.prepare("INSERT INTO invites (id, name, name_key, token_hash, expires_at) VALUES (?, ?, ?, ?, unixepoch() + 3600)")
+      .bind(randomUUID(), name.display, name.key, await hash(invite)).run();
+    return { name: name.display, invite };
+  }
+  const playerInvite = await createInvite("Validação Local");
   const origin = "https://horizon.test";
   async function call(path, options) {
     return runtime.dispatchFetch(origin + path, { redirect: "manual", ...options });
@@ -73,7 +79,7 @@ try {
   const anonymousPlay = await call("/play");
   assert.equal(anonymousPlay.status, 303);
   assert.equal(anonymousPlay.headers.get("Location"), "/");
-  const player = await login("/api/player/login", { name: name.display, invite });
+  const player = await login("/api/player/login", playerInvite);
   const operator = await login("/api/admin/login", { token: admin });
   const headers = { Cookie: player, Origin: origin };
   const play = await call("/play", { headers });
@@ -84,7 +90,7 @@ try {
   assert.equal((await session.json()).buildReady, true);
   assert.equal((await call("/api/player/heartbeat", { method: "POST", headers })).status, 204);
   const status = await (await call("/api/admin/players", { headers: { Cookie: operator } })).json();
-  assert.equal(status.players[0].name, name.display);
+  assert.equal(status.players[0].name, playerInvite.name);
   assert.equal(status.players[0].online, true);
 
   const manifestResponse = await call("/game/build.json", { headers });
@@ -119,6 +125,12 @@ try {
     await verifyAsset(path, name, "video/webm");
   }
   const report = { invite: true, admin: true, play: true, presence: true, videos: videos.length, staged, assets };
+  if (chrome) {
+    report.browserLoadMilliseconds = await checkBrowser({
+      chrome, output: join(work, "chromium"), workerOrigin: origin, dispatch: call,
+      ...await createInvite("Validação Chromium"),
+    });
+  }
   await writeFile(join(work, "verification-report.json"), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
 } finally {
