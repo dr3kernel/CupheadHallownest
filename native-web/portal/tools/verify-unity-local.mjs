@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBrotliDecompress, createGunzip } from "node:zlib";
@@ -23,7 +23,11 @@ await mkdir(work);
 process.chdir(work);
 const { Miniflare, convertV4MiniflareOptions } = await import("miniflare");
 const directory = join(work, "public");
-await mkdir(directory);
+const portalAssets = join(root, "public");
+await cp(portalAssets, directory, {
+  recursive: true,
+  filter: (path) => path !== join(portalAssets, "game"),
+});
 const config = JSON.parse(await readFile(join(root, "wrangler.jsonc"), "utf8"));
 const staged = await stageUnity(playerDirectory, join(directory, "game"), join(work, "staging"));
 const admin = newToken();
@@ -66,9 +70,18 @@ try {
   }
 
   assert.equal((await call("/game/build.json")).status, 401);
+  const anonymousPlay = await call("/play");
+  assert.equal(anonymousPlay.status, 303);
+  assert.equal(anonymousPlay.headers.get("Location"), "/");
   const player = await login("/api/player/login", { name: name.display, invite });
   const operator = await login("/api/admin/login", { token: admin });
   const headers = { Cookie: player, Origin: origin };
+  const play = await call("/play", { headers });
+  assert.equal(play.status, 200);
+  assert.match(await play.text(), /id="game-canvas"/);
+  const session = await call("/api/player/session", { headers });
+  assert.equal(session.status, 200);
+  assert.equal((await session.json()).buildReady, true);
   assert.equal((await call("/api/player/heartbeat", { method: "POST", headers })).status, 204);
   const status = await (await call("/api/admin/players", { headers: { Cookie: operator } })).json();
   assert.equal(status.players[0].name, name.display);
@@ -77,20 +90,37 @@ try {
   const manifestResponse = await call("/game/build.json", { headers });
   assert.equal(manifestResponse.status, 200);
   const manifest = await manifestResponse.json();
-  for (const key of ["loaderUrl", "dataUrl", "frameworkUrl", "codeUrl"]) {
-    const request = await call(manifest[key], { headers });
-    assert.equal(request.status, 200, key);
-    const relative = manifest[key].slice("/game/".length);
+  const assets = [];
+  async function verifyAsset(path, label, contentType) {
+    const request = await call(path, { headers });
+    assert.equal(request.status, 200, label);
+    if (contentType) assert.equal(request.headers.get("Content-Type"), contentType, label);
+    const relative = path.slice("/game/".length);
     const file = createReadStream(join(playerDirectory, relative));
     // Some workerd bridges return an already decoded body.
     const header = request.headers.get("Content-Encoding");
     let expected = file;
     if (!header && relative.endsWith(".br")) expected = file.pipe(createBrotliDecompress());
     if (!header && relative.endsWith(".gz")) expected = file.pipe(createGunzip());
-    assert.equal(await digest(request.body), await digest(expected), key);
-    console.log("PASS authenticated " + key + " matches its local build");
+    const sha256 = await digest(request.body);
+    assert.equal(sha256, await digest(expected), label);
+    assets.push({ path, sha256, contentEncoding: header });
+    console.log("PASS authenticated " + label + " matches its local build");
   }
-  console.log(JSON.stringify({ invite: true, admin: true, presence: true, staged }));
+  for (const key of ["loaderUrl", "dataUrl", "frameworkUrl", "codeUrl"]) await verifyAsset(manifest[key], key);
+  const cinematics = await readdir(join(playerDirectory, "StreamingAssets", "Cinematics")).catch((error) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  const videos = cinematics.filter((name) => name.endsWith(".webm")).sort();
+  for (const name of videos) {
+    const path = manifest.streamingAssetsUrl + "/Cinematics/" + name;
+    assert.equal((await call(path, { method: "HEAD" })).status, 401, name);
+    await verifyAsset(path, name, "video/webm");
+  }
+  const report = { invite: true, admin: true, play: true, presence: true, videos: videos.length, staged, assets };
+  await writeFile(join(work, "verification-report.json"), JSON.stringify(report, null, 2));
+  console.log(JSON.stringify(report));
 } finally {
   await runtime.dispose();
 }

@@ -152,6 +152,28 @@ async function waitForPlayer(cdp, seconds, previousTimeOrigin = 0) {
   throw new Error("The Unity player did not initialize in Chromium.");
 }
 
+function isSceneName(name) {
+  return typeof name === "string" && /^\w+$/.test(name);
+}
+
+async function expectScenes(events, eventIndex, names, seconds) {
+  if (!Array.isArray(names) || names.length === 0 || !names.every(isSceneName)) {
+    throw new Error("Expected a non-empty list of Unity scene names.");
+  }
+  const matches = names.map((name) => "HORIZON_SCENE_LOADED=" + name + " mode=");
+  let expectedIndex = 0;
+  for (let i = 0; i <= seconds; i++) {
+    while (eventIndex < events.length) {
+      if (events[eventIndex++].text?.startsWith(matches[expectedIndex])) {
+        expectedIndex++;
+        if (expectedIndex === names.length) return;
+      }
+    }
+    if (i < seconds) await wait(1000);
+  }
+  throw new Error("Chromium did not load the expected scene " + names[expectedIndex] + ".");
+}
+
 async function browserProfile(output, previousReport) {
   if (!previousReport) return { directory: join(output, "Profile"), port: 0 };
   const report = JSON.parse(await readFile(previousReport, "utf8"));
@@ -191,11 +213,21 @@ async function run(chrome, player, output, steps, seconds, previousReport) {
     await cdp.send("Page.navigate", { url });
     await waitForPlayer(cdp, seconds);
     await capture(cdp, join(output, "startup.png"));
+    let firstSceneEvent = 0;
     for (const step of steps) {
       if (step.reload) {
         const { result } = await cdp.send("Runtime.evaluate", { expression: "performance.timeOrigin", returnByValue: true });
+        firstSceneEvent = events.length;
         await cdp.send("Page.navigate", { url });
         await waitForPlayer(cdp, seconds, result.value);
+      } else if (step.diagnosticScene) {
+        if (!isSceneName(step.diagnosticScene)) throw new Error("Invalid diagnostic scene name.");
+        const firstDiagnosticEvent = events.length;
+        const { exceptionDetails } = await cdp.send("Runtime.evaluate", {
+          expression: 'window.horizonUnity.SendMessage("_GameManager", "LoadScene", ' + JSON.stringify(step.diagnosticScene) + ")",
+        });
+        if (exceptionDetails) throw new Error("Unity rejected diagnostic scene " + step.diagnosticScene + ".");
+        await expectScenes(events, firstDiagnosticEvent, [step.diagnosticScene], step.seconds ?? 60);
       } else if (step.key || step.keys) {
         const keys = (step.keys ?? [step]).map(({ key, code, vk }) => ({ key, code: code ?? key, windowsVirtualKeyCode: vk }));
         for (const key of keys) await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", ...key });
@@ -211,6 +243,7 @@ async function run(chrome, player, output, steps, seconds, previousReport) {
         await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...pointer });
       }
       await wait(step.wait ?? 0);
+      if (step.expectScenes) await expectScenes(events, firstSceneEvent, step.expectScenes, step.seconds ?? 60);
       if (Number.isSafeInteger(step.capture)) await capture(cdp, join(output, String(step.capture) + ".png"));
       if (step.follow) steps.push(...await followSteps(output, step.follow, step.seconds ?? 120));
     }
