@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { execFile, spawn } from "node:child_process";
@@ -57,7 +58,20 @@ function connect(url, onEvent) {
   };
 }
 
-async function serve(player, response, request) {
+async function playerRevision(player) {
+  const build = join(player, "Build");
+  const names = (await readdir(build)).sort();
+  const wasm = names.find((name) => name.endsWith(".wasm"));
+  if (!wasm) throw new Error("Expected an uncompressed Unity WebAssembly player.");
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(join(build, wasm))) hash.update(chunk);
+  const wasmSha256 = hash.digest("hex");
+  const timestamps = await Promise.all(names.map(async (name) => (await stat(join(build, name))).mtimeMs));
+  const version = createHash("sha256").update(JSON.stringify([wasmSha256, names, timestamps])).digest("hex").slice(0, 16);
+  return { version, wasmSha256 };
+}
+
+async function serve(player, version, response, request) {
   const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
   const file = resolve(player, "." + (path === "/" ? "/index.html" : path));
   if (!file.startsWith(player + sep)) {
@@ -66,7 +80,8 @@ async function serve(player, response, request) {
   }
   if (file === join(player, "index.html")) {
     const html = await readFile(file, "utf8");
-    const instrumented = html.replace(/\.then\(\s*\(unityInstance\)\s*=>\s*\{/, "$& window.horizonUnity = unityInstance;");
+    const instrumented = html.replace(/\.then\(\s*\(unityInstance\)\s*=>\s*\{/, "$& window.horizonUnity = unityInstance;")
+      .replace(/buildUrl\s*\+\s*"\/[^"]+"/g, (url) => url.slice(0, -1) + "?build=" + version + '"');
     response.writeHead(200, { "Content-Type": "text/html" }).end(instrumented);
     return;
   }
@@ -218,9 +233,10 @@ export async function openChromium(chrome, directory, output, events) {
 
 async function run(chrome, player, output, steps, seconds, previousReport) {
   const profile = await browserProfile(output, previousReport);
+  const revision = await playerRevision(player);
   await mkdir(output);
   const server = createServer((request, response) => {
-    serve(player, response, request).catch(() => {
+    serve(player, revision.version, response, request).catch(() => {
       if (response.headersSent) response.destroy();
       else response.writeHead(404).end();
     });
@@ -282,7 +298,7 @@ async function run(chrome, player, output, steps, seconds, previousReport) {
     const metrics = await cdp.send("Performance.getMetrics");
     const processes = await processMemory(port).catch(() => []);
     const state = evaluation.result.value;
-    const report = { origin: url, profileDirectory: profile.directory, state, metrics: metrics.metrics, processes, steps, events };
+    const report = { origin: url, profileDirectory: profile.directory, revision, state, metrics: metrics.metrics, processes, steps, events };
     await writeFile(join(output, "browser-report.json"), JSON.stringify(report, null, 2));
     console.log(JSON.stringify({ state, scenes: events.filter(({ text }) => text?.startsWith("HORIZON_SCENE_LOADED=")) }));
     if (!state.ready) process.exitCode = 1;
