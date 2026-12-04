@@ -5,7 +5,6 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBrotliDecompress, createGunzip } from "node:zlib";
-import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { hash, newToken, playerName } from "../src/identity.mjs";
 import { stageUnity } from "./stage-unity.mjs";
 
@@ -18,12 +17,15 @@ async function digest(stream) {
 const [source, output] = process.argv.slice(2);
 if (!source || !output) throw new Error("Usage: node tools/verify-unity-local.mjs <player> <new-output>");
 const root = fileURLToPath(new URL("../", import.meta.url));
+const playerDirectory = resolve(source);
 const work = resolve(output);
 await mkdir(work);
+process.chdir(work);
+const { Miniflare, convertV4MiniflareOptions } = await import("miniflare");
 const directory = join(work, "public");
 await mkdir(directory);
 const config = JSON.parse(await readFile(join(root, "wrangler.jsonc"), "utf8"));
-const staged = await stageUnity(resolve(source), join(directory, "game"), join(work, "staging"));
+const staged = await stageUnity(playerDirectory, join(directory, "game"), join(work, "staging"));
 const admin = newToken();
 const runtime = new Miniflare(convertV4MiniflareOptions({
   name: config.name,
@@ -79,7 +81,7 @@ try {
     const request = await call(manifest[key], { headers });
     assert.equal(request.status, 200, key);
     const relative = manifest[key].slice("/game/".length);
-    const file = createReadStream(join(source, relative));
+    const file = createReadStream(join(playerDirectory, relative));
     // Some workerd bridges return an already decoded body.
     const header = request.headers.get("Content-Encoding");
     let expected = file;

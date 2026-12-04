@@ -1,9 +1,9 @@
-import { createReadStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { execFile, spawn } from "node:child_process";
-import { extname, join, resolve, sep } from "node:path";
+import { dirname, extname, join, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -12,11 +12,15 @@ const mime = {
   ".css": "text/css", ".png": "image/png", ".webm": "video/webm", ".json": "application/json",
 };
 
-async function readyPort(profile, browser) {
+async function debugPort(profile) {
+  const value = await readFile(join(profile, "DevToolsActivePort"), "utf8").catch(() => "");
+  return Number(value.split(/\r?\n/)[0]);
+}
+
+async function readyPort(profile, browser, previousPort) {
   for (let i = 0; i < 120 && browser.exitCode === null; i++) {
-    const value = await readFile(join(profile, "DevToolsActivePort"), "utf8").catch(() => "");
-    const port = Number(value.split(/\r?\n/)[0]);
-    if (port > 0) return port;
+    const port = await debugPort(profile);
+    if (port > 0 && port !== previousPort) return port;
     await wait(250);
   }
   throw new Error("Chromium did not open its isolated DevTools endpoint.");
@@ -136,42 +140,68 @@ async function followSteps(output, filename, seconds) {
   return [];
 }
 
-async function run(chrome, player, output, steps, seconds) {
+async function waitForPlayer(cdp, seconds, previousTimeOrigin = 0) {
+  for (let i = 0; i < seconds; i++) {
+    const initialized = await cdp.send("Runtime.evaluate", {
+      expression: "Boolean(window.horizonUnity) && performance.timeOrigin !== " + JSON.stringify(previousTimeOrigin),
+      returnByValue: true,
+    }).catch(() => null);
+    if (initialized?.result.value) return;
+    await wait(1000);
+  }
+  throw new Error("The Unity player did not initialize in Chromium.");
+}
+
+async function browserProfile(output, previousReport) {
+  if (!previousReport) return { directory: join(output, "Profile"), port: 0 };
+  const report = JSON.parse(await readFile(previousReport, "utf8"));
+  const base = new URL(report.origin ?? report.events.find(({ kind, url }) => kind === "http" && url)?.url);
+  if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port || !report.state.ready)
+    throw new Error("Expected a previous report from the isolated Chromium harness.");
+  const directory = resolve(report.profileDirectory ?? join(dirname(previousReport), "Profile"));
+  if (!(await stat(directory)).isDirectory()) throw new Error("The previous browser profile is missing.");
+  return { directory, port: Number(base.port) };
+}
+
+async function run(chrome, player, output, steps, seconds, previousReport) {
+  const profile = await browserProfile(output, previousReport);
   await mkdir(output);
-  const profile = join(output, "Profile");
   const server = createServer((request, response) => {
     serve(player, response, request).catch(() => {
       if (response.headersSent) response.destroy();
       else response.writeHead(404).end();
     });
   });
-  server.listen(0, "127.0.0.1");
+  server.listen(profile.port, "127.0.0.1");
   await once(server, "listening");
   const url = "http://127.0.0.1:" + server.address().port;
-  const browser = spawn(chrome, ["--headless", "--remote-debugging-port=0", "--user-data-dir=" + profile,
+  const oldPort = await debugPort(profile.directory);
+  const browser = spawn(chrome, ["--headless", "--remote-debugging-port=0", "--user-data-dir=" + profile.directory,
     "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
     "--window-size=1280,800", "about:blank"], { windowsHide: true });
+  browser.stderr.pipe(createWriteStream(join(output, "chromium.log"), { flags: "wx" }));
   const events = [];
   let cdp;
   try {
-    const port = await readyPort(profile, browser);
+    const port = await readyPort(profile.directory, browser, oldPort);
     const targets = await fetch("http://127.0.0.1:" + port + "/json/list").then((response) => response.json());
     cdp = connect(targets.find(({ type }) => type === "page").webSocketDebuggerUrl, (event) => recordEvent(events, event));
     await once(cdp.socket, "open");
     await Promise.all(["Page.enable", "Runtime.enable", "Network.enable", "Performance.enable"].map((method) => cdp.send(method)));
     await cdp.send("Page.navigate", { url });
-    for (let i = 0; i < seconds; i++) {
-      const initialized = await cdp.send("Runtime.evaluate", { expression: "Boolean(window.horizonUnity)", returnByValue: true });
-      if (initialized.result.value) break;
-      await wait(1000);
-    }
+    await waitForPlayer(cdp, seconds);
     await capture(cdp, join(output, "startup.png"));
     for (const step of steps) {
-      if (step.key) {
-        const key = { key: step.key, code: step.code ?? step.key, windowsVirtualKeyCode: step.vk };
-        await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", ...key });
+      if (step.reload) {
+        const { result } = await cdp.send("Runtime.evaluate", { expression: "performance.timeOrigin", returnByValue: true });
+        await cdp.send("Page.navigate", { url });
+        await waitForPlayer(cdp, seconds, result.value);
+      } else if (step.key || step.keys) {
+        const keys = (step.keys ?? [step]).map(({ key, code, vk }) => ({ key, code: code ?? key, windowsVirtualKeyCode: vk }));
+        for (const key of keys) await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", ...key });
         await wait(step.hold ?? 25);
-        await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+        if (Number.isSafeInteger(step.captureHeld)) await capture(cdp, join(output, String(step.captureHeld) + ".png"));
+        for (const key of keys.reverse()) await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
       } else if (step.click) {
         const [x, y] = step.click;
         await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
@@ -191,10 +221,19 @@ async function run(chrome, player, output, steps, seconds) {
     const metrics = await cdp.send("Performance.getMetrics");
     const processes = await processMemory(port).catch(() => []);
     const state = evaluation.result.value;
-    await writeFile(join(output, "browser-report.json"), JSON.stringify({ state, metrics: metrics.metrics, processes, events }, null, 2));
+    const report = { origin: url, profileDirectory: profile.directory, state, metrics: metrics.metrics, processes, steps, events };
+    await writeFile(join(output, "browser-report.json"), JSON.stringify(report, null, 2));
     console.log(JSON.stringify({ state, scenes: events.filter(({ text }) => text?.startsWith("HORIZON_SCENE_LOADED=")) }));
     if (!state.ready) process.exitCode = 1;
+  } catch (error) {
+    await writeFile(join(output, "browser-failure.json"), JSON.stringify({ origin: url, error: error.message, steps, events }, null, 2));
+    throw error;
   } finally {
+    if (cdp && browser.exitCode === null) {
+      const exiting = once(browser, "exit");
+      void cdp.send("Browser.close").catch(() => {});
+      await Promise.race([exiting, wait(5000)]);
+    }
     if (cdp) cdp.socket.close();
     if (browser.exitCode === null) browser.kill();
     server.closeAllConnections();
@@ -202,7 +241,7 @@ async function run(chrome, player, output, steps, seconds) {
   }
 }
 
-const [chromePath, playerPath, outputPath, stepsPath, startupSeconds] = process.argv.slice(2);
-if (!chromePath || !playerPath || !outputPath) throw new Error("Usage: chromium.mjs <chrome> <player> <new-output> [steps.json] [startup-seconds]");
+const [chromePath, playerPath, outputPath, stepsPath, startupSeconds, previousReport] = process.argv.slice(2);
+if (!chromePath || !playerPath || !outputPath) throw new Error("Usage: chromium.mjs <chrome> <player> <new-output> [steps.json] [startup-seconds] [previous-report.json]");
 const steps = stepsPath ? JSON.parse(await readFile(stepsPath, "utf8")) : [];
-await run(resolve(chromePath), resolve(playerPath), resolve(outputPath), steps, Number(startupSeconds ?? 180));
+await run(resolve(chromePath), resolve(playerPath), resolve(outputPath), steps, Number(startupSeconds ?? 180), previousReport);

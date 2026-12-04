@@ -23,11 +23,19 @@ O planejamento do portal mede os arquivos reais, a quantidade de partes por recu
 
 O verificador local provisiona um convite e credenciais descartáveis no Miniflare. Testa autenticação de jogador e administrador, presença e os quatro recursos reais do player. Ele compara os hashes dos bytes que o Worker devolve com os da build local. O Pass 7 passou nessa verificação e iniciou em Chromium com 512 MiB de heap Wasm.
 
+No pacote Brotli verificado, a resposta maior usa 34 leituras de partes, duas consultas a Static Assets e uma consulta D1 de sessão. São 37 operações no caminho observado no código, abaixo do limite de 50 do Workers Free. Para 50 jogadores durante oito horas, um heartbeat a cada 120 segundos produz 12.000 chamadas e até 12.000 atualizações de presença, antes de logins e cargas. As cotas diárias da conta incluem 100.000 chamadas Workers, 100.000 linhas escritas e cinco milhões de linhas lidas no D1. O teste local confirma o formato, a autorização e os bytes. O uso de CPU no Worker Free e a experiência de download em produção continuam pendentes de medição. [Limites do Cloudflare Workers](https://developers.cloudflare.com/workers/platform/limits/) · [Cotas Cloudflare D1](https://developers.cloudflare.com/d1/platform/pricing/)
+
 Uma tentativa nova reutiliza a cópia existente e escreve Player, logs e relatórios num diretório próprio. A primeira build gerou o player das 501 cenas e concluiu IL2CPP e Emscripten. A Unity sinalizou 11.290 erros de limpeza no editor, com 7.333 em tk2dSprite e 3.957 em tk2dUtil. O lançador rejeitou a homologação desse resultado. As duas correções do 2D Toolkit deixam os ativos persistentes intactos e conservam a limpeza normal do player em execução.
 
 ~~~powershell
 python native-web/Campaign/pass7.py integration-01 --build-only --attempt clean-02 --unity "<unity-2020.2.2f1>"
 ~~~
+
+## Evidência no Chromium
+
+- O relatório local em obj/chromium-full-play/browser-report.json registra Pre_Menu_Intro, Menu_Title, Opening_Sequence, Knight_Pickup e Tutorial_01. Prologue e Intro emitiram os eventos de preparação e início. A captura 4.png mostra Cuphead e seu HUD no tutorial.
+- No tutorial, o teste mediu 512 MiB de heap Wasm. O renderer associado ao jogo estava com cerca de 2,21 GiB de working set e 2,18 GiB de memória privada. São amostras naquele ponto da sessão.
+- O console sinalizou oito pares de sprites rosas de Parry com geometria incompatível. A inspeção dos PNGs do export confirmou dimensões distintas nos oito pares, com metadados de pivô normalizado e PPU coincidentes no primeiro. O runtime usa a pose normal quando rejeita a variante. A fidelidade visual desse efeito permanece pendente.
 
 ## Baseline de auditoria
 
