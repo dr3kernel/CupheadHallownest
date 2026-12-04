@@ -36,6 +36,25 @@ def parry_source(name, current):
     if not current.startswith(prefix):
         raise ValueError(f"Expected the static runtime source for {name}.")
     return prefix + (HERE.parent.parent / "src" / name).read_text(encoding="utf-8-sig")
+
+
+def patch_web_save_sync(text):
+    callback = ("\t\tCoreLoop.InvokeNext(() =>\n\t\t{\n\t\t\tif (callback != null)\n"
+                "\t\t\t{\n\t\t\t\tcallback(successful);\n")
+    sync = ("#if UNITY_WEBGL && !UNITY_EDITOR\n"
+            "\t\tif (successful) HorizonWebGLBootstrap.SyncSaveSlots();\n"
+            "#endif\n")
+    for name in ("WriteSaveSlot", "ClearSaveSlot"):
+        pattern = re.compile(rf"(?ms)^\tpublic override void {name}\([^\n]*\n.*?^\t\}}$")
+        matches = list(pattern.finditer(text))
+        if len(matches) != 1:
+            raise ValueError(f"Expected one DesktopPlatform.{name} method.")
+        method = matches[0]
+        if sync + callback in method[0]:
+            continue
+        rewritten = exactly_once(method[0], callback, sync + callback)
+        text = text[:method.start()] + rewritten + text[method.end():]
+    return text
 MEDIA = {"atlas_equip_icons": (".png", 111), "atlas_player": (".png", 2392),
          "atlas_playerfx": (".png", 79), "atlas_weaponcharms_dlc": (".png", 519),
          "audio": (".wav", 176), "hud": (".png", 36)}
@@ -159,6 +178,7 @@ def configure(run):
     stage(SCENES + "Pre_Menu_Intro.unity", fix_config_component)
     stage(SCRIPTS + "tk2dSprite.cs", patch_edit_mesh_cleanup)
     stage(SCRIPTS + "tk2dUtil.cs", patch_persistent_asset_guard)
+    stage(SCRIPTS + "DesktopPlatform.cs", patch_web_save_sync)
     for name in PARRY_SOURCES:
         stage(SCRIPTS + "CupheadStatic/" + name, lambda text: parry_source(name, text))
 
@@ -207,11 +227,15 @@ def main():
     parser.add_argument("--unity", type=Path)
     parser.add_argument("--build-only", action="store_true")
     parser.add_argument("--attempt", help="Keep the new player and log in a separate named attempt.")
+    parser.add_argument("--scripts-only-from", help="Copy a clean attempt and ask Unity to build only scripts.")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z0-9-]+", args.run):
         parser.error("Invalid campaign run name.")
     if args.attempt and (not args.build_only or not re.fullmatch(r"[a-z0-9-]+", args.attempt)):
         parser.error("--attempt requires --build-only and a lowercase identifier.")
+    if args.scripts_only_from and (not args.attempt or args.scripts_only_from == args.attempt or
+                                  not re.fullmatch(r"[a-z0-9-]+", args.scripts_only_from)):
+        parser.error("--scripts-only-from requires distinct lowercase identifiers for the base and new attempt.")
     if args.build_only and args.unity is None:
         parser.error("--build-only requires --unity.")
     if args.reuse_cache and args.snapshot is None or args.build_only and args.snapshot:
@@ -225,12 +249,14 @@ def main():
                 assert_unity_idle()
                 project = run / "Project"
                 targets = (project / (SCRIPTS + "tk2dSprite.cs"), project / (SCRIPTS + "tk2dUtil.cs"),
-                           project / "Assets/Editor/HorizonCampaignBuild.cs")
+                           project / (SCRIPTS + "DesktopPlatform.cs"), project / "Assets/Editor/HorizonCampaignBuild.cs",
+                           project / "Assets/Scripts/HorizonWebGLBootstrap.cs")
                 parry = tuple(project / (SCRIPTS + "CupheadStatic/" + name) for name in PARRY_SOURCES)
                 if any(target.resolve() != target for target in targets + parry):
                     raise ValueError("Retry patch paths may not be redirected.")
-                mesh, utilities, method = targets
-                for target, patch in ((mesh, patch_edit_mesh_cleanup), (utilities, patch_persistent_asset_guard)):
+                mesh, utilities, desktop, method, bootstrap = targets
+                for target, patch in ((mesh, patch_edit_mesh_cleanup), (utilities, patch_persistent_asset_guard),
+                                      (desktop, patch_web_save_sync)):
                     original = target.read_text(encoding="utf-8-sig")
                     updated = patch(original)
                     if updated != original:
@@ -241,6 +267,7 @@ def main():
                     if updated != current:
                         target.write_text(updated, encoding="utf-8")
                 shutil.copyfile(HERE / method.name, method)
+                shutil.copyfile(HERE.parent / bootstrap.name, bootstrap)
         else:
             assert_unity_idle()
             if args.snapshot:
@@ -250,7 +277,7 @@ def main():
             editor = args.unity.resolve(strict=True) / "Editor/Unity.exe"
             if not editor.is_file() or not (editor.parent / "Data/PlaybackEngines/WebGLSupport").is_dir():
                 raise ValueError("Unity WebGL module not found.")
-            build(editor, run, args.attempt)
+            build(editor, run, args.attempt, args.scripts_only_from)
     except (OSError, ValueError) as error:
         sys.exit(str(error))
 

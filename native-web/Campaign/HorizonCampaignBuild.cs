@@ -99,7 +99,15 @@ public static class HorizonCampaignBuild
         PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.WebGL, ManagedStrippingLevel.Low);
 
         string player = Path.Combine(outputDirectory, "Player");
-        if (Directory.Exists(player) || File.Exists(player))
+        bool scriptsOnly = Environment.GetEnvironmentVariable("HORIZON_CAMPAIGN_SCRIPTS_ONLY") == "1";
+        BuildOptions options = BuildOptions.DetailedBuildReport;
+        if (scriptsOnly)
+        {
+            if (!File.Exists(Path.Combine(player, "index.html")))
+                throw new IOException("Scripts-only builds require a staged WebGL player.");
+            options |= BuildOptions.BuildScriptsOnly;
+        }
+        else if (Directory.Exists(player) || File.Exists(player))
             throw new IOException("Choose a fresh run before building again.");
 
         BuildReport report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
@@ -107,7 +115,7 @@ public static class HorizonCampaignBuild
             target = BuildTarget.WebGL,
             scenes = scenes,
             locationPathName = player,
-            options = BuildOptions.DetailedBuildReport,
+            options = options,
         });
         var status = new BuildStatus
         {

@@ -116,7 +116,7 @@ export async function processMemory(port) {
     if (!processIds.length) return [];
     const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
       "Get-Process -ErrorAction SilentlyContinue -Id " + processIds.join(",") +
-      " | Select-Object Id,WorkingSet64,PrivateMemorySize64 | ConvertTo-Json -Compress"], { windowsHide: true });
+      " | Select-Object Id,WorkingSet64,PeakWorkingSet64,PrivateMemorySize64 | ConvertTo-Json -Compress"], { windowsHide: true });
     const samples = JSON.parse(stdout);
     return [samples].flat().map((sample) => ({ ...sample, role: processInfo.find(({ id }) => id === sample.Id)?.type }));
   } finally {
@@ -237,6 +237,7 @@ async function run(chrome, player, output, steps, seconds, previousReport) {
     await waitForPlayer(cdp, seconds);
     await capture(cdp, join(output, "startup.png"));
     let firstSceneEvent = 0;
+    const followed = new Set();
     for (const step of steps) {
       if (step.reload) {
         const { result } = await cdp.send("Runtime.evaluate", { expression: "performance.timeOrigin", returnByValue: true });
@@ -268,7 +269,11 @@ async function run(chrome, player, output, steps, seconds, previousReport) {
       await wait(step.wait ?? 0);
       if (step.expectScenes) await expectScenes(events, firstSceneEvent, step.expectScenes, step.seconds ?? 60);
       if (Number.isSafeInteger(step.capture)) await capture(cdp, join(output, String(step.capture) + ".png"));
-      if (step.follow) steps.push(...await followSteps(output, step.follow, step.seconds ?? 120));
+      if (step.follow) {
+        if (followed.has(step.follow)) throw new Error("Repeated Chromium continuation " + step.follow + ".");
+        followed.add(step.follow);
+        steps.push(...await followSteps(output, step.follow, step.seconds ?? 120));
+      }
     }
     const evaluation = await cdp.send("Runtime.evaluate", {
       expression: "({ ready: Boolean(window.horizonUnity), wasmHeapBytes: window.horizonUnity?.Module?.HEAPU8?.byteLength ?? null, canvas: [document.querySelector('canvas')?.width,document.querySelector('canvas')?.height] })",

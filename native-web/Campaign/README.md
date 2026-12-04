@@ -37,6 +37,12 @@ Uma tentativa nova reutiliza a cópia existente e escreve Player, logs e relató
 python native-web/Campaign/pass7.py integration-01 --build-only --attempt clean-04 --unity "<unity-2020.2.2f1>"
 ~~~
 
+Após uma build limpa, `--scripts-only-from` copia seu player para a nova tentativa e solicita à Unity a recompilação dos scripts. A opção serve para mudanças de código em uma campanha com os mesmos dados importados e a mesma lista de cenas. A tentativa original conserva o player e os relatórios.
+
+~~~powershell
+python native-web/Campaign/pass7.py integration-01 --build-only --attempt scripts-05 --scripts-only-from clean-04 --unity "<unity-2020.2.2f1>"
+~~~
+
 ## Evidência no Chromium
 
 - O relatório local em obj/chromium-full-play/browser-report.json registra Pre_Menu_Intro, Menu_Title, Opening_Sequence, Knight_Pickup e Tutorial_01. Prologue e Intro emitiram os eventos de preparação e início. A captura 4.png mostra Cuphead e seu HUD no tutorial.
@@ -45,6 +51,8 @@ python native-web/Campaign/pass7.py integration-01 --build-only --attempt clean-
 - A primeira build rejeitou os oito pares rosas de Parry. Os 16 PNGs locais têm tamanhos de recorte distintos entre cada par. Os metadados coincidem em todos os pares, com pivô normalizado `(0,50, 0,38)` e PPU `0,9142857`. A integração WebGL trata PNGs independentes que ocupam a textura inteira como recortes distintos e compara seus pivôs normalizados. A troca mantém os sprites já importados e a sequência de oito quadros a 30 FPS. A verificação de atlas empacotado continua exigindo o retângulo e pivô em pixels. A confirmação visual em combate depende do novo player.
 - Em `obj/chromium-campaign-diagnostic`, Dirtmouth abriu por carregamento direto (`2.png`). Pelo poço, os controles do jogo acionaram a descida para `Crossroads_01` (`8.png`) e a subida para Dirtmouth (`39.png`). O relatório registra ambas as transições como aditivas. Cuphead usou o banco (`30.png`, `42.png`) e ouviu Elderbug (`34.png`). O texto do diálogo teve contraste baixo. Em dois testes, recarregar a página após sentar retornou a King’s Pass (`35.png`, `36.png`, `43.png`, `44.png`), inclusive após chegar a Dirtmouth pela subida nativa. O resultado do banco difere do teste de persistência após sair pelo menu.
 - A arena `GG_Gruz_Mother` abriu por carregamento direto. Gruz Mother atacou Cuphead e os disparos do jogador atingiram a chefe e renderam Alma (`45.png`, `52.png`, `55.png`). A entrada por Godhome e a vitória continuam pendentes.
+- `obj/chromium-regions-check/browser-report.json` registra a abertura direta de Greenpath, City of Tears, Crystal Peak e Deepnest. City of Tears também carregou `Ruins1_17` pela rota aditiva durante o percurso. Na arena `GG_False_Knight`, aberta por diagnóstico, o jogador disparou enquanto o chefe saltava e atacava (`16.png`, `19.png`).
+- O mesmo relatório registra duas operações de troca do arquivo de slot. Ao sentar no banco, o jogo gravou no sistema de arquivos virtual, porém o SHA-256 do slot persistido permanecia igual depois de quatro segundos. Ao escolher **Quit to Menu**, o navegador registrou a sincronização, o hash mudou e o slot abriu novamente em Dirtmouth (`31.png`, `33.png`). O patch usa `JS_FileSystem_Sync` da Unity após gravação ou limpeza bem-sucedida de um slot WebGL. O novo player deve confirmar o retorno ao banco após recarregar sem passar pelo menu. [Persistência do sistema de arquivos WebGL](https://docs.unity3d.com/es/2018.3/Manual/webgl-debugging.html)
 
 ## Baseline de auditoria
 

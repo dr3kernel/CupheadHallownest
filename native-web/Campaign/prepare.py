@@ -75,7 +75,7 @@ def assert_unity_idle():
         raise ValueError("Unity is already running or its state could not be checked.")
 
 
-def build(editor, work, attempt=None):
+def build(editor, work, attempt=None, scripts_only_from=None):
     import msvcrt
 
     # The same ignored root is shared by all run names in this workspace.
@@ -89,6 +89,7 @@ def build(editor, work, attempt=None):
         output = work
         environment = dict(os.environ)
         environment.pop("HORIZON_CAMPAIGN_ATTEMPT", None)
+        environment.pop("HORIZON_CAMPAIGN_SCRIPTS_ONLY", None)
         if attempt:
             output = work / "Attempts" / attempt
             if output.resolve() != output:
@@ -97,6 +98,16 @@ def build(editor, work, attempt=None):
             environment["HORIZON_CAMPAIGN_ATTEMPT"] = attempt
         elif (output / "unity.log").exists():
             raise ValueError("The run already has a Unity log. Use a fresh attempt identifier.")
+        if scripts_only_from:
+            baseline = work / "Attempts" / scripts_only_from
+            if baseline.resolve() != baseline:
+                raise ValueError("The baseline attempt directory may not be redirected.")
+            base_status = json.loads((baseline / "build-status.json").read_text(encoding="utf-8-sig"))
+            if (base_status.get("result") != "Succeeded" or base_status.get("errors") != 0 or
+                    base_status.get("scenes") != EXPECTED_SCENES or not (baseline / "Player/index.html").is_file()):
+                raise ValueError("A scripts-only attempt needs a clean player for all 501 scenes.")
+            shutil.copytree(baseline / "Player", output / "Player", ignore=reject_links)
+            environment["HORIZON_CAMPAIGN_SCRIPTS_ONLY"] = "1"
         log = output / "unity.log"
         result = subprocess.run(
             [str(editor), "-batchmode", "-nographics", "-quit", "-buildTarget", "WebGL",

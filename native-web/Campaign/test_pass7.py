@@ -1,6 +1,6 @@
 import unittest
 
-from pass7 import patch_edit_mesh_cleanup, patch_persistent_asset_guard, patch_transition
+from pass7 import patch_edit_mesh_cleanup, patch_persistent_asset_guard, patch_transition, patch_web_save_sync
 
 
 class Pass7PatchTests(unittest.TestCase):
@@ -21,6 +21,17 @@ class Pass7PatchTests(unittest.TestCase):
         self.assertIn("UnityEditor.EditorUtility.IsPersistent(obj)", updated)
         self.assertTrue(updated.endswith(original))
         self.assertEqual(updated, patch_persistent_asset_guard(updated))
+
+    def test_web_sync_runs_only_after_success_in_each_local_slot_mutation(self):
+        body = ("\t{\n\t\tCoreLoop.InvokeNext(() =>\n\t\t{\n\t\t\tif (callback != null)\n"
+                "\t\t\t{\n\t\t\t\tcallback(successful);\n\t\t\t}\n\t\t});\n\t}\n")
+        original = "".join(f"\tpublic override void {name}(int slotIndex, Action<bool> callback)\n{body}"
+                           for name in ("WriteSaveSlot", "ClearSaveSlot", "OtherMethod"))
+        updated = patch_web_save_sync(original)
+        self.assertEqual(updated.count("#if UNITY_WEBGL && !UNITY_EDITOR\n"
+                                       "\t\tif (successful) HorizonWebGLBootstrap.SyncSaveSlots();\n#endif\n"), 2)
+        self.assertTrue(updated.endswith(f"\tpublic override void OtherMethod(int slotIndex, Action<bool> callback)\n{body}"))
+        self.assertEqual(updated, patch_web_save_sync(updated))
 
     def test_change_is_scoped_to_the_transition_component(self):
         entry = (

@@ -5,6 +5,11 @@ public static class HorizonWebGLBootstrap
 {
     private static bool registered;
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+    [System.Runtime.InteropServices.DllImport("__Internal", EntryPoint = "JS_FileSystem_Sync")]
+    public static extern void SyncSaveSlots();
+#endif
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void Init()
     {
