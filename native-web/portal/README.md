@@ -1,5 +1,7 @@
 # Portal Horizon
 
+O staging gera URLs em `/game/v/<sha256>/` e mantém `/game/build.json` como entrada autenticada. Uma mudança de conteúdo invalida a revisão anterior. A revalidação usa cache privado e `ETag` vinculado à sessão. Após logout, a sessão anterior recebe `401` mesmo se enviar um validador em cache. Preserve o staging anterior junto com sua versão do Worker para rollback.
+
 Portal de convite para o futuro player Unity WebGL. A página inicial funciona em PC e celular. O painel privado lista nome, presença e último acesso. A UI aguarda a build local do AGY e ativa **Jogar** quando o manifesto está disponível.
 
 ## Rodar localmente

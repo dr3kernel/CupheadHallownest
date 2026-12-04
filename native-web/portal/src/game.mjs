@@ -1,4 +1,7 @@
+import { hash } from "./identity.mjs";
+
 export const GAME_ENTRY = "/game/build.json";
+export const PRIVATE_GAME_CACHE = "private, no-cache";
 // Leave room under the Workers Free subrequest limit for authentication and manifest lookups.
 export const MAX_PARTS = 44;
 export const PART_BYTES = 24 * 1024 * 1024;
@@ -55,23 +58,53 @@ function mediaBody(env, url, parts) {
   });
 }
 
-export async function gameAsset(env, url, path, method) {
-  const response = await asset(env, url, path, method);
-  if (response.ok) return new Response(response.body, {
-    status: response.status, headers: gameHeaders(path, response), encodeBody: "manual",
-  });
-  if (response.status !== 404 || path === GAME_ENTRY) return response;
+export async function gameAsset(env, url, request, sessionHash) {
+  const path = url.pathname;
+  const method = request.method;
+  async function validator(digest) {
+    // A validator from another session must not select a cached response.
+    const tag = '"' + await hash(sessionHash + ":" + digest) + '"';
+    const headers = new Headers({ ETag: tag, Vary: "Cookie", "Cache-Control": PRIVATE_GAME_CACHE });
+    const validators = request.headers.get("If-None-Match")?.split(",").map((value) => value.trim());
+    const fresh = validators?.some((value) => value === "*" || value === tag || value === "W/" + tag);
+    return { headers, fresh };
+  }
+  if (path === GAME_ENTRY) {
+    const response = await asset(env, url, path);
+    if (!response.ok) return new Response(null, { status: response.status });
+    const manifest = await response.text();
+    const { headers, fresh } = await validator(await hash(manifest));
+    if (fresh) return new Response(null, { status: 304, headers });
+    headers.set("Content-Type", "application/json; charset=utf-8");
+    return new Response(method === "HEAD" ? null : manifest, { headers });
+  }
+
+  const route = /^\/game\/v\/([a-f0-9]{64})\/((?:Build|StreamingAssets)\/.+)$/.exec(path);
+  if (!route) return new Response(null, { status: 404 });
+  const [, version, relative] = route;
   const map = await asset(env, url, MAP_PATH);
-  if (!map.ok) return response;
-  const entries = await map.json();
-  const entry = Object.hasOwn(entries, path) ? entries[path] : null;
-  if (!entry || !Number.isSafeInteger(entry.size) || entry.size <= 0 || entry.size > MAX_PARTS * PART_BYTES ||
-      !Array.isArray(entry.parts) ||
-      entry.parts.length === 0 || entry.parts.length > MAX_PARTS ||
-      !entry.parts.every((part) => /^\/game\/_chunks\/[a-f0-9]{64}-\d+\.bin$/.test(part))) return response;
-  const headers = gameHeaders(path);
+  if (!map.ok) return new Response(null, { status: map.status });
+  const index = await map.json();
+  const entry = version === index.version && index.entries && Object.hasOwn(index.entries, relative)
+    ? index.entries[relative] : null;
+  if (!entry || !/^[a-f0-9]{64}$/.test(entry.sha256) || !Number.isSafeInteger(entry.size) ||
+      entry.size <= 0 || entry.size > MAX_PARTS * PART_BYTES ||
+      !Array.isArray(entry.parts) || entry.parts.length > MAX_PARTS ||
+      !entry.parts.every((part) => /^_chunks\/[a-f0-9]{64}-\d+\.bin$/.test(part))) {
+    return new Response(null, { status: 404 });
+  }
+  const { headers: cache, fresh } = await validator(version + ":" + entry.sha256);
+  if (fresh) return new Response(null, { status: 304, headers: cache });
+
+  const direct = entry.parts.length ? null : await asset(env, url, path, method);
+  if (direct && !direct.ok) return direct;
+  const headers = gameHeaders(path, direct);
+  for (const [key, value] of cache) headers.set(key, value);
+  if (direct) return new Response(direct.body, { status: direct.status, headers, encodeBody: "manual" });
+
   headers.set("Content-Length", String(entry.size));
-  let body = method === "HEAD" ? null : mediaBody(env, url, entry.parts);
+  let body = method === "HEAD" ? null :
+    mediaBody(env, url, entry.parts.map((part) => "/game/v/" + version + "/" + part));
   if (body && globalThis.FixedLengthStream) {
     const stream = new FixedLengthStream(entry.size);
     void body.pipeTo(stream.writable).catch(() => console.error("Horizon Unity asset transfer failed"));

@@ -1,9 +1,9 @@
 import { createReadStream, createWriteStream } from "node:fs";
+import { createHash } from "node:crypto";
 import { copyFile, lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pipeline } from "node:stream/promises";
-import { hash } from "../src/identity.mjs";
 import { MAX_PARTS, PART_BYTES, validGamePath } from "../src/game.mjs";
 
 const MAX_ASSET = 25 * 1024 * 1024;
@@ -45,10 +45,9 @@ export async function stageUnity(source, destination, scratch, maxAsset = MAX_AS
     if (matches.length !== 1) throw new Error(`Esperado um arquivo ${key} em Build (encontrados: ${matches.length}).`);
     const name = matches[0].name;
     const relative = "Build/" + name;
-    manifest[key] = "/game/" + relative;
+    manifest[key] = relative;
     files.push([join(build, name), relative]);
   }
-  manifest.streamingAssetsUrl = "/game/StreamingAssets";
   async function addData(folder, relative) {
     for (const entry of await optionalEntries(folder)) {
       const input = join(folder, entry.name);
@@ -63,12 +62,12 @@ export async function stageUnity(source, destination, scratch, maxAsset = MAX_AS
 
   const resources = [];
   for (const [input, relative] of files) {
-    const url = "/game/" + relative;
+    const url = "/game/v/" + "0".repeat(64) + "/" + relative;
     if (!validGamePath(url)) throw new Error("Nome de recurso incompatível: " + relative);
     const state = await lstat(input);
     if (!state.isFile() || state.isSymbolicLink() || !state.size) throw new Error("Arquivo vazio ou inválido: " + relative);
     const parts = state.size <= maxAsset ? 1 : Math.ceil(state.size / partBytes);
-    resources.push({ input, relative, url, bytes: state.size, parts });
+    resources.push({ input, relative, bytes: state.size, parts });
   }
   const fileCount = resources.reduce((total, item) => total + item.parts, 2);
   const oversized = resources.filter(({ parts }) => parts > MAX_PARTS).map(({ relative }) => relative);
@@ -89,29 +88,59 @@ export async function stageUnity(source, destination, scratch, maxAsset = MAX_AS
   if (dirname(temporary) !== scratch) throw new Error("Diretório temporário fora do staging.");
   try {
     const media = {};
-    for (const { input, relative, url, bytes, parts: count } of resources) {
+    const revision = createHash("sha256");
+    let split = 0;
+    for (const { input, relative, bytes, parts: count } of resources.sort((a, b) =>
+      a.relative < b.relative ? -1 : a.relative === b.relative ? 0 : 1)) {
+      // Hash the staged bytes so validators describe exactly what the Worker serves.
+      const digest = createHash("sha256");
+      let copied = 0;
+      const parts = [];
       if (bytes <= maxAsset) {
         const output = join(temporary, relative);
         await mkdir(dirname(output), { recursive: true });
         await copyFile(input, output);
-        continue;
+        for await (const chunk of createReadStream(output)) {
+          copied += chunk.length;
+          digest.update(chunk);
+        }
+      } else {
+        split++;
+        const key = createHash("sha256").update(relative).digest("hex");
+        const folder = join(temporary, "_chunks");
+        await mkdir(folder, { recursive: true });
+        for (let i = 0; i < count; i++) {
+          const part = `${key}-${i}.bin`;
+          await pipeline(createReadStream(input, { start: i * partBytes, end: Math.min((i + 1) * partBytes, bytes) - 1 }),
+            async function* (chunks) {
+              for await (const chunk of chunks) {
+                copied += chunk.length;
+                digest.update(chunk);
+                yield chunk;
+              }
+            }, createWriteStream(join(folder, part), { flags: "wx" }));
+          parts.push("_chunks/" + part);
+        }
       }
-      const parts = [];
-      const key = await hash(url);
-      const folder = join(temporary, "_chunks");
-      await mkdir(folder, { recursive: true });
-      for (let i = 0; i < count; i++) {
-        const part = `${key}-${i}.bin`;
-        await pipeline(createReadStream(input, { start: i * partBytes, end: Math.min((i + 1) * partBytes, bytes) - 1 }),
-          createWriteStream(join(folder, part), { flags: "wx" }));
-        parts.push("/game/_chunks/" + part);
-      }
-      media[url] = { size: bytes, parts };
+      if (copied !== bytes) throw new Error("O tamanho do recurso mudou durante o staging: " + relative);
+      const sha256 = digest.digest("hex");
+      revision.update(JSON.stringify([relative, sha256]) + "\n");
+      media[relative] = { sha256, size: bytes, parts };
+    }
+    const version = revision.digest("hex");
+    const prefix = "/game/v/" + version + "/";
+    for (const key of Object.keys(manifest)) manifest[key] = prefix + manifest[key];
+    manifest.streamingAssetsUrl = prefix + "StreamingAssets";
+    const versionPath = join(temporary, "v", version);
+    await mkdir(versionPath, { recursive: true });
+    for (const name of ["Build", "StreamingAssets", "_chunks"]) {
+      if ((await optionalEntries(join(temporary, name))).length)
+        await rename(join(temporary, name), join(versionPath, name));
     }
     await writeFile(join(temporary, "build.json"), JSON.stringify(manifest));
-    await writeFile(join(temporary, "_media-map.json"), JSON.stringify(media));
+    await writeFile(join(temporary, "_media-map.json"), JSON.stringify({ version, entries: media }));
     await rename(temporary, destination);
-    return { files: fileCount, split: Object.keys(media).length };
+    return { files: fileCount, split, version };
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

@@ -10,6 +10,10 @@ import sys
 
 from inventory import EXPECTED_SCENES, ORDER_BASELINE, read_settings
 from prepare import HERE, WORK, assert_unity_idle, build
+from structural import (
+    VIDEOS, clear_embedded_video, heart_ring_wavs, patch_heart_ring_diagnostics, patch_save,
+    prove_video_duplicates, unity_guid,
+)
 
 SCENES = "Assets/Scenes/"
 SCRIPTS = "Assets/Scripts/Assembly-CSharp/"
@@ -24,11 +28,7 @@ TRANSITIONS = (
     ("Room_Final_Boss_Core", "2685", ("Room_Final_Boss_atrium", "right1"), ("Room_Final_Boss_Atrium", "right1")),
     ("Town", "4319", ("Grimm_Tent", "left1"), ("Grimm_Main_Tent", "left1")),
 )
-VIDEOS = (
-    "Blacksmith", "CharmSlugKiss", "FinalA", "FinalB", "FinalC", "FinalD", "FinalE", "Fountain",
-    "Intro", "MaskShatter", "MrMushroom", "Nailsmith", "NailsmithPaint", "Prologue",
-    "StagTunnelRun", "Telescope",
-)
+SAVE_PLUGIN = "Assets/Plugins/WebGL/HorizonSaveSync.jslib"
 
 
 def parry_source(name, current):
@@ -38,23 +38,6 @@ def parry_source(name, current):
     return prefix + (HERE.parent.parent / "src" / name).read_text(encoding="utf-8-sig")
 
 
-def patch_web_save_sync(text):
-    callback = ("\t\tCoreLoop.InvokeNext(() =>\n\t\t{\n\t\t\tif (callback != null)\n"
-                "\t\t\t{\n\t\t\t\tcallback(successful);\n")
-    sync = ("#if UNITY_WEBGL && !UNITY_EDITOR\n"
-            "\t\tif (successful) HorizonWebGLBootstrap.SyncSaveSlots();\n"
-            "#endif\n")
-    for name in ("WriteSaveSlot", "ClearSaveSlot"):
-        pattern = re.compile(rf"(?ms)^\tpublic override void {name}\([^\n]*\n.*?^\t\}}$")
-        matches = list(pattern.finditer(text))
-        if len(matches) != 1:
-            raise ValueError(f"Expected one DesktopPlatform.{name} method.")
-        method = matches[0]
-        if sync + callback in method[0]:
-            continue
-        rewritten = exactly_once(method[0], callback, sync + callback)
-        text = text[:method.start()] + rewritten + text[method.end():]
-    return text
 MEDIA = {"atlas_equip_icons": (".png", 111), "atlas_player": (".png", 2392),
          "atlas_playerfx": (".png", 79), "atlas_weaponcharms_dlc": (".png", 519),
          "audio": (".wav", 176), "hud": (".png", 36)}
@@ -124,7 +107,7 @@ def copy_snapshot(source, run, reuse_cache):
         print(f"Copied {folder}.", flush=True)
 
 
-def configure(run):
+def configure(run, video_evidence=None, cuphead_data=None):
     if run.parent != WORK.resolve() or run.resolve() != run:
         raise ValueError("Expected a disposable run under the local campaign-runs directory.")
     project = run / "Project"
@@ -178,9 +161,10 @@ def configure(run):
     stage(SCENES + "Pre_Menu_Intro.unity", fix_config_component)
     stage(SCRIPTS + "tk2dSprite.cs", patch_edit_mesh_cleanup)
     stage(SCRIPTS + "tk2dUtil.cs", patch_persistent_asset_guard)
-    stage(SCRIPTS + "DesktopPlatform.cs", patch_web_save_sync)
+    stage(SCRIPTS + "DesktopPlatform.cs", patch_save)
     for name in PARRY_SOURCES:
         stage(SCRIPTS + "CupheadStatic/" + name, lambda text: parry_source(name, text))
+    stage(SCRIPTS + "CupheadStatic/CupheadAudioSystem.cs", patch_heart_ring_diagnostics)
 
     stage(SCRIPTS + "PlayMakerUnity2DProxy.cs", lambda text: exactly_once(text,
         "\tpublic void Start()\n\t{\n",
@@ -198,14 +182,31 @@ def configure(run):
 
     destination = project / "Assets/StreamingAssets/Cinematics"
     additions = {SCRIPTS + "HorizonWebGLVideoPlayer.cs": HERE / "HorizonWebGLVideoPlayer.cs",
-                 "Assets/Editor/HorizonCampaignBuild.cs": HERE / "HorizonCampaignBuild.cs"}
+                 "Assets/Editor/HorizonCampaignBuild.cs": HERE / "HorizonCampaignBuild.cs",
+                 SAVE_PLUGIN: HERE / "HorizonSaveSync.jslib"}
     for filename in VIDEOS:
         relative = f"Assets/StreamingAssets/Cinematics/{filename}.webm"
         additions[relative] = project / f"Assets/VideoClip/{filename}.webm"
+    proof = {}
+    if video_evidence is not None:
+        proof = prove_video_duplicates(video_evidence, project)
+        script_guid = unity_guid(project / (SCRIPTS + "CinematicVideoReference.cs.meta"))
+        for name in proof:
+            clip_guid = unity_guid(project / f"Assets/VideoClip/{name}.webm.meta")
+            stage(f"Assets/MonoBehaviour/{name}.asset",
+                  lambda text: clear_embedded_video(text, clip_guid, script_guid, name))
     if destination.exists() or any((project / path).exists() for path in additions):
         raise ValueError("An output file already exists. Use a fresh copy or --build-only.")
     if any(not original.is_file() for original in additions.values()):
         raise ValueError("An input for the local video or build overlay is missing.")
+    audio = {} if cuphead_data is None else {
+        f"Assets/Resources/CupheadHallownest/audio/{name}": data
+        for name, data in heart_ring_wavs(cuphead_data).items()
+    }
+    if any((project / path).exists() for path in audio):
+        raise ValueError("A Heart Ring destination already exists.")
+    if any((project / path).resolve() != project / path for path in (*additions, *audio)):
+        raise ValueError("An overlay output path is redirected.")
 
     for path, data in changes.items():
         (project / path).write_bytes(data)
@@ -213,9 +214,13 @@ def configure(run):
         output = project / path
         output.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(original, output)
+    for path, data in audio.items():
+        (project / path).write_bytes(data)
     (run / "scenes.txt").write_bytes(scene_bytes)
     marker.write_text(json.dumps({"media": media_counts, "modified": sorted(changes),
-                                  "added": sorted(additions), "sceneCount": len(scenes)}, indent=2) + "\n")
+                                  "added": sorted((*additions, *audio)), "sceneCount": len(scenes),
+                                  "heartRingAudio": {path: sha256(data).hexdigest() for path, data in audio.items()},
+                                  "videoDuplicateProof": proof}, indent=2) + "\n")
     print(f"Pass 7 media verified. Staged {len(changes)} edits for {len(scenes)} scenes.", flush=True)
 
 
@@ -228,6 +233,9 @@ def main():
     parser.add_argument("--build-only", action="store_true")
     parser.add_argument("--attempt", help="Keep the new player and log in a separate named attempt.")
     parser.add_argument("--scripts-only-from", help="Copy a clean attempt and ask Unity to build only scripts.")
+    parser.add_argument("--video-evidence", type=Path,
+                        help="Prove duplication using the baseline Player directory before clearing embedded clip references.")
+    parser.add_argument("--cuphead-data", type=Path, help="Import the verified Heart Ring clips from local Cuphead_Data.")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z0-9-]+", args.run):
         parser.error("Invalid campaign run name.")
@@ -240,6 +248,8 @@ def main():
         parser.error("--build-only requires --unity.")
     if args.reuse_cache and args.snapshot is None or args.build_only and args.snapshot:
         parser.error("Use --reuse-cache with --snapshot and prepare the copy before using --build-only.")
+    if args.build_only and (args.video_evidence or args.cuphead_data):
+        parser.error("--video-evidence and --cuphead-data require configuring a fresh WebGL copy.")
     try:
         run = WORK.resolve() / args.run
         if args.build_only:
@@ -250,13 +260,13 @@ def main():
                 project = run / "Project"
                 targets = (project / (SCRIPTS + "tk2dSprite.cs"), project / (SCRIPTS + "tk2dUtil.cs"),
                            project / (SCRIPTS + "DesktopPlatform.cs"), project / "Assets/Editor/HorizonCampaignBuild.cs",
-                           project / "Assets/Scripts/HorizonWebGLBootstrap.cs")
+                           project / "Assets/Scripts/HorizonWebGLBootstrap.cs", project / SAVE_PLUGIN)
                 parry = tuple(project / (SCRIPTS + "CupheadStatic/" + name) for name in PARRY_SOURCES)
                 if any(target.resolve() != target for target in targets + parry):
                     raise ValueError("Retry patch paths may not be redirected.")
-                mesh, utilities, desktop, method, bootstrap = targets
+                mesh, utilities, desktop, method, bootstrap, save_plugin = targets
                 for target, patch in ((mesh, patch_edit_mesh_cleanup), (utilities, patch_persistent_asset_guard),
-                                      (desktop, patch_web_save_sync)):
+                                      (desktop, patch_save)):
                     original = target.read_text(encoding="utf-8-sig")
                     updated = patch(original)
                     if updated != original:
@@ -268,11 +278,14 @@ def main():
                         target.write_text(updated, encoding="utf-8")
                 shutil.copyfile(HERE / method.name, method)
                 shutil.copyfile(HERE.parent / bootstrap.name, bootstrap)
+                save_plugin.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(HERE / save_plugin.name, save_plugin)
         else:
             assert_unity_idle()
             if args.snapshot:
                 copy_snapshot(args.snapshot.resolve(strict=True), run, args.reuse_cache)
-            configure(run)
+            configure(run, args.video_evidence.resolve(strict=True) if args.video_evidence else None,
+                      args.cuphead_data.resolve(strict=True) if args.cuphead_data else None)
         if args.unity:
             editor = args.unity.resolve(strict=True) / "Editor/Unity.exe"
             if not editor.is_file() or not (editor.parent / "Data/PlaybackEngines/WebGLSupport").is_dir():

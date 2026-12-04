@@ -1,5 +1,29 @@
 # Horizon — campanha WebAssembly
 
+## Recuperação estrutural de scripts-05
+
+Prepare uma nova cópia descartável com Unity fechada. O comando verifica as fontes locais e prepara os arquivos. A compilação fica para uma etapa posterior.
+
+~~~powershell
+python -B native-web/Campaign/pass7.py surgical-structural-01 --snapshot "<export-pass7>" --reuse-cache --video-evidence "<attempt-scripts-05>/Player" --cuphead-data "<Cuphead_Data>"
+~~~
+
+- **S01.** O overlay grava em um temporário exclusivo e só o promove após o fechamento bem-sucedido. No WebGL, serializa as operações e aguarda o callback de IDBFS e o evento complete da transação. No framework de scripts-05, o callback antigo ocorria após a última requisição individual, quando a transação ainda podia abortar.
+- **S02.** A prova compara por SHA-256 os 16 WebM da origem, de StreamingAssets e de regiões internas do DATA. Em scripts-05, as regiões somaram 102.377.734 bytes. O overlay altera apenas embeddedVideoClip dos 16 CinematicVideoReference após conferir os GUIDs. Preserva StreamingAssets, as fontes e os eventos das cinemáticas. Hashes e offsets ficam no pass7-patches.json local.
+- **S03.** O portal requer novo staging. As URLs incluem a revisão SHA-256 dos recursos. O Worker aplica revalidação privada com ETag por sessão e verifica a sessão e a revisão antes de responder 304.
+- **S04.** Cuphead_Data/sharedassets8.assets contém os originais sfx_DLC_Player_CharmHealer_ExtraHeart_01/02, path IDs 619 e 449. O importador local usa UnityPy, valida o SHA-256 do arquivo fonte e dos WAVs mono a 48 kHz, e grava as duas variações no grupo que o Heart Ring já procura. O diagnóstico reconhece esse grupo. A mídia fica na cópia descartável.
+- **S05.** Os Animators de Dreamer Appear orb em level400, level401 e level402 têm path IDs 336, 332 e 330. Os três resolvem Remasker em sharedassets400.assets, path ID 12. O original contém zero camadas e zero clipes. O controlador e os FSMs foram preservados.
+
+Testes leves a partir da raiz do repositório.
+
+~~~powershell
+python -B -m unittest discover -s native-web/Campaign
+node --test native-web/Campaign/test-save-sync.mjs
+npm.cmd --prefix native-web/portal test
+~~~
+
+Na futura validação do player, registre o hash de um slot válido em perfil descartável. Injete erro na escrita ou no fechamento do temporário, com um .new antigo presente. Confira retorno falso e hash preservado após recarga. Force abort do IndexedDB após sucesso da última requisição e confira o mesmo hash persistido. Retire a falha, grave novamente e compare o novo hash após recarga. Esses testes exigem uma build WebGL posterior.
+
 A integração atual parte de 3680dad e incorpora o Pass 7 em 9f42b91. Use o export já preparado pelo AGY. O comando abaixo copia o projeto para o diretório descartável local, mantém a mídia importada e aplica somente os ajustes da campanha. A opção de cache usa a mesma versão do editor e exclui locks, PlayerDataCache e resultados de build anteriores.
 
 ~~~powershell
