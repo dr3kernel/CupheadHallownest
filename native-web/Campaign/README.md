@@ -29,8 +29,10 @@ No pacote Brotli verificado, a resposta maior usa 34 leituras de partes, duas co
 
 Uma tentativa nova reutiliza a cópia existente e escreve Player, logs e relatórios num diretório próprio. A primeira build gerou o player das 501 cenas e concluiu IL2CPP e Emscripten. A Unity sinalizou 11.290 erros de limpeza no editor, com 7.333 em `tk2dSprite` e 3.957 em `tk2dUtil`. A tentativa `clean-02` gerou um player com os 3.957 erros de `tk2dUtil` e nenhum erro de `tk2dSprite`. O lançador rejeitou os dois resultados. As correções do 2D Toolkit preservam os ativos persistentes durante a compilação e conservam a limpeza normal no player em execução.
 
+`clean-03` chegou a 501 cenas abertas com zero ocorrências das duas mensagens de descarte do 2D Toolkit. O log termina na compilação do shader `Hidden/Internal-DeferredShading`, perto do encerramento com status `-1` após o limite da sessão. O diretório da tentativa contém o relatório de dependências e o log. O player, o relatório final da Unity e o relatório de arquivos empacotados ficaram pendentes. A próxima tentativa usa o mesmo projeto e `Library` com um novo diretório de saída.
+
 ~~~powershell
-python native-web/Campaign/pass7.py integration-01 --build-only --attempt clean-03 --unity "<unity-2020.2.2f1>"
+python native-web/Campaign/pass7.py integration-01 --build-only --attempt clean-04 --unity "<unity-2020.2.2f1>"
 ~~~
 
 ## Evidência no Chromium
@@ -38,8 +40,9 @@ python native-web/Campaign/pass7.py integration-01 --build-only --attempt clean-
 - O relatório local em obj/chromium-full-play/browser-report.json registra Pre_Menu_Intro, Menu_Title, Opening_Sequence, Knight_Pickup e Tutorial_01. Prologue e Intro emitiram os eventos de preparação e início. A captura 4.png mostra Cuphead e seu HUD no tutorial.
 - A sessão `obj/chromium-full-resume` registrou combate básico com coleta de Alma e Geo, efeito de EX com consumo de carta (`17.png`) e Dash com deslocamento e animação (`70.png`). Após recarregar a página, a seleção de perfil mostrou King’s Pass e 20 Geo (`47.png`). O carregamento devolveu o controle de Cuphead com 20 Geo (`48.png`). O dano baixou o HP de 5 para 4 (`114.png`), Focus restaurou 1 HP por 33 de Alma (`115.png`) e, depois de outra sequência de dano, a morte e o retorno a King’s Pass repuseram 5 HP e zeraram o Geo (`136.png` e `137.png`). O relatório da sessão registra o carregamento de `Tutorial_01` após a morte. O teste usou o primeiro player de diagnóstico e um perfil descartável.
 - No tutorial, o teste mediu 512 MiB de heap Wasm. O renderer associado ao jogo estava com cerca de 2,21 GiB de working set e 2,18 GiB de memória privada. São amostras naquele ponto da sessão.
-- O console sinalizou oito pares de sprites rosas de Parry com geometria incompatível. A inspeção dos PNGs do export confirmou dimensões distintas nos oito pares, com metadados de pivô normalizado e PPU coincidentes no primeiro. O runtime usa a pose normal quando rejeita a variante. A fidelidade visual desse efeito permanece pendente.
-- Em `obj/chromium-campaign-diagnostic`, o carregamento direto de Dirtmouth exibiu Cuphead no mapa (`2.png`). A descida posterior pelo poço, acionada com os controles do jogo, carregou `Crossroads_01` com Cuphead jogável (`8.png`).
+- A primeira build rejeitou os oito pares rosas de Parry. Os 16 PNGs locais têm tamanhos de recorte distintos entre cada par. Os metadados coincidem em todos os pares, com pivô normalizado `(0,50, 0,38)` e PPU `0,9142857`. A integração WebGL trata PNGs independentes que ocupam a textura inteira como recortes distintos e compara seus pivôs normalizados. A troca mantém os sprites já importados e a sequência de oito quadros a 30 FPS. A verificação de atlas empacotado continua exigindo o retângulo e pivô em pixels. A confirmação visual em combate depende do novo player.
+- Em `obj/chromium-campaign-diagnostic`, Dirtmouth abriu por carregamento direto (`2.png`). Pelo poço, os controles do jogo acionaram a descida para `Crossroads_01` (`8.png`) e a subida para Dirtmouth (`39.png`). O relatório registra ambas as transições como aditivas. Cuphead usou o banco (`30.png`, `42.png`) e ouviu Elderbug (`34.png`). O texto do diálogo teve contraste baixo. Em dois testes, recarregar a página após sentar retornou a King’s Pass (`35.png`, `36.png`, `43.png`, `44.png`), inclusive após chegar a Dirtmouth pela subida nativa. O resultado do banco difere do teste de persistência após sair pelo menu.
+- A arena `GG_Gruz_Mother` abriu por carregamento direto. Gruz Mother atacou Cuphead e os disparos do jogador atingiram a chefe e renderam Alma (`45.png`, `52.png`, `55.png`). A entrada por Godhome e a vitória continuam pendentes.
 
 ## Baseline de auditoria
 

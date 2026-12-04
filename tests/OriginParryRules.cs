@@ -109,6 +109,10 @@ static partial class AthenaRules
                 !ParryArt.CompatiblePair(512, 512, 256, 194.56f, 1, 512, 512, 256, 193, 1) &&
                 !ParryArt.CompatiblePair(512, 512, 256, 194.56f, 1, 512, 512, 256, 194.56f, 2),
                 "pink sprite must match actual source rect, pivot and PPU");
+        Require(ParryArt.CompatibleImportedPair(120, 141, 60, 53.58f, .9142857f, 111, 119, 55.5f, 45.22f, .9142857f) &&
+                !ParryArt.CompatibleImportedPair(120, 141, 60, 53.58f, .9142857f, 111, 119, 55.5f, 44.22f, .9142857f) &&
+                !ParryArt.CompatibleImportedPair(120, 141, 60, 53.58f, .9142857f, 111, 119, 55.5f, 45.22f, 1f),
+                "standalone PNG crops accept matching normalized pivots and reject altered pivots or PPU");
     }
 
     static void TestParryGeometry()

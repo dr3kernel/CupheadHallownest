@@ -13,6 +13,7 @@ from prepare import HERE, WORK, assert_unity_idle, build
 
 SCENES = "Assets/Scenes/"
 SCRIPTS = "Assets/Scripts/Assembly-CSharp/"
+PARRY_SOURCES = ("AnimationBank.cs", "ParryPresentationRules.cs")
 TRANSITIONS = (
     ("City/Ruins1_04", "4989", ("Room_nailmsith", "left1"), ("Room_nailsmith", "left1")),
     ("Crossroads/Crossroads_01", "5356", ("bot1", "Town"), ("Town", "bot1")),
@@ -28,6 +29,13 @@ VIDEOS = (
     "Intro", "MaskShatter", "MrMushroom", "Nailsmith", "NailsmithPaint", "Prologue",
     "StagTunnelRun", "Telescope",
 )
+
+
+def parry_source(name, current):
+    prefix = "#define CUPHEAD_STATIC\n"
+    if not current.startswith(prefix):
+        raise ValueError(f"Expected the static runtime source for {name}.")
+    return prefix + (HERE.parent.parent / "src" / name).read_text(encoding="utf-8-sig")
 MEDIA = {"atlas_equip_icons": (".png", 111), "atlas_player": (".png", 2392),
          "atlas_playerfx": (".png", 79), "atlas_weaponcharms_dlc": (".png", 519),
          "audio": (".wav", 176), "hud": (".png", 36)}
@@ -151,6 +159,8 @@ def configure(run):
     stage(SCENES + "Pre_Menu_Intro.unity", fix_config_component)
     stage(SCRIPTS + "tk2dSprite.cs", patch_edit_mesh_cleanup)
     stage(SCRIPTS + "tk2dUtil.cs", patch_persistent_asset_guard)
+    for name in PARRY_SOURCES:
+        stage(SCRIPTS + "CupheadStatic/" + name, lambda text: parry_source(name, text))
 
     stage(SCRIPTS + "PlayMakerUnity2DProxy.cs", lambda text: exactly_once(text,
         "\tpublic void Start()\n\t{\n",
@@ -216,13 +226,19 @@ def main():
                 project = run / "Project"
                 targets = (project / (SCRIPTS + "tk2dSprite.cs"), project / (SCRIPTS + "tk2dUtil.cs"),
                            project / "Assets/Editor/HorizonCampaignBuild.cs")
-                if any(target.resolve() != target for target in targets):
+                parry = tuple(project / (SCRIPTS + "CupheadStatic/" + name) for name in PARRY_SOURCES)
+                if any(target.resolve() != target for target in targets + parry):
                     raise ValueError("Retry patch paths may not be redirected.")
                 mesh, utilities, method = targets
                 for target, patch in ((mesh, patch_edit_mesh_cleanup), (utilities, patch_persistent_asset_guard)):
                     original = target.read_text(encoding="utf-8-sig")
                     updated = patch(original)
                     if updated != original:
+                        target.write_text(updated, encoding="utf-8")
+                for target in parry:
+                    current = target.read_text(encoding="utf-8-sig")
+                    updated = parry_source(target.name, current)
+                    if updated != current:
                         target.write_text(updated, encoding="utf-8")
                 shutil.copyfile(HERE / method.name, method)
         else:

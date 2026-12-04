@@ -90,6 +90,17 @@ namespace CupheadHallownest
                    basePpu > 0f && pinkPpu > 0f && Math.Abs(basePpu - pinkPpu) < 0.0001f;
         }
 
+        internal static bool CompatibleImportedPair(float baseWidth, float baseHeight, float basePivotX, float basePivotY,
+                                                    float basePpu, float pinkWidth, float pinkHeight, float pinkPivotX,
+                                                    float pinkPivotY, float pinkPpu)
+        {
+            // Standalone PNG imports have independent crop sizes and retain the normalized sprite pivots.
+            return baseWidth > 0f && baseHeight > 0f && pinkWidth > 0f && pinkHeight > 0f &&
+                   Math.Abs(basePivotX / baseWidth - pinkPivotX / pinkWidth) < 0.0001f &&
+                   Math.Abs(basePivotY / baseHeight - pinkPivotY / pinkHeight) < 0.0001f &&
+                   basePpu > 0f && pinkPpu > 0f && Math.Abs(basePpu - pinkPpu) < 0.0001f;
+        }
+
         internal static bool RendererFlipX(bool facingRight, bool parentMirrored) => facingRight == parentMirrored;
     }
 

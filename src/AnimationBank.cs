@@ -265,9 +265,7 @@ namespace CupheadHallownest
                 var normal = frames[index] = atlas.Exact(baseName);
                 var variant = atlas.TryExact(pinkName);
                 if (variant == null) issues.Add(pinkName + " missing");
-                else if (ParryArt.CompatiblePair(normal.rect.width, normal.rect.height, normal.pivot.x, normal.pivot.y,
-                                                normal.pixelsPerUnit, variant.rect.width, variant.rect.height,
-                                                variant.pivot.x, variant.pivot.y, variant.pixelsPerUnit))
+                else if (CompatibleParrySprites(normal, variant))
                     pink[index] = variant;
                 else issues.Add(pinkName + " incompatible rect, pivot or PPU");
                 times[index] = ParryArt.ActionDuration(index);
@@ -280,6 +278,20 @@ namespace CupheadHallownest
             }
             PinkParryFrames = pink;
             ParrySpriteDiagnostic = string.Join(", ", issues);
+        }
+
+        private static bool CompatibleParrySprites(Sprite normal, Sprite variant)
+        {
+#if CUPHEAD_STATIC && UNITY_WEBGL
+            if (!normal.packed && !variant.packed && normal.rect.size == new Vector2(normal.texture.width, normal.texture.height) &&
+                variant.rect.size == new Vector2(variant.texture.width, variant.texture.height))
+                return ParryArt.CompatibleImportedPair(normal.rect.width, normal.rect.height, normal.pivot.x, normal.pivot.y,
+                                                      normal.pixelsPerUnit, variant.rect.width, variant.rect.height,
+                                                      variant.pivot.x, variant.pivot.y, variant.pixelsPerUnit);
+#endif
+            return ParryArt.CompatiblePair(normal.rect.width, normal.rect.height, normal.pivot.x, normal.pivot.y,
+                                           normal.pixelsPerUnit, variant.rect.width, variant.rect.height,
+                                           variant.pivot.x, variant.pivot.y, variant.pixelsPerUnit);
         }
 
         private void Add(OriginalAtlas atlas, string name, float duration, bool loop, float[] times, string[] names)
