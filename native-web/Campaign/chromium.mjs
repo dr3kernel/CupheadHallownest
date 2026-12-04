@@ -38,22 +38,35 @@ function connect(url, onEvent) {
     const pending = inflight.get(message.id);
     if (!pending) return;
     inflight.delete(message.id);
+    clearTimeout(pending.timer);
     if (message.error) pending.reject(new Error(message.error.message));
     else pending.resolve(message.result);
   });
   socket.addEventListener("close", () => {
-    for (const pending of inflight.values()) pending.reject(new Error("Chromium CDP closed."));
+    for (const pending of inflight.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(new Error("Chromium CDP closed."));
+    }
     inflight.clear();
   });
   socket.addEventListener("error", () => {
-    for (const pending of inflight.values()) pending.reject(new Error("Chromium CDP error."));
+    for (const pending of inflight.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(new Error("Chromium CDP error."));
+    }
   });
   return {
     socket,
     send(method, params = {}) {
       const id = ++nextId;
       socket.send(JSON.stringify({ id, method, params }));
-      return new Promise((resolve, reject) => inflight.set(id, { resolve, reject }));
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          inflight.delete(id);
+          reject(new Error("Chromium CDP timed out: " + method));
+        }, 15000);
+        inflight.set(id, { resolve, reject, timer });
+      });
     },
   };
 }
@@ -121,17 +134,18 @@ export async function capture(cdp, file) {
 
 export async function processMemory(port) {
   if (process.platform !== "win32") return [];
-  const browserUrl = await fetch("http://127.0.0.1:" + port + "/json/version")
+  const browserUrl = await fetch("http://127.0.0.1:" + port + "/json/version", { signal: AbortSignal.timeout(10000) })
     .then((result) => result.json());
   const browser = connect(browserUrl.webSocketDebuggerUrl, () => {});
   try {
-    await once(browser.socket, "open");
+    await once(browser.socket, "open", { signal: AbortSignal.timeout(10000) });
     const { processInfo } = await browser.send("SystemInfo.getProcessInfo");
     const processIds = processInfo.map(({ id }) => id).filter(Number.isSafeInteger);
     if (!processIds.length) return [];
     const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
       "Get-Process -ErrorAction SilentlyContinue -Id " + processIds.join(",") +
-      " | Select-Object Id,WorkingSet64,PeakWorkingSet64,PrivateMemorySize64 | ConvertTo-Json -Compress"], { windowsHide: true });
+      " | Select-Object Id,WorkingSet64,PeakWorkingSet64,PrivateMemorySize64 | ConvertTo-Json -Compress"],
+    { windowsHide: true, timeout: 10000 });
     const samples = JSON.parse(stdout);
     return [samples].flat().map((sample) => ({ ...sample, role: processInfo.find(({ id }) => id === sample.Id)?.type }));
   } finally {
@@ -157,7 +171,8 @@ async function followSteps(output, filename, seconds) {
 }
 
 async function waitForPlayer(cdp, seconds, previousTimeOrigin = 0) {
-  for (let i = 0; i < seconds; i++) {
+  const deadline = performance.now() + seconds * 1000;
+  while (performance.now() < deadline) {
     const initialized = await cdp.send("Runtime.evaluate", {
       expression: "Boolean(window.horizonUnity) && performance.timeOrigin !== " + JSON.stringify(previousTimeOrigin),
       returnByValue: true,
@@ -166,6 +181,103 @@ async function waitForPlayer(cdp, seconds, previousTimeOrigin = 0) {
     await wait(1000);
   }
   throw new Error("The Unity player did not initialize in Chromium.");
+}
+
+async function sampleWebGLFrames(cdp, milliseconds) {
+  const { result, exceptionDetails } = await cdp.send("Runtime.evaluate", {
+    expression: '(' + (async (duration) => {
+      const api = WebGL2RenderingContext.prototype;
+      const names = ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"];
+      const originals = new Map();
+      const target = document.querySelector("canvas");
+      let drew = false;
+      let drawnFrames = 0;
+      const start = performance.now();
+      try {
+        for (const name of names) {
+          const method = api[name];
+          originals.set(name, method);
+          api[name] = function (...args) {
+            if (this.canvas === target) drew = true;
+            return method.apply(this, args);
+          };
+        }
+        await new Promise((resolve) => {
+          function sample(now) {
+            if (drew) drawnFrames++;
+            drew = false;
+            if (now - start >= duration) resolve();
+            else requestAnimationFrame(sample);
+          }
+          requestAnimationFrame(sample);
+        });
+      } finally {
+        for (const [name, method] of originals) api[name] = method;
+      }
+      const elapsedMilliseconds = Math.round(performance.now() - start);
+      return { drawnFrames, elapsedMilliseconds, fps: drawnFrames * 1000 / elapsedMilliseconds };
+    }).toString() + ')(' + milliseconds + ')',
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  if (exceptionDetails || !result.value?.drawnFrames) throw new Error("No WebGL2 frames observed during sample.");
+  return result.value;
+}
+
+async function evaluateHarness(cdp, fn, value) {
+  const { result, exceptionDetails } = await cdp.send("Runtime.evaluate", {
+    expression: "(" + fn.toString() + ")(" + JSON.stringify(value) + ")",
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+  return result.value;
+}
+
+async function saveSnapshot(slot) {
+  const databases = await indexedDB.databases();
+  const request = (operation) => new Promise((resolve, reject) => {
+    operation.onsuccess = () => resolve(operation.result);
+    operation.onerror = () => reject(operation.error);
+  });
+  for (const { name } of databases.filter((item) => item.name?.startsWith("/idbfs"))) {
+    const db = await request(indexedDB.open(name));
+    try {
+      if (!db.objectStoreNames.contains("FILE_DATA")) continue;
+      const store = db.transaction("FILE_DATA").objectStore("FILE_DATA");
+      const keys = await request(store.getAllKeys());
+      const key = keys.find((entry) => String(entry).endsWith("/" + slot));
+      if (!key) continue;
+      const row = await request(db.transaction("FILE_DATA").objectStore("FILE_DATA").get(key));
+      if (!row?.contents) continue;
+      const hash = await crypto.subtle.digest("SHA-256", row.contents);
+      return { bytes: row.contents.byteLength, sha256: Array.from(new Uint8Array(hash),
+        (value) => value.toString(16).padStart(2, "0")).join("") };
+    } finally {
+      db.close();
+    }
+  }
+  return null;
+}
+
+function armSaveFault({ slot, mode }) {
+  const proto = IDBObjectStore.prototype;
+  if (window.horizonSaveFault?.armed) throw new Error("Another save fault is already armed.");
+  const state = { armed: true, seen: false, slot, mode };
+  window.horizonSaveFault = state;
+  const original = proto.put;
+  proto.put = function (...args) {
+    if (this.name !== "FILE_DATA" || !String(args[1]).endsWith("/" + slot))
+      return original.apply(this, args);
+    proto.put = original;
+    state.armed = false;
+    state.seen = true;
+    if (mode === "write") throw new DOMException("Horizon test write failure", "QuotaExceededError");
+    const request = original.apply(this, args);
+    request.addEventListener("success", () => this.transaction.abort(), { once: true });
+    return request;
+  };
+  return state.armed;
 }
 
 function isSceneName(name) {
@@ -218,11 +330,12 @@ export async function openChromium(chrome, directory, output, events) {
     if (browser.exitCode === null) browser.kill();
   }
   try {
-    await once(browser, "spawn");
+    await once(browser, "spawn", { signal: AbortSignal.timeout(10000) });
     const port = await readyPort(directory, browser, oldPort);
-    const targets = await fetch("http://127.0.0.1:" + port + "/json/list").then((response) => response.json());
+    const targets = await fetch("http://127.0.0.1:" + port + "/json/list", { signal: AbortSignal.timeout(10000) })
+      .then((response) => response.json());
     cdp = connect(targets.find(({ type }) => type === "page").webSocketDebuggerUrl, (event) => recordEvent(events, event));
-    await once(cdp.socket, "open");
+    await once(cdp.socket, "open", { signal: AbortSignal.timeout(10000) });
     await Promise.all(["Page.enable", "Runtime.enable", "Network.enable", "Performance.enable"].map((method) => cdp.send(method)));
     return { cdp, port, close };
   } catch (error) {
@@ -236,21 +349,26 @@ async function run(chrome, player, output, steps, seconds, previousReport) {
   const revision = await playerRevision(player);
   await mkdir(output);
   const server = createServer((request, response) => {
+    response.setTimeout(45000, () => response.destroy());
     serve(player, revision.version, response, request).catch(() => {
       if (response.headersSent) response.destroy();
       else response.writeHead(404).end();
     });
   });
   server.listen(profile.port, "127.0.0.1");
-  await once(server, "listening");
+  await once(server, "listening", { signal: AbortSignal.timeout(10000) });
   const url = "http://127.0.0.1:" + server.address().port;
   const events = [];
+  const frameSamples = [];
+  const saveSamples = [];
   let chromium;
   try {
     chromium = await openChromium(chrome, profile.directory, output, events);
     const { cdp, port } = chromium;
+    const started = performance.now();
     await cdp.send("Page.navigate", { url });
     await waitForPlayer(cdp, seconds);
+    const loadMilliseconds = Math.round(performance.now() - started);
     await capture(cdp, join(output, "startup.png"));
     let firstSceneEvent = 0;
     const followed = new Set();
@@ -284,6 +402,33 @@ async function run(chrome, player, output, steps, seconds, previousReport) {
       }
       await wait(step.wait ?? 0);
       if (step.expectScenes) await expectScenes(events, firstSceneEvent, step.expectScenes, step.seconds ?? 60);
+      if (step.sampleFrames) {
+        if (!Number.isSafeInteger(step.sampleFrames) || step.sampleFrames < 1000 || step.sampleFrames > 10000)
+          throw new Error("Expected a WebGL2 frame sample between 1 and 10 seconds.");
+        const scene = events.findLast(({ text }) => text?.startsWith("HORIZON_SCENE_LOADED="))?.text;
+        frameSamples.push({ scene, ...await sampleWebGLFrames(cdp, step.sampleFrames) });
+      }
+      if (step.armSaveFault) {
+        const { slot, mode } = step.armSaveFault;
+        if (!/^user[1-4]\.dat$/.test(slot) || !["write", "abort"].includes(mode))
+          throw new Error("Expected a disposable save slot and a write or abort fault.");
+        await evaluateHarness(cdp, armSaveFault, { slot, mode });
+      }
+      if (step.saveSnapshot) {
+        const { slot, label, expectUnchangedFrom, expectFault } = step.saveSnapshot;
+        if (!/^user[1-4]\.dat$/.test(slot) || typeof label !== "string")
+          throw new Error("Expected a disposable save slot and a snapshot label.");
+        const saved = await evaluateHarness(cdp, saveSnapshot, slot);
+        const fault = await evaluateHarness(cdp, () => window.horizonSaveFault ?? null, null);
+        saveSamples.push({ slot, label, saved, fault });
+        if (!saved) throw new Error("No persisted save observed: " + label);
+        if (expectFault && fault?.seen !== true) throw new Error("Expected save fault did not fire: " + label);
+        if (expectUnchangedFrom) {
+          const before = saveSamples.find((sample) => sample.label === expectUnchangedFrom);
+          if (!before?.saved || before.saved.sha256 !== saved?.sha256)
+            throw new Error("Persisted save changed after the injected failure: " + label);
+        }
+      }
       if (Number.isSafeInteger(step.capture)) await capture(cdp, join(output, String(step.capture) + ".png"));
       if (step.follow) {
         if (followed.has(step.follow)) throw new Error("Repeated Chromium continuation " + step.follow + ".");
@@ -298,12 +443,15 @@ async function run(chrome, player, output, steps, seconds, previousReport) {
     const metrics = await cdp.send("Performance.getMetrics");
     const processes = await processMemory(port).catch(() => []);
     const state = evaluation.result.value;
-    const report = { origin: url, profileDirectory: profile.directory, revision, state, metrics: metrics.metrics, processes, steps, events };
+    const report = { origin: url, profileDirectory: profile.directory, revision, state, loadMilliseconds,
+      frameSamples, saveSamples, metrics: metrics.metrics, processes, steps, events };
     await writeFile(join(output, "browser-report.json"), JSON.stringify(report, null, 2));
     console.log(JSON.stringify({ state, scenes: events.filter(({ text }) => text?.startsWith("HORIZON_SCENE_LOADED=")) }));
     if (!state.ready) process.exitCode = 1;
   } catch (error) {
-    await writeFile(join(output, "browser-failure.json"), JSON.stringify({ origin: url, error: error.message, steps, events }, null, 2));
+    await writeFile(join(output, "browser-failure.json"), JSON.stringify({
+      origin: url, revision, error: error.message, frameSamples, saveSamples, steps, events,
+    }, null, 2));
     throw error;
   } finally {
     await chromium?.close();

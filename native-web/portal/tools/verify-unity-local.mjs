@@ -63,7 +63,9 @@ try {
   const playerInvite = await createInvite("Validação Local");
   const origin = "https://horizon.test";
   async function call(path, options) {
-    return runtime.dispatchFetch(origin + path, { redirect: "manual", ...options });
+    return runtime.dispatchFetch(origin + path, {
+      redirect: "manual", signal: AbortSignal.timeout(180000), ...options,
+    });
   }
   async function login(route, data) {
     const response = await call(route, {
@@ -96,10 +98,24 @@ try {
   const manifestResponse = await call("/game/build.json", { headers });
   assert.equal(manifestResponse.status, 200);
   const manifest = await manifestResponse.json();
+  const manifestTag = manifestResponse.headers.get("ETag");
+  assert.match(manifestTag, /^"[a-f0-9]{64}"$/);
+  const revalidate = await call("/game/build.json", { headers: { ...headers, "If-None-Match": manifestTag } });
+  assert.equal(revalidate.status, 304);
+  assert.equal(revalidate.headers.get("Cache-Control"), "private, no-cache");
+  assert.equal(revalidate.headers.get("Vary"), "Cookie");
+  assert.equal((await call("/game/build.json", { headers: { "If-None-Match": manifestTag } })).status, 401);
+  const other = await login("/api/player/login", await createInvite("Revalidação isolada"));
+  const otherManifest = await call("/game/build.json", {
+    method: "HEAD", headers: { Cookie: other, "If-None-Match": manifestTag },
+  });
+  assert.equal(otherManifest.status, 200);
+  assert.notEqual(otherManifest.headers.get("ETag"), manifestTag);
   const assets = [];
   async function verifyAsset(path, label, contentType) {
     const request = await call(path, { headers });
     assert.equal(request.status, 200, label);
+    assert.equal(request.headers.get("Cache-Control"), "private, no-cache", label);
     if (contentType) assert.equal(request.headers.get("Content-Type"), contentType, label);
     const relative = path.replace(/^\/game\/(?:v\/[a-f0-9]{64}\/)?/, "");
     const file = createReadStream(join(playerDirectory, relative));
@@ -124,7 +140,8 @@ try {
     assert.equal((await call(path, { method: "HEAD" })).status, 401, name);
     await verifyAsset(path, name, "video/webm");
   }
-  const report = { invite: true, admin: true, play: true, presence: true, videos: videos.length, staged, assets };
+  const report = { invite: true, admin: true, play: true, presence: true, privateRevalidation: true,
+    sessionIsolation: true, videos: videos.length, staged, assets };
   if (chrome) {
     report.browserLoadMilliseconds = await checkBrowser({
       chrome, output: join(work, "chromium"), workerOrigin: origin, dispatch: call,

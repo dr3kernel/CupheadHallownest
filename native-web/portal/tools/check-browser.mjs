@@ -28,7 +28,8 @@ async function relay(request, response, browserOrigin, workerOrigin, dispatch) {
 }
 
 async function waitFor(cdp, expression, seconds, message) {
-  for (let elapsed = 0; elapsed < seconds; elapsed++) {
+  const deadline = performance.now() + seconds * 1000;
+  while (performance.now() < deadline) {
     const reply = await cdp.send("Runtime.evaluate", { expression, returnByValue: true }).catch(() => null);
     if (reply?.result.value) return;
     await wait(1000);
@@ -42,13 +43,14 @@ export async function checkBrowser({ chrome, output, workerOrigin, dispatch, nam
   let chromium;
   let browserOrigin;
   const server = createServer((request, response) => {
+    response.setTimeout(45000, () => response.destroy());
     relay(request, response, browserOrigin, workerOrigin, dispatch).catch(() => {
       if (response.headersSent) response.destroy();
       else response.writeHead(502).end();
     });
   });
   server.listen(0, "127.0.0.1");
-  await once(server, "listening");
+  await once(server, "listening", { signal: AbortSignal.timeout(10000) });
   browserOrigin = "http://127.0.0.1:" + server.address().port;
   try {
     chromium = await openChromium(chrome, join(output, "Profile"), output, events);

@@ -37,6 +37,26 @@ python -B native-web/Campaign/recovery_preflight.py recovery-06 --copy --source-
 - O patch visual existente recebeu correções em Multiply, no contrato de cinco passes de FastBlur, nos bindings de TMP Bitmap e no stencil condicional de TMP. Heat Effect usa as propriedades originais de velocidade e magnitude. TMP, UIBlur e Heat Effect seguem como aproximações. A revisão complementar de V05–V07 fica com o AGY. A aplicação do patch visual e a classificação gráfica restante ficaram fora deste checkpoint. Na retomada, aplique o patch visual depois dos genéricos e confira a preservação dos 24 shaders antes de abrir a Unity.
 - O checkpoint termina antes da compilação integral. A comparação de tamanho, desempenho e capturas ainda depende de um player recovery-06. scripts-05 continua sendo a referência funcional.
 
+### Final Forge
+
+O patch visual consolida 0cd3bcc com a recuperação estrutural de 4af45b4. O gate compara a cópia descartável com o projeto preservado da integração, confere os três contratos de pós-processamento e valida os 33 shaders em um AssetBundle estrito com WebGL/GLES3. FastBlur usa cinco passes, FastBloom seis e LightBlur dois. Os 78 outros shaders e os 111 arquivos de metadados permanecem idênticos. TMP, UIBlur, Heat Effect e as reflexões continuam aproximações.
+
+O gate usa HorizonVisualImportGate.Verify após copiar HorizonVisualImportGate.cs para Assets/Editor da cópia descartável. O resultado fica em gles3-shader-gate/gate.txt e shader-import.log. O AssetBundle é um artefato de teste local. O comando da build integral, depois de aprovado o gate e com Unity fechada, é o seguinte.
+
+~~~powershell
+python -B native-web/Campaign/pass7.py recovery-06 --build-only --unity "<Unity-2020.2.2f1>"
+~~~
+
+Para abrir o player isolado no Chromium, execute a partir da raiz do repositório. O roteiro opcional exercita as cenas iniciais, Dirtmouth e o slot 2 de um perfil descartável. A opção comparison usa somente a rota comum de medição, sem falhas injetadas. O contador de FPS mede intervalos do navegador em que o canvas recebeu chamadas de desenho WebGL2.
+
+~~~powershell
+$run = "native-web/obj/campaign-runs/recovery-06"
+node native-web/Campaign/forge-route.mjs functional | Set-Content "$run/browser-steps.json" -Encoding ASCII
+node native-web/Campaign/chromium.mjs "<chrome.exe>" "$run/Player" "$run/browser-functional" "$run/browser-steps.json" 240
+node native-web/portal/tools/encode-unity-local.mjs "$run/Player" "$run/PlayerBrotli"
+node native-web/portal/tools/verify-unity-local.mjs "$run/PlayerBrotli" "$run/portal-check" "<chrome.exe>"
+~~~
+
 A integração atual parte de 3680dad e incorpora o Pass 7 em 9f42b91. Use o export já preparado pelo AGY. O comando abaixo copia o projeto para o diretório descartável local, mantém a mídia importada e aplica somente os ajustes da campanha. A opção de cache usa a mesma versão do editor e exclui locks, PlayerDataCache e resultados de build anteriores.
 
 ~~~powershell
