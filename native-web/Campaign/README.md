@@ -24,6 +24,19 @@ npm.cmd --prefix native-web/portal test
 
 Na futura validação do player, registre o hash de um slot válido em perfil descartável. Injete erro na escrita ou no fechamento do temporário, com um .new antigo presente. Confira retorno falso e hash preservado após recarga. Force abort do IndexedDB após sucesso da última requisição e confira o mesmo hash persistido. Retire a falha, grave novamente e compare o novo hash após recarga. Esses testes exigem uma build WebGL posterior.
 
+### Checkpoint de integração recovery-06
+
+A branch integra as alterações de efb9387 e fb3b04f sobre f26d889. O preflight estrutural usa uma cópia nova de integração-01 e o cache compatível. O comando abaixo prepara apenas o projeto. Em um clone já criado, omita --copy.
+
+~~~powershell
+python -B native-web/Campaign/recovery_preflight.py recovery-06 --copy --source-run integration-01 --cuphead-data "<Cuphead_Data>"
+~~~
+
+- A ponte WebGL aguarda uma sincronização anterior, suspende o sincronizador automático e captura o estado do slot antes da mutação. Em falha, aborta a transação e restaura o primário, a cópia de compatibilidade, os backups e os temporários do slot. Se a restauração falhar, suspende novas gravações e sincronizações pelo resto da sessão. Os testes simulados cobrem aborto tardio, sincronização automática após rollback, fila, callbacks e nova gravação.
+- O relatório local structural-preflight.json registra a ordem das 501 cenas, as provas dos 16 WebM, os hashes dos dois WAVs importados e os hashes preservados do player de cinemáticas, Remasker e cenas dos Sonhadores. A importação pela Unity e os callbacks AOT ainda exigem a futura build.
+- O patch visual existente recebeu correções em Multiply, no contrato de cinco passes de FastBlur, nos bindings de TMP Bitmap e no stencil condicional de TMP. Heat Effect usa as propriedades originais de velocidade e magnitude. TMP, UIBlur e Heat Effect seguem como aproximações. A revisão complementar de V05–V07 fica com o AGY. A aplicação do patch visual e a classificação gráfica restante ficaram fora deste checkpoint. Na retomada, aplique o patch visual depois dos genéricos e confira a preservação dos 24 shaders antes de abrir a Unity.
+- O checkpoint termina antes da compilação integral. A comparação de tamanho, desempenho e capturas ainda depende de um player recovery-06. scripts-05 continua sendo a referência funcional.
+
 A integração atual parte de 3680dad e incorpora o Pass 7 em 9f42b91. Use o export já preparado pelo AGY. O comando abaixo copia o projeto para o diretório descartável local, mantém a mídia importada e aplica somente os ajustes da campanha. A opção de cache usa a mesma versão do editor e exclui locks, PlayerDataCache e resultados de build anteriores.
 
 ~~~powershell

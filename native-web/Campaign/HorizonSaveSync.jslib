@@ -1,8 +1,28 @@
 mergeInto(LibraryManager.library, {
-  Horizon_SyncSaveSlots__deps: ["$FS", "$IDBFS", "$fs"],
-  Horizon_SyncSaveSlots__sig: "vi",
-  Horizon_SyncSaveSlots: function (callback) {
+  $HorizonSaveState: { disabled: false },
+  Horizon_SyncSaveSlots__deps: ["$FS", "$IDBFS", "$fs", "$HorizonSaveState"],
+  Horizon_SyncSaveSlots__sig: "viiii",
+  Horizon_SyncSaveSlots: function (primaryPointer, backupPointer, mutation, callback) {
+    // Marshal the strings before returning to managed code or waiting for Unity.
+    var primary = UTF8ToString(primaryPointer);
+    var backup = UTF8ToString(backupPointer);
+    var compatibility = primary.split(".dat").join("") + "_1.5.80.11835.dat";
+    var directory = primary.slice(0, primary.lastIndexOf("/"));
+    var temporaryPrefix = primary + ".";
+    function belongsToSlot(path) {
+      return path === primary || path === compatibility || path.indexOf(backup) === 0 ||
+        (path.indexOf(temporaryPrefix) === 0 && /\.new$/.test(path));
+    }
+    function slotPaths() {
+      return FS.readdir(directory).map(function (name) {
+        return directory + "/" + name;
+      }).filter(belongsToSlot);
+    }
     function start() {
+      if (HorizonSaveState.disabled) {
+        dynCall("vi", callback, [0]);
+        return;
+      }
       // Unity 2020.2 may already be flushing. Let its existing transaction finish.
       if (fs.syncInProgress) {
         setTimeout(start, 10);
@@ -13,6 +33,7 @@ mergeInto(LibraryManager.library, {
       var pending = false;
       var completed = false;
       var synced = false;
+      var previous;
       var transactions = new Set();
       function finish(error) {
         if (completed) return;
@@ -21,12 +42,28 @@ mergeInto(LibraryManager.library, {
           transactions.forEach(function (transaction) {
             try { transaction.abort(); } catch (_) { /* It may already have aborted. */ }
           });
+          try {
+            if (previous) {
+              slotPaths().forEach(function (path) {
+                if (!previous.has(path)) FS.unlink(path);
+              });
+              previous.forEach(function (file, path) {
+                FS.writeFile(path, file.bytes);
+                FS.chmod(path, file.mode);
+                FS.utime(path, file.timestamp, file.timestamp);
+              });
+            }
+          } catch (rollbackError) {
+            // Dirty MEMFS must never reach IndexedDB if rollback cannot complete.
+            HorizonSaveState.disabled = true;
+            console.error("Horizon stopped save synchronization after rollback failed", rollbackError);
+          }
           console.error("Horizon could not persist the save", error);
         }
         IDBFS.reconcile = reconcile;
-        fs.sync = unitySync;
+        if (!HorizonSaveState.disabled) fs.sync = unitySync;
         fs.syncInProgress = false;
-        if (pending) fs.numPendingSync++;
+        if (pending && !HorizonSaveState.disabled) fs.numPendingSync++;
         dynCall("vi", callback, [error ? 0 : 1]);
       }
       function confirmCommit() {
@@ -42,28 +79,56 @@ mergeInto(LibraryManager.library, {
       // The transaction can still abort after that callback.
       IDBFS.reconcile = function (source, destination, done) {
         if (destination.type !== "remote") return reconcile.call(IDBFS, source, destination, done);
-        var database = destination.db;
-        var remote = Object.create(destination);
-        remote.db = {
-          transaction: function () {
-            var transaction = database.transaction.apply(database, arguments);
-            transactions.add(transaction);
-            transaction.addEventListener("complete", function () {
-              transactions.delete(transaction);
-              confirmCommit();
-            });
-            transaction.addEventListener("abort", function () {
-              transactions.delete(transaction);
-              finish(transaction.error || new Error("IndexedDB save transaction aborted"));
-            });
-            return transaction;
-          }
-        };
-        return reconcile.call(IDBFS, source, remote, done);
+        // IDBFS compares timestamps and can skip a freshly replaced file when
+        // the clock has limited resolution or has moved backwards.
+        try {
+          Object.keys(source.entries).filter(belongsToSlot).forEach(function (path) {
+            var local = source.entries[path];
+            var stored = destination.entries[path];
+            if (stored && local.timestamp <= stored.timestamp) {
+              var timestamp = stored.timestamp.getTime() + 1;
+              FS.utime(path, timestamp, timestamp);
+              local.timestamp = new Date(timestamp);
+            }
+          });
+          var database = destination.db;
+          var remote = Object.create(destination);
+          remote.db = {
+            transaction: function () {
+              var transaction = database.transaction.apply(database, arguments);
+              transactions.add(transaction);
+              transaction.addEventListener("complete", function () {
+                transactions.delete(transaction);
+                confirmCommit();
+              });
+              transaction.addEventListener("abort", function () {
+                transactions.delete(transaction);
+                finish(transaction.error || new Error("IndexedDB save transaction aborted"));
+              });
+              return transaction;
+            }
+          };
+          return reconcile.call(IDBFS, source, remote, done);
+        } catch (error) {
+          if (completed) throw error;
+          done(error);
+        }
       };
       try {
-        if (FS.lookupPath("/idbfs").node.mount.type !== IDBFS)
+        if (!/^\/idbfs\//.test(primary) || !backup || backup.indexOf(directory + "/") !== 0 ||
+            FS.lookupPath(directory).node.mount.type !== IDBFS)
           throw new Error("Unity's IndexedDB mount is unavailable");
+        var snapshot = new Map();
+        slotPaths().forEach(function (path) {
+          var stat = FS.lstat(path);
+          if (!FS.isFile(stat.mode)) throw new Error("Unexpected save file type: " + path);
+          snapshot.set(path, { bytes: FS.readFile(path), mode: stat.mode, timestamp: stat.mtime.getTime() });
+        });
+        previous = snapshot;
+        if (!dynCall("i", mutation, [])) {
+          finish(new Error("Save file mutation failed"));
+          return;
+        }
         FS.syncfs(false, function (error) {
           if (error) return finish(error);
           synced = true;

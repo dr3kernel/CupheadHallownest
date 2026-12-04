@@ -17,26 +17,38 @@ VIDEOS = (
 
 
 def patch_save(text):
-    if "private bool WriteLocalSaveSlot(" in text:
-        return text
     for name in ("WriteSaveSlot", "ClearSaveSlot"):
         pattern = re.compile(rf"(?ms)^(\tpublic override void {name}\([^\n]*\n.*?^\t\t\}}\n).*?^\t\}}$")
         matches = list(pattern.finditer(text))
         if len(matches) != 1:
             raise ValueError(f"Expected one DesktopPlatform.{name} method.")
         method = matches[0]
+        action = "WriteLocalSaveSlot(slotIndex, bytes)" if name == "WriteSaveSlot" else "ClearLocalSaveSlot(slotIndex)"
+        call = (
+            "\t\tHorizonWebGLBootstrap.PersistSaveSlot(GetSaveSlotPath(slotIndex, SaveSlotFileNameUsage.Primary),\n"
+            "\t\t\tGetSaveSlotPath(slotIndex, SaveSlotFileNameUsage.Backup),\n"
+            f"\t\t\t() => {action}, callback);\n"
+        )
+        old_call = f"\t\tHorizonWebGLBootstrap.PersistSaveSlot(() => {action}, callback);\n"
+        if call in method[0]:
+            continue
+        if old_call in method[0]:
+            replaced = method[0].replace(old_call, call, 1)
+            text = text[:method.start()] + replaced + text[method.end():]
+            continue
         if f"onlineSubsystem.{name}(" not in method[1] or "callback(successful);" not in method[0]:
             raise ValueError(f"Unexpected online dispatch or callback in DesktopPlatform.{name}.")
-        action = "WriteLocalSaveSlot(slotIndex, bytes)" if name == "WriteSaveSlot" else "ClearLocalSaveSlot(slotIndex)"
         result = method[1] + (
             "#if UNITY_WEBGL && !UNITY_EDITOR\n"
-            f"\t\tHorizonWebGLBootstrap.PersistSaveSlot(() => {action}, callback);\n"
+            + call +
             "#else\n"
             f"\t\tbool successful = {action};\n"
             "\t\tCoreLoop.InvokeNext(() => callback?.Invoke(successful));\n"
             "#endif\n\t}"
         )
         text = text[:method.start()] + result + text[method.end():]
+    if "private bool WriteLocalSaveSlot(" in text:
+        return text
     insertion = "\tprivate int GetBackupNumber(string backupPath)\n"
     if text.count(insertion) != 1:
         raise ValueError("Expected DesktopPlatform.GetBackupNumber.")

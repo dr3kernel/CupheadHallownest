@@ -7,35 +7,48 @@ public static class HorizonWebGLBootstrap
 
 #if UNITY_WEBGL && !UNITY_EDITOR
     private delegate void SaveSyncCallback(int success);
+    private delegate int SaveMutationCallback();
 
     private static readonly System.Collections.Generic.Queue<System.Action> SaveOperations =
         new System.Collections.Generic.Queue<System.Action>();
     private static readonly SaveSyncCallback SyncCompleted = OnSaveSyncCompleted;
+    private static readonly SaveMutationCallback ApplyMutation = OnApplyMutation;
+    private static System.Func<bool> pendingMutation;
     private static System.Action<bool> finishSave;
 
     [System.Runtime.InteropServices.DllImport("__Internal")]
-    private static extern void Horizon_SyncSaveSlots(SaveSyncCallback callback);
+    private static extern void Horizon_SyncSaveSlots(string primary, string backupPrefix,
+        SaveMutationCallback mutation, SaveSyncCallback callback);
 
-    public static void PersistSaveSlot(System.Func<bool> change, System.Action<bool> callback)
+    public static void PersistSaveSlot(string primary, string backupPrefix,
+        System.Func<bool> change, System.Action<bool> callback)
     {
         SaveOperations.Enqueue(() =>
         {
             finishSave = callback ?? (_ => { });
+            pendingMutation = change;
             try
             {
-                if (change())
-                {
-                    Horizon_SyncSaveSlots(SyncCompleted);
-                    return;
-                }
+                Horizon_SyncSaveSlots(primary, backupPrefix, ApplyMutation, SyncCompleted);
             }
             catch (System.Exception error)
             {
                 Debug.LogException(error);
+                OnSaveSyncCompleted(0);
             }
-            OnSaveSyncCompleted(0);
         });
         if (finishSave == null) SaveOperations.Dequeue()();
+    }
+
+    [AOT.MonoPInvokeCallback(typeof(SaveMutationCallback))]
+    private static int OnApplyMutation()
+    {
+        try { return pendingMutation() ? 1 : 0; }
+        catch (System.Exception error)
+        {
+            Debug.LogException(error);
+            return 0;
+        }
     }
 
     [AOT.MonoPInvokeCallback(typeof(SaveSyncCallback))]
@@ -51,6 +64,7 @@ public static class HorizonWebGLBootstrap
             finally
             {
                 finishSave = null;
+                pendingMutation = null;
                 if (SaveOperations.Count > 0) SaveOperations.Dequeue()();
             }
         });

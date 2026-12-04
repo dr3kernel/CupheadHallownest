@@ -14,8 +14,9 @@ $ErrorActionPreference = "Stop"
 
 # --- V01: TextMeshPro SDF (Alpha-channel distance field + _FaceColor * vertex color) ---
 function Get-TmpSdfSubShader {
-    param([bool]$Overlay)
+    param([bool]$Overlay, [bool]$Stencil)
     $ztest = if ($Overlay) { "Always" } else { "LEqual" }
+    $uiState = if ($Stencil) { $script:tmpUiState } else { "" }
     return @"
 	SubShader
 	{
@@ -25,14 +26,7 @@ function Get-TmpSdfSubShader {
 		ZWrite Off
 		ZTest $ztest
 		Blend SrcAlpha OneMinusSrcAlpha
-		Stencil
-		{
-			Ref [_Stencil]
-			Comp [_StencilComp]
-			Pass [_StencilOp]
-			ReadMask [_StencilReadMask]
-			WriteMask [_StencilWriteMask]
-		}
+$uiState
 
 		Pass
 		{
@@ -65,8 +59,7 @@ function Get-TmpSdfSubShader {
 				v2f o;
 				o.pos = UnityObjectToClipPos(v.vertex);
 				o.uv = TRANSFORM_TEX(v.uv, _MainTex);
-				fixed4 fc = (_FaceColor.r == 0 && _FaceColor.g == 0 && _FaceColor.b == 0 && _FaceColor.a == 0) ? fixed4(1,1,1,1) : _FaceColor;
-				o.color = v.color * fc;
+				o.color = v.color * _FaceColor;
 				return o;
 			}
 
@@ -85,7 +78,19 @@ function Get-TmpSdfSubShader {
 "@
 }
 
-# --- V01: TextMeshPro Bitmap (Alpha-channel glyph + _FaceColor * vertex color) ---
+$tmpUiState = @'
+		ColorMask [_ColorMask]
+		Stencil
+		{
+			Ref [_Stencil]
+			Comp [_StencilComp]
+			Pass [_StencilOp]
+			ReadMask [_StencilReadMask]
+			WriteMask [_StencilWriteMask]
+		}
+'@
+
+# --- V01: TextMeshPro Bitmap (Alpha-channel glyph and material tint) ---
 $tmpBitmapSubShader = @'
 	SubShader
 	{
@@ -94,6 +99,7 @@ $tmpBitmapSubShader = @'
 		Lighting Off
 		ZWrite Off
 		Blend SrcAlpha OneMinusSrcAlpha
+__TMP_UI_STATE__
 
 		Pass
 		{
@@ -114,8 +120,7 @@ $tmpBitmapSubShader = @'
 				v2f o;
 				o.pos = UnityObjectToClipPos(v.vertex);
 				o.uv = TRANSFORM_TEX(v.uv, _MainTex);
-				fixed4 fc = (_FaceColor.r == 0 && _FaceColor.g == 0 && _FaceColor.b == 0 && _FaceColor.a == 0) ? fixed4(1,1,1,1) : _FaceColor;
-				o.color = v.color * fc;
+				o.color = v.color * _FaceColor;
 				return o;
 			}
 
@@ -407,6 +412,38 @@ $fastBloomBlurH
 	}
 "@
 
+# BlurOptimized uses pass 0 to downsample and 1/2 or 3/4 to blur.
+$fastBlurDownsample = @'
+		Pass
+		{
+			ZTest Always Cull Off ZWrite Off
+			CGPROGRAM
+			#pragma vertex vert_img
+			#pragma fragment fragDownsample
+			#include "UnityCG.cginc"
+			sampler2D _MainTex;
+			float4 _MainTex_TexelSize;
+			fixed4 fragDownsample(v2f_img i) : SV_Target
+			{
+				float2 d = _MainTex_TexelSize.xy * 0.5;
+				return (tex2D(_MainTex, i.uv - d) + tex2D(_MainTex, i.uv + d) +
+					tex2D(_MainTex, i.uv + float2(-d.x, d.y)) +
+					tex2D(_MainTex, i.uv + float2(d.x, -d.y))) * 0.25;
+			}
+			ENDCG
+		}
+'@
+$fastBlurSubShader = @"
+	SubShader
+	{
+$fastBlurDownsample
+$fastBloomBlurV
+$fastBloomBlurH
+$fastBloomBlurV
+$fastBloomBlurH
+	}
+"@
+
 # --- V03: UI/Blur/UIBlur (Blur.mat — transparent tinted UI/depth plane without opaque grey block) ---
 $uiBlurSubShader = @'
 	SubShader
@@ -470,14 +507,15 @@ $heatEffectSubShader = @'
 			sampler2D _BumpMap;
 			float4 _BumpMap_ST;
 			float _BumpAmt;
-			fixed4 _Color;
+			float _SpeedX;
+			float _SpeedY;
 			struct appdata { float4 vertex : POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; };
 			struct v2f { float4 pos : SV_POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; };
 			v2f vert(appdata v)
 			{
 				v2f o;
 				o.pos = UnityObjectToClipPos(v.vertex);
-				o.uv = TRANSFORM_TEX(v.uv, _BumpMap);
+				o.uv = TRANSFORM_TEX(v.uv, _BumpMap) + _Time.y * float2(_SpeedX, _SpeedY);
 				o.color = v.color;
 				return o;
 			}
@@ -485,7 +523,7 @@ $heatEffectSubShader = @'
 			{
 				float2 n = UnpackNormal(tex2D(_BumpMap, i.uv)).xy;
 				float shimmer = saturate(length(n) * saturate(_BumpAmt / 128.0));
-				return fixed4(i.color.rgb * _Color.rgb, shimmer * i.color.a * _Color.a * 0.25);
+				return fixed4(i.color.rgb, shimmer * i.color.a * 0.25);
 			}
 			ENDCG
 		}
@@ -547,7 +585,8 @@ $multiplySubShader = @'
 		Cull Off
 		Lighting Off
 		ZWrite Off
-		Blend DstColor OneMinusSrcAlpha
+		Blend DstColor OneMinusSrcAlpha, One OneMinusSrcAlpha
+__TMP_UI_STATE__
 
 		Pass
 		{
@@ -565,14 +604,13 @@ $multiplySubShader = @'
 				v2f o;
 				o.pos = UnityObjectToClipPos(v.vertex);
 				o.uv = TRANSFORM_TEX(v.uv, _MainTex);
-				fixed4 col = (_Color.r == 0 && _Color.g == 0 && _Color.b == 0 && _Color.a == 0) ? fixed4(1,1,1,1) : _Color;
-				o.color = v.color * col;
+				o.color = v.color * _Color;
 				return o;
 			}
 			fixed4 frag(v2f i) : SV_Target
 			{
 				fixed4 c = tex2D(_MainTex, i.uv) * i.color;
-				c.rgb = lerp(fixed3(1,1,1), c.rgb, c.a);
+				c.rgb *= c.a;
 				return c;
 			}
 			ENDCG
@@ -583,7 +621,7 @@ $multiplySubShader = @'
 $shaderFiles = Get-ChildItem (Join-Path $ProjectRoot "Assets") -Recurse -Filter "*.shader"
 $counts = [ordered]@{
     TmpSdf = 0; TmpBitmap = 0; SpritesLit = 0; ColorCorrection = 0; Brightness = 0
-    LightBlur = 0; FastBloom = 0; UiBlur = 0; HeatEffect = 0; PlanarReflection = 0; Multiply = 0
+    LightBlur = 0; FastBlur = 0; FastBloom = 0; UiBlur = 0; HeatEffect = 0; PlanarReflection = 0; Multiply = 0
     Untouched = 0
 }
 
@@ -605,11 +643,13 @@ foreach ($sf in $shaderFiles) {
     if ($shaderName -match '^(TextMeshPro|TMPro)/.*Distance Field') {
         $isOverlay = $shaderName -match 'Overlay'
         $tag = if ($isOverlay) { "TmpSdfOverlay" } else { "TmpSdf" }
-        $sub = Get-TmpSdfSubShader -Overlay $isOverlay
+        $hasStencil = $header -match '(?m)^\s*_Stencil\s*\('
+        $sub = Get-TmpSdfSubShader -Overlay $isOverlay -Stencil $hasStencil
         $counts.TmpSdf++
     } elseif ($shaderName -match '^TextMeshPro/.*Bitmap') {
         $tag = "TmpBitmap"
-        $sub = $tmpBitmapSubShader
+        $sub = $tmpBitmapSubShader.Replace('__TMP_UI_STATE__', $tmpUiState)
+        if ($shaderName -eq 'TextMeshPro/Mobile/Bitmap') { $sub = $sub.Replace('_FaceColor', '_Color') }
         $counts.TmpBitmap++
     } elseif ($shaderName -eq 'Sprites/Lit' -or $shaderName -eq 'Hollow Knight/Grass-Diffuse') {
         $tag = "SpritesLit2D"
@@ -623,10 +663,14 @@ foreach ($sf in $shaderFiles) {
         $tag = "BrightnessEffect"
         $sub = $brightnessSubShader
         $counts.Brightness++
-    } elseif ($shaderName -eq 'Hollow Knight/Light Blur' -or $shaderName -eq 'Hidden/FastBlur') {
+    } elseif ($shaderName -eq 'Hollow Knight/Light Blur') {
         $tag = "LightBlur2Pass"
         $sub = $lightBlurSubShader
         $counts.LightBlur++
+    } elseif ($shaderName -eq 'Hidden/FastBlur') {
+        $tag = "FastBlur5Pass"
+        $sub = $fastBlurSubShader
+        $counts.FastBlur++
     } elseif ($shaderName -eq 'Hidden/FastBloom') {
         $tag = "FastBloom6Pass"
         $sub = $fastBloomSubShader
@@ -645,7 +689,7 @@ foreach ($sf in $shaderFiles) {
         $counts.PlanarReflection++
     } elseif ($shaderName -match '^UI/BlendModes/.*Multiply$') {
         $tag = "MultiplyBlend"
-        $sub = $multiplySubShader
+        $sub = $multiplySubShader.Replace('__TMP_UI_STATE__', $tmpUiState)
         $counts.Multiply++
     } else {
         $counts.Untouched++
@@ -653,7 +697,7 @@ foreach ($sf in $shaderFiles) {
     }
 
     $newBody = "$header`r`n//HorizonVisualRecovery:$tag`r`n$sub`r`n}`r`n"
-    if (-not $WhatIf) {
+    if (-not $WhatIf -and $raw -ne $newBody) {
         Set-Content -Path $sf.FullName -Value $newBody -NoNewline -Encoding UTF8
     }
 }
