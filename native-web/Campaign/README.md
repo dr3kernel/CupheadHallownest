@@ -43,6 +43,24 @@ Após uma build limpa, `--scripts-only-from` copia seu player para a nova tentat
 python native-web/Campaign/pass7.py integration-01 --build-only --attempt scripts-05 --scripts-only-from clean-04 --unity "<unity-2020.2.2f1>"
 ~~~
 
+### Resultado de `clean-04`
+
+A Unity concluiu a build das 501 cenas em 3.813 s com resultado `Succeeded`, **zero erros** e 702 avisos. O relatório de dependências tem uma entrada para cada cena. As duas mensagens anteriores de descarte do 2D Toolkit tiveram zero ocorrências. O player e os relatórios estão em `obj/campaign-runs/integration-01/Attempts/clean-04`.
+
+| Medida do player | Resultado |
+| --- | ---: |
+| Recursos servidos, sem Brotli | 1.155.019.157 bytes |
+| Recursos servidos, com Brotli | 957.153.342 bytes |
+| `.data.br` | 846.231.795 bytes em 34 partes |
+| `.wasm.br` | 7.976.631 bytes |
+| Arquivos do jogo preparados para Static Assets | 57 |
+| Clique em **Jogar** até inicialização autenticada no Chromium local | 112,5 s |
+| Pico de working set do renderer durante esse carregamento | 1,80 GiB |
+
+O carregamento autenticado de `clean-04` passou no Chromium. A verificação local confirmou o convite, as sessões de jogador e administrador, a presença, os hashes dos quatro arquivos principais e dos 16 vídeos. O relatório `obj/portal-full-04-chromium/verification-report.json` e o registro em `chromium/browser-report.json` na mesma saída contêm os detalhes. O caminho de maior resposta mantém 37 operações no Worker. A medição local cobre a inicialização do jogo pelo portal e a memória naquele carregamento.
+
+No teste jogável, o relatório `obj/chromium-clean-04-play/browser-report.json` identifica o Wasm pelo SHA-256 `e0478d725623bbf7efc166ad9225b27219ada1cda22c043e38782eaeaaa54ba7`. O runtime carregou os 45 clipes sem emitir `CH_PARRY_SPRITES`, após a validação dos oito pares. A sessão abriu o slot descartável em Dirtmouth e desceu pelo poço para as Encruzilhadas Esquecidas. O heap Wasm era de 512 MiB e o renderer atingiu 2,49 GiB de working set. A sessão ainda não confirmou a troca rosa durante um Parry bem-sucedido.
+
 ## Evidência no Chromium
 
 - O relatório local em obj/chromium-full-play/browser-report.json registra Pre_Menu_Intro, Menu_Title, Opening_Sequence, Knight_Pickup e Tutorial_01. Prologue e Intro emitiram os eventos de preparação e início. A captura 4.png mostra Cuphead e seu HUD no tutorial.
