@@ -7,7 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout as wait } from "node:timers/promises";
 import { capture, openChromium, processMemory } from "../../Campaign/chromium.mjs";
 
-async function relay(request, response, browserOrigin, workerOrigin, dispatch) {
+export async function relay(request, response, browserOrigin, workerOrigin, dispatch) {
   const local = new URL(request.url, browserOrigin);
   if (local.origin !== browserOrigin) return response.writeHead(400).end();
   const headers = new Headers(request.headers);
@@ -17,8 +17,12 @@ async function relay(request, response, browserOrigin, workerOrigin, dispatch) {
   const result = await dispatch(local.pathname + local.search, {
     method: request.method, headers, body: request.method === "POST" ? request : undefined, duplex: "half",
   });
+  // dispatchFetch can decode the Brotli/gzip body while preserving the
+  // FixedLengthStream's encoded length. HTTP must frame the decoded body.
+  const decoded = /\.(?:br|gz)$/.test(local.pathname) && !result.headers.has("Content-Encoding");
   for (const [name, value] of result.headers) {
-    if (name !== "transfer-encoding" && name !== "set-cookie") response.setHeader(name, value);
+    if (name === "transfer-encoding" || name === "set-cookie" || (decoded && name === "content-length")) continue;
+    response.setHeader(name, value);
   }
   const cookies = result.headers.getSetCookie();
   if (cookies.length) response.setHeader("Set-Cookie", cookies);

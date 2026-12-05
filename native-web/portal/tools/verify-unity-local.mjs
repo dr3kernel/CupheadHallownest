@@ -15,23 +15,35 @@ async function digest(stream) {
   return result.digest("hex");
 }
 
-const [source, output, chromePath] = process.argv.slice(2);
-if (!source || !output) throw new Error("Usage: node tools/verify-unity-local.mjs <player> <new-output> [chrome.exe]");
+const [source, output, chromePath, option] = process.argv.slice(2);
+if (!source || !output || (option && option !== "--reuse-staging"))
+  throw new Error("Usage: node tools/verify-unity-local.mjs <player> <output> [chrome.exe] [--reuse-staging]");
+const reuse = option === "--reuse-staging";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const playerDirectory = resolve(source);
 const work = resolve(output);
 const chrome = chromePath && resolve(chromePath);
-await mkdir(work);
+if (!reuse) await mkdir(work);
 process.chdir(work);
 const { Miniflare, convertV4MiniflareOptions } = await import("miniflare");
 const directory = join(work, "public");
 const portalAssets = join(root, "public");
-await cp(portalAssets, directory, {
-  recursive: true,
-  filter: (path) => path !== join(portalAssets, "game"),
-});
+if (!reuse) {
+  await cp(portalAssets, directory, {
+    recursive: true,
+    filter: (path) => path !== join(portalAssets, "game"),
+  });
+}
 const config = JSON.parse(await readFile(join(root, "wrangler.jsonc"), "utf8"));
-const staged = await stageUnity(playerDirectory, join(directory, "game"), join(work, "staging"));
+let staged;
+if (reuse) {
+  const index = JSON.parse(await readFile(join(directory, "game/_media-map.json"), "utf8"));
+  const entries = Object.values(index.entries);
+  staged = { files: 2 + entries.reduce((count, entry) => count + Math.max(1, entry.parts.length), 0),
+    split: entries.filter((entry) => entry.parts.length > 0).length, version: index.version };
+} else {
+  staged = await stageUnity(playerDirectory, join(directory, "game"), join(work, "staging"));
+}
 const admin = newToken();
 const runtime = new Miniflare(convertV4MiniflareOptions({
   name: config.name,
@@ -144,7 +156,7 @@ try {
     sessionIsolation: true, videos: videos.length, staged, assets };
   if (chrome) {
     report.browserLoadMilliseconds = await checkBrowser({
-      chrome, output: join(work, "chromium"), workerOrigin: origin, dispatch: call,
+      chrome, output: join(work, reuse ? "chromium-retry" : "chromium"), workerOrigin: origin, dispatch: call,
       ...await createInvite("Validação Chromium"),
     });
   }
