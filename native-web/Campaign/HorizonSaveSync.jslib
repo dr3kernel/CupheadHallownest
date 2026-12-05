@@ -32,7 +32,6 @@ mergeInto(LibraryManager.library, {
       var reconcile = IDBFS.reconcile;
       var pending = false;
       var completed = false;
-      var synced = false;
       var previous;
       var transactions = new Set();
       function finish(error) {
@@ -66,9 +65,6 @@ mergeInto(LibraryManager.library, {
         if (pending && !HorizonSaveState.disabled) fs.numPendingSync++;
         dynCall("vi", callback, [error ? 0 : 1]);
       }
-      function confirmCommit() {
-        if (synced && transactions.size === 0) finish(null);
-      }
       // Suppress Unity's periodic flush during this IndexedDB transaction.
       fs.syncInProgress = true;
       fs.numPendingSync = 0;
@@ -79,6 +75,14 @@ mergeInto(LibraryManager.library, {
       // The transaction can still abort after that callback.
       IDBFS.reconcile = function (source, destination, done) {
         if (destination.type !== "remote") return reconcile.call(IDBFS, source, destination, done);
+        var active;
+        var requestsFinished = false;
+        var settled = false;
+        function settle(error) {
+          if (settled) return;
+          settled = true;
+          done(error);
+        }
         // IDBFS compares timestamps and can skip a freshly replaced file when
         // the clock has limited resolution or has moved backwards.
         try {
@@ -96,22 +100,31 @@ mergeInto(LibraryManager.library, {
           remote.db = {
             transaction: function () {
               var transaction = database.transaction.apply(database, arguments);
+              active = transaction;
               transactions.add(transaction);
               transaction.addEventListener("complete", function () {
                 transactions.delete(transaction);
-                confirmCommit();
+                active = null;
+                if (requestsFinished) settle(null);
               });
               transaction.addEventListener("abort", function () {
                 transactions.delete(transaction);
-                finish(transaction.error || new Error("IndexedDB save transaction aborted"));
+                active = null;
+                settle(transaction.error || new Error("IndexedDB save transaction aborted"));
               });
               return transaction;
             }
           };
-          return reconcile.call(IDBFS, source, remote, done);
+          // Forward exactly one terminal result to FS.syncfs. The legacy IDBFS
+          // can report request success and subsequently report an aborted transaction.
+          return reconcile.call(IDBFS, source, remote, function (error) {
+            if (error) return settle(error);
+            requestsFinished = true;
+            if (!active) settle(null);
+          });
         } catch (error) {
-          if (completed) throw error;
-          done(error);
+          if (settled) throw error;
+          settle(error);
         }
       };
       try {
@@ -129,11 +142,7 @@ mergeInto(LibraryManager.library, {
           finish(new Error("Save file mutation failed"));
           return;
         }
-        FS.syncfs(false, function (error) {
-          if (error) return finish(error);
-          synced = true;
-          confirmCommit();
-        });
+        FS.syncfs(false, finish);
       } catch (error) {
         if (completed) throw error;
         finish(error);

@@ -8,16 +8,21 @@ const key = (name, vk, hold, wait = 0, code) => ({ key: name, vk, hold, wait, ..
 const left = (hold, wait) => key("ArrowLeft", 37, hold, wait);
 const right = (hold, wait) => key("ArrowRight", 39, hold, wait);
 const up = (hold, wait) => key("ArrowUp", 38, hold, wait);
-const down = (hold, wait) => key("ArrowDown", 40, hold, wait);
 const jump = (hold, wait) => key("z", 90, hold, wait, "KeyZ");
-const enter = (wait) => key("Enter", 13, 180, wait);
 const slot = "user2.dat";
 const toProfile = [
   { expectScenes: ["Pre_Menu_Intro", "Menu_Title"], seconds: 90 },
-  { wait: 4000 }, enter(2400), down(160, 420), enter(2400),
+  { wait: 8000 },
+  { click: [630, 380], wait: 2500 },
+  { click: [430, 305], wait: 2500 },
 ];
 const steps = [
+  { expectScenes: ["Pre_Menu_Intro"], seconds: 30, wait: 1200 },
+  { wait: 1800, click: [630, 125] },
+  { wait: 1600, click: [704, 326] },
   ...toProfile,
+  { click: [630, 493], wait: 2400 },
+  { click: [630, 491], wait: 2000 },
   { expectScenes: ["Opening_Sequence", "Knight_Pickup", "Tutorial_01"], seconds: 105 },
   { wait: 3800, sampleFrames: 4000, capture: 2 },
   { diagnosticScene: "Crossroads_01", seconds: 60, wait: 3400, capture: 3 },

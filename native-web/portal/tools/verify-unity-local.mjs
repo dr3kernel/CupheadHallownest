@@ -148,6 +148,13 @@ try {
       ...await createInvite("Validação Chromium"),
     });
   }
+  await database.prepare("UPDATE invites SET revoked_at = unixepoch() WHERE token_hash = ?")
+    .bind(await hash(playerInvite.invite)).run();
+  assert.equal((await call("/game/build.json", {
+    headers: { ...headers, "If-None-Match": manifestTag },
+  })).status, 401);
+  assert.equal((await call("/game/build.json", { method: "HEAD", headers: { Cookie: other } })).status, 200);
+  report.revocation = true;
   await writeFile(join(work, "verification-report.json"), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
 } finally {

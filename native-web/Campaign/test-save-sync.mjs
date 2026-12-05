@@ -56,8 +56,13 @@ function fixture() {
           return transaction;
         },
       };
+      let delivered = false;
       IDBFS.reconcile({ type: "local", entries: entries(local) },
-        { type: "remote", db, entries: entries(persistent) }, callback);
+        { type: "remote", db, entries: entries(persistent) }, (error) => {
+          assert.equal(delivered, false, "Legacy FS.syncfs received a second terminal result");
+          delivered = true;
+          callback(error);
+        });
     },
   };
   runInNewContext(plugin, {
@@ -111,7 +116,10 @@ test("late abort restores the prior slot before automatic flush, then a new save
   const aborted = pending.shift();
   aborted.request(null);
   assert.deepEqual(results, []);
+  aborted.request(new Error("AbortError from the last write"));
   aborted.abort();
+  aborted.request(new Error("AbortError from transaction.onerror"));
+  aborted.request(null);
   assert.deepEqual(results, [0]);
   fs.sync(true);
   assert.deepEqual(persistent(), new Map([[primary, "last valid"], [compat, "last valid"],

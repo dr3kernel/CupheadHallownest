@@ -386,6 +386,10 @@ async function run(chrome, player, output, steps, seconds, previousReport) {
         });
         if (exceptionDetails) throw new Error("Unity rejected diagnostic scene " + step.diagnosticScene + ".");
         await expectScenes(events, firstDiagnosticEvent, [step.diagnosticScene], step.seconds ?? 60);
+      } else if (step.diagnosticSave) {
+        await evaluateHarness(cdp, () => {
+          window.horizonUnity.SendMessage("_GameManager", "SaveGame");
+        }, null);
       } else if (step.key || step.keys) {
         const keys = (step.keys ?? [step]).map(({ key, code, vk }) => ({ key, code: code ?? key, windowsVirtualKeyCode: vk }));
         for (const key of keys) await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", ...key });
@@ -449,6 +453,7 @@ async function run(chrome, player, output, steps, seconds, previousReport) {
     console.log(JSON.stringify({ state, scenes: events.filter(({ text }) => text?.startsWith("HORIZON_SCENE_LOADED=")) }));
     if (!state.ready) process.exitCode = 1;
   } catch (error) {
+    if (chromium) await capture(chromium.cdp, join(output, "failure.png")).catch(() => {});
     await writeFile(join(output, "browser-failure.json"), JSON.stringify({
       origin: url, revision, error: error.message, frameSamples, saveSamples, steps, events,
     }, null, 2));
